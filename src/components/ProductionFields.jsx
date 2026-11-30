@@ -1,0 +1,63 @@
+import { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { Field } from './Ui';
+import { cents } from '../utils/calculations';
+import { money, number } from '../utils/formatCurrency';
+
+const newIngredient = () => ({ id:crypto.randomUUID(), name:'', cost:'' });
+const amountLimit = '999999999999.99';
+
+export default function ProductionFields({ drinks, previousBatch, initialPrice, recorded = false, readOnly = false }) {
+  const [ingredients, setIngredients] = useState(() => previousBatch?.ingredients?.length
+    ? previousBatch.ingredients.map(({ name, cost }) => ({ ...newIngredient(), name, cost }))
+    : [newIngredient()]);
+  const [quantity, setQuantity] = useState(recorded ? previousBatch?.servings ?? '' : '');
+  const [price, setPrice] = useState(initialPrice ?? '');
+  const [additional, setAdditional] = useState(recorded ? previousBatch?.production_cost ?? '' : '0');
+  const produced = Number(quantity);
+  const hasYield = Number.isInteger(produced) && produced > 0;
+  const ingredientTotal = ingredients.reduce((sum, item) => sum + cents(item.cost), 0);
+  const total = (ingredientTotal + cents(additional)) / 100;
+  const sales = hasYield && price !== '' ? cents(price) * produced / 100 : null;
+  const cost = hasYield ? total / produced : null;
+  const profit = sales === null ? null : sales - total;
+  const display = (value) => value === null ? '—' : money(value);
+  const results = [
+    ['Total Ingredient Cost', display(recorded && !previousBatch ? null : ingredientTotal / 100)],
+    ['Total Production Cost', display(recorded && !previousBatch ? null : total)],
+    [drinks ? 'Cost per Cup' : 'Cost per Serving', display(cost)],
+    [drinks ? 'Profit per Cup' : 'Profit per Serving', display(profit === null ? null : profit / produced), profit],
+    ['Potential Total Sales', display(sales)],
+    ['Potential Gross Profit', display(profit), profit],
+  ];
+
+  function changeIngredient(id, key, value) {
+    setIngredients((rows) => rows.map((item) => item.id === id ? { ...item, [key]:value } : item));
+  }
+
+  return <>
+    <fieldset className="production-ingredients full">
+      <legend>Ingredients &amp; Expenses</legend>
+      <div className="production-ingredient-row production-ingredient-head" aria-hidden="true"><span>Ingredient name</span><span>Cost (₱)</span></div>
+      {ingredients.map((item, index) => <div className="production-ingredient-row" key={item.id}>
+        <input className="purchase-number" aria-label={`Ingredient ${index + 1} name`} name="ingredient_name" value={item.name} maxLength={120} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'name', event.target.value)} />
+        <input className="purchase-number" aria-label={`Ingredient ${index + 1} cost`} name="ingredient_cost" type="number" min="0" max={amountLimit} step="0.01" value={item.cost} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'cost', event.target.value)} />
+        {!recorded && <button className="icon-button production-remove" type="button" aria-label={`Remove ingredient ${index + 1}`} disabled={ingredients.length === 1} onClick={() => setIngredients((rows) => rows.filter((row) => row.id !== item.id))}><Trash2 size={17} /></button>}
+      </div>)}
+      {!recorded && <button className="button secondary production-add" type="button" disabled={ingredients.length >= 100} onClick={() => setIngredients((rows) => [...rows, newIngredient()])}><Plus size={17} /> Add Ingredient</button>}
+    </fieldset>
+    <Field label={drinks ? 'Total cups produced' : 'Total servings produced'}><input className="purchase-number" name="production_quantity" type="number" min="1" max="2147483647" step="1" value={quantity} readOnly={recorded} required={!recorded} onChange={(event) => setQuantity(event.target.value)} /></Field>
+    {drinks && <Field label="Cup size (oz)"><input className="purchase-number" name="cup_size" type="number" min="0.01" max="999.99" step="0.01" defaultValue={previousBatch?.cup_size_oz ?? ''} readOnly={recorded} required={!recorded} /></Field>}
+    <Field label={drinks ? 'Selling price per cup (₱)' : 'Selling price per serving (₱)'}><input className="purchase-number" name="price" type="number" min="0" max={amountLimit} step="0.01" value={price} readOnly={readOnly} required={!readOnly} onChange={(event) => setPrice(event.target.value)} /></Field>
+    <Field label="Additional costs (₱)"><input className="purchase-number" name="production_cost" type="number" min="0" max={amountLimit} step="0.01" value={additional} readOnly={recorded} onChange={(event) => setAdditional(event.target.value)} /></Field>
+    <section className="full purchase-summary" aria-label="Automatic Computation">
+      <h3>Automatic Computation</h3>
+      <dl className="purchase-metrics">
+        <div><dt>{drinks ? 'Cups Produced' : 'Servings Produced'}</dt><dd>{hasYield ? number(produced) : '—'}</dd></div>
+        {results.map(([label, value, net]) => <div key={label}>
+          <dt>{label}</dt><dd className={net > 0 ? 'purchase-profit' : net < 0 ? 'purchase-loss' : undefined}>{value}</dd>
+        </div>)}
+      </dl>
+    </section>
+  </>;
+}

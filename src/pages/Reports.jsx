@@ -1,0 +1,145 @@
+import { useCallback, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Download, Printer } from 'lucide-react';
+import { useBazaar } from '../hooks/useBazaar';
+import { useData } from '../hooks/useData';
+import { compareEvents, financialSummary, reportData } from '../services/reportService';
+import { Breakdown, SeriesChart } from '../components/Charts';
+import { DateRange, EventSelect, Header, Load, Panel, Select, Tabs } from '../components/Ui';
+import DataTable from '../components/DataTable';
+import ReportMetrics from '../components/ReportMetrics';
+import { day, dateOnly, dateTime, rangeFor } from '../utils/formatDate';
+import { money, number } from '../utils/formatCurrency';
+import { indexBy, labelFor, orderNumber, productNames, sumMoney } from '../utils/calculations';
+import { expenseBreakdown, productSales, scopeData, trends } from '../utils/reporting';
+import { csv } from '../utils/exportCsv';
+
+const reportTabs = [
+  ['sales','Sales Report'],['products','Product Sales Report'],['inventory','Inventory Report'],['capital','Capital Contribution Report'],['expenses','Expense Report'],
+  ['payments','Payment Collection Report'],['unpaid','Unpaid Customer Balance Report'],['profit','Profit and Loss Report'],['cash','Cash Flow Report'],['compare','Bazaar Event Comparison'],
+];
+const periods = [['all','All time'],['today','Today'],['week','This week'],['month','This month'],['custom','Custom range']];
+const grouping = [['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']];
+const series = (key,name) => ({ key,name });
+const col = (key, label, format, value) => ({ key, label, value:value || ((row) => row[key]), format });
+const spec = (rows, columns) => ({ rows, columns });
+
+function configureReport(tab, data, scoped, summary, comparison, timeline, events) {
+  const productMap = indexBy(data.products);
+  const eventMap = indexBy(events);
+  const saleMap = indexBy(data.sales);
+  const categoryMap = indexBy(data.categories);
+  const source = (id) => eventMap.get(id)?.name ?? '—';
+  const order = (row) => orderNumber(saleMap.get(row.sale_id));
+  const moneyCol = (key,label) => col(key,label,money);
+  if (tab === 'sales') return spec(timeline,[col('label','Period start'),moneyCol('sales','Sales'),col('orders','Orders',number),moneyCol('collected','Collections')]);
+  if (tab === 'products') return spec(productSales(scoped.sales),[col('name','Product'),col('quantity','Servings sold',number),moneyCol('sales','Sales')]);
+  if (tab === 'inventory') return spec(scoped.movements,[
+    col('created_at','Date and time (Manila)',dateTime),col('event_id','Bazaar',source),col('product_id','Product',undefined,(row) => productMap.get(row.product_id)?.product_name),col('kind','Movement'),
+    col('quantity','Quantity',number),col('delta','Stock change',number),col('stock_after','Stock after',number),col('reason','Reason'),
+  ]);
+  if (tab === 'capital') return spec(scoped.capital,[
+    col('contributor','Contributor'),col('kind','Contribution type'),moneyCol('amount','Amount'),col('method','Method'),col('record_date','Date',dateOnly),col('event_id','Bazaar',source),
+  ]);
+  if (tab === 'expenses') return spec(scoped.expenses,[
+    col('name','Expense'),col('category_id','Category',undefined,(row) => categoryMap.get(row.category_id)?.name),col('accounting_type','Accounting type'),
+    moneyCol('amount','Amount'),col('method','Method'),col('record_date','Date',dateOnly),col('event_id','Bazaar',source),
+  ]);
+  if (tab === 'payments') return spec(scoped.payments,[
+    col('sale_id','Order',undefined,order),col('customer','Customer',undefined,(row) => saleMap.get(row.sale_id)?.customer_name),
+    moneyCol('amount','Amount'),col('method','Method'),col('paid_at','Collected at (Manila)',dateTime),col('event_id','Order bazaar',source),col('collection_event_id','Collection bazaar',source),col('reference','Reference'),
+  ]);
+  if (tab === 'unpaid') return spec(scoped.sales.filter((sale) => sale.balance > 0),[
+    col('order_no','Order',undefined,orderNumber),col('customer_name','Customer'),col('status','Status',labelFor),col('products','Products',undefined,productNames),
+    moneyCol('total','Order total'),moneyCol('amount_paid','Paid'),moneyCol('balance','Balance'),col('created_at','Order date (Manila)',dateTime),col('event_id','Bazaar',source),
+  ]);
+  if (tab === 'profit') return spec([
+    ['Sales revenue',summary.sales],['Cost of goods sold',summary.complete_cost ? summary.cost : null],['Gross profit',summary.gross],
+    ['Operating expenses',summary.operating],['Net profit',summary.profit],
+  ].map(([name,total]) => ({ id:name,name,total })),[col('name','Line item'),col('total','Amount',(value) => value == null ? 'Unavailable' : money(value))]);
+  if (tab === 'cash') return spec([
+    { id:'capital', label:'Capital contributions', records:scoped.capital, total:summary.capital },
+    { id:'payments', label:'Collections after refunds', records:scoped.payments, total:summary.collected },
+    { id:'expenses', label:'Expense outflows', records:scoped.expenses, total:-summary.expenses, outflow:true },
+  ].map(({ records, outflow, ...row }) => ({
+    ...row, cash:(outflow ? -1 : 1)*sumMoney(records.filter((record) => record.method === 'Cash'),'amount'),
+    gcash:(outflow ? -1 : 1)*sumMoney(records.filter((record) => record.method === 'GCash'),'amount'),
+  })).concat([{ id:'balance',label:'Available funds',cash:summary.cash,gcash:summary.gcash,total:summary.available }]),[
+    col('label','Cash flow'),moneyCol('cash','Cash'),moneyCol('gcash','GCash'),moneyCol('total','Combined'),
+  ]);
+  return spec(comparison,[
+    col('name','Bazaar'),col('event_date','Event date',dateOnly),col('status','Status'),moneyCol('sales','Sales'),moneyCol('collected','Collections'),
+    moneyCol('unpaid','Outstanding'),moneyCol('capital','Capital'),moneyCol('expenses','Expenses'),col('profit','Net profit',(value) => value == null ? 'Unavailable' : money(value)),
+    col('orders','Orders',number),col('items','Items sold',number),
+  ]);
+}
+
+function ReportChart({ tab, scoped, timeline, comparison, categories }) {
+  if (tab === 'sales') return <Panel title="Sales performance"><SeriesChart type="area" data={timeline} series={[series('sales','Sales revenue'),series('collected','Collections')]} /></Panel>;
+  if (tab === 'products') return <Panel title="Best-selling products"><SeriesChart data={productSales(scoped.sales).slice(0,8)} currency={false} nameKey="name" series={[series('quantity','Servings sold')]} /></Panel>;
+  if (tab === 'expenses') return <Panel title="Expense breakdown"><Breakdown data={expenseBreakdown(scoped.expenses,categories)} currency /></Panel>;
+  if (tab === 'payments') return <Panel title="Collections by date"><SeriesChart data={timeline} series={[series('collected','Net collections')]} /></Panel>;
+  if (tab === 'profit') return <Panel title="Revenue and expenses"><SeriesChart data={timeline} series={[series('sales','Sales revenue'),series('expenses','Total expenses')]} /></Panel>;
+  if (tab === 'capital') return <Panel title="Contributions by date"><SeriesChart data={timeline} series={[series('capital','Capital')]} /></Panel>;
+  if (tab === 'cash') return <Panel title="Inflows and outflows"><SeriesChart data={timeline} series={[series('capital','Capital'),series('collected','Collections'),series('expenses','Expenses')]} /></Panel>;
+  if (tab === 'compare') return <Panel title="Bazaar performance"><SeriesChart data={comparison} nameKey="name" series={[series('sales','Sales revenue'),series('expenses','Expenses')]} /></Panel>;
+  return null;
+}
+
+export default function Reports() {
+  const { events } = useBazaar();
+  const query = useData(reportData);
+  const [params, setParams] = useSearchParams();
+  const tab = reportTabs.some(([id]) => id === params.get('tab')) ? params.get('tab') : 'sales';
+  const [event, setEvent] = useState('');
+  const [period, setPeriod] = useState('all');
+  const [custom, setCustom] = useState({});
+  const [group, setGroup] = useState('daily');
+  const [collection, setCollection] = useState(false);
+  const [first, setFirst] = useState('');
+  const [second, setSecond] = useState('');
+  const [printing, setPrinting] = useState(false);
+  const { from, to } = period === 'custom' ? custom : rangeFor(period,day());
+  const eventScope = tab === 'compare' ? '' : event;
+  const collectionScope = ['cash','payments'].includes(tab) && collection;
+  const loadTotals = useCallback(() => financialSummary({ event:eventScope, from,to, collection:collectionScope }),[eventScope,from,to,collectionScope]);
+  const totals = useData(loadTotals);
+  const loadComparison = useCallback(() => tab === 'compare' ? compareEvents(events.filter((item) => first || second ? item.id === first || item.id === second : item.status !== 'cancelled'),{ from,to }) : Promise.resolve([]),[events,tab,first,second,from,to]);
+  const comparisonQuery = useData(loadComparison);
+  const title = reportTabs.find(([id]) => id === tab)[1];
+  function print() {
+    flushSync(() => setPrinting(true));
+    try { window.print(); }
+    finally { setPrinting(false); }
+  }
+  return <><Header title="Sales & Financial Reports" subtitle="Compare sales, collections, costs, and available funds." />
+    <Tabs items={reportTabs} value={tab} onChange={(id) => setParams(id === 'sales' ? {} : { tab:id })} />
+    <div className="toolbar card-toolbar">
+      {tab === 'compare' ? <><Select label="First bazaar" options={events.map((item) => [item.id,item.name])} empty="Any bazaar" value={first} onChange={(e) => { setFirst(e.target.value); if (e.target.value === second) setSecond(''); }} /><Select label="Second bazaar" options={events.filter((item) => item.id !== first).map((item) => [item.id,item.name])} empty="Any bazaar" value={second} onChange={(e) => setSecond(e.target.value)} /></> : <EventSelect events={events} value={event} onChange={(e) => setEvent(e.target.value)} />}
+      <Select label="Date scope" options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}
+      {tab !== 'compare' && <Select label="Group by" options={grouping} value={group} onChange={(e) => setGroup(e.target.value)} />}
+      {['cash','payments'].includes(tab) && <Select label="Payment attribution" options={[[ 'original','Original order bazaar' ],['collection','Collection bazaar']]} value={collection ? 'collection' : 'original'} onChange={(e) => setCollection(e.target.value === 'collection')} />}
+    </div>
+    <Load query={query}>{(data) => <Load query={totals}>{(summary) => <Load query={comparisonQuery}>{(comparison) => {
+      const scoped = scopeData(data,{ event:eventScope,from,to,collection:collectionScope });
+      const timeline = trends(scoped,group);
+      const report = configureReport(tab,data,scoped,summary,comparison,timeline,events);
+      const columns = report.columns.map((column) => ({ ...column, render:(row) => {
+        const value = column.value(row);
+        return column.format && (value != null || column.key === 'profit' || tab === 'profit') ? column.format(value) : value ?? '—';
+      } }));
+      const scope = [eventScope ? events.find((item) => item.id === eventScope)?.name : 'All bazaars',from && 'From ' + dateOnly(from),to && 'Through ' + dateOnly(to),collectionScope && 'By collection bazaar'].filter(Boolean).join(' · ');
+      return <><div className="actions report-actions"><button className="button secondary" disabled={!report.rows.length} onClick={() => csv('bazaar-' + tab + '-report',report.rows,report.columns.map((column) => [column.value,column.label]))}><Download size={17} /> Export CSV</button><button className="button secondary" onClick={print}><Printer size={17} /> Print report</button></div>
+        <section className="report-print print-area">
+          <div className="section-heading"><div><h2>{title}</h2><p>{scope}</p></div></div>
+          {tab !== 'compare' && <ReportMetrics summary={summary} />}
+          {!summary.complete_cost && (tab === 'profit' || tab === 'sales') && <p className="notice">Profit is unavailable because one or more sales have no cost-per-serving snapshot.</p>}
+          <ReportChart tab={tab} scoped={scoped} timeline={timeline} comparison={comparison} categories={data.categories} />
+          {tab === 'inventory' && !eventScope && !from && !to && <Panel title="Current stock"><DataTable rows={data.products} pageSize={printing ? Math.max(1,data.products.length) : 15} columns={[{ key:'product_name',label:'Product' },{ key:'stock',label:'Available servings' }]} /></Panel>}
+          <DataTable key={tab} columns={columns} rows={report.rows} pageSize={printing ? Math.max(1,report.rows.length) : 15} empty="No records in this reporting period" />
+        </section>
+      </>;
+    }}</Load>}</Load>}</Load>
+  </>;
+}

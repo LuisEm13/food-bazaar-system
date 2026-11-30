@@ -1,0 +1,7 @@
+import { rows, rpc, save, withImages } from './api';
+export const listExpenses = () => rows('expenses', '*', 'record_date');
+export const voidExpense = (id, reason) => rpc('void_bazaar_finance', { p_table: 'expenses', p_id: id, p_reason: reason });
+export async function saveExpense(values, file, record) {
+  return withImages('bazaar-receipts', { receipt_path:file },
+    (images) => save('expenses', { ...values, receipt_path:record?.receipt_path || null, ...images }, record?.id));
+}

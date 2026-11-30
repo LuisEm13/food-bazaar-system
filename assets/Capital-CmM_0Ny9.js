@@ -1,1 +1,0 @@
-import{t as e}from"./FinanceLedger-DhZsqyXa.js";import{B as t}from"./index-DGUf9cAA.js";var n=t();function r(){return(0,n.jsx)(e,{})}export{r as default};

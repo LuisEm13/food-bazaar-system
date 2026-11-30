@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Banknote, CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Coins, CreditCard, HandCoins, Package, Plus, ReceiptText, ShoppingBag, Wallet } from 'lucide-react';
+import { CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Coins, CreditCard, HandCoins, Package, Plus, ReceiptText, ShoppingBag, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import banner from '../assets/branding/food-bazaar-banner.jpg';
 import { useAuth } from '../hooks/useAuth';
@@ -11,6 +11,7 @@ import { DateRange, Load, Panel, Select, Status } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
 import EmptyState from '../components/EmptyState';
+import FundsTracker from '../components/FundsTracker';
 import { day, dateOnly, dateTime, rangeFor } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { indexBy, labelFor, orderNumber, sum, sumMoney } from '../utils/calculations';
@@ -33,8 +34,11 @@ export default function Dashboard() {
   const query = useData(admin ? reportData : staffData);
   const loadSummary = useCallback(async () => {
     if (!admin || missingScope) return missingScope ? { profit:0 } : {};
-    const [summary, daily] = await Promise.all([financialSummary({ event, from:dates.from, to:dates.to }),financialSummary({ event, from:today, to:today })]);
-    return { ...summary, today:daily.sales };
+    const options = { event, collection:true };
+    const period = financialSummary({ ...options, from:dates.from, to:dates.to });
+    const [summary, daily, balance] = await Promise.all([period,financialSummary({ event, from:today, to:today }),
+      dates.from ? financialSummary({ ...options, to:dates.to }) : period]);
+    return { ...summary, today:daily.sales, remaining_capital:balance.remaining_capital };
   }, [admin,event,dates.from,dates.to,today,missingScope]);
   const totalsQuery = useData(loadSummary);
   return <>
@@ -44,10 +48,11 @@ export default function Dashboard() {
         <div className="actions wrap"><Link className="button primary" to={active ? '/orders/new' : '/bazaars'}>{active ? <><Plus size={17} /> New Order</> : 'View bazaars'}</Link></div>
       </div>
     </section>
+    {admin && <FundsTracker mode="dashboard" />}
     <div className="dashboard-tools"><div><h2>Overview</h2><p>{selected?.name || periods.find(([id]) => id === period)?.[1]}</p></div><div className="toolbar"><Select label="Dashboard period" options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}</div></div>
-    <div className="actions wrap quick-actions"><Link className="button secondary" to="/orders/new"><ShoppingBag size={16} /> New Order</Link>{admin && <><Link className="button secondary" to="/expenses?new=1"><ReceiptText size={16} /> Add Expense</Link><Link className="button secondary" to="/capital?new=1"><Coins size={16} /> Add Capital</Link></>}<Link className="button secondary" to="/payments?tab=unpaid"><CreditCard size={16} /> Record Payment</Link></div>
+    <div className="actions wrap quick-actions"><Link className="button secondary" to="/orders/new"><ShoppingBag size={16} /> New Order</Link>{admin && <><Link className="button secondary" to="/finance?tab=expenses&new=1"><ReceiptText size={16} /> Add Expense</Link><Link className="button secondary" to="/finance?tab=capital&new=1"><Coins size={16} /> Add Capital</Link></>}<Link className="button secondary" to="/payments?tab=unpaid"><CreditCard size={16} /> Record Payment</Link></div>
     <Load query={eventsQuery}>{() => <Load query={query}>{(data) => <Load query={totalsQuery}>{(totals) => {
-      const scoped = scopeData(data, { event:dataEvent, ...dates });
+      const scoped = scopeData(data, { event:dataEvent, ...dates, collection:true });
       const todaySales = scopeData(data,{ event:dataEvent, from:today, to:today }).sales;
       const items = scoped.sales.flatMap((sale) => sale.sale_items);
       const chart = trends(scoped);
@@ -65,7 +70,7 @@ export default function Dashboard() {
         ...(admin ? [['Total Capital / Puhunan',money(totals.capital ?? 0),Coins],['Total Expenses',money(totals.expenses ?? 0),ReceiptText,'red'],['Net Profit',totals.profit == null ? 'Unavailable' : money(totals.profit),ChartNoAxesColumnIncreasing,'red',totals.profit == null ? 'Missing cost snapshots' : undefined]] : []),
         ['Total Collected Payments',money(totals.collected ?? sumMoney(scoped.payments,'amount')),HandCoins],
         ['Total Unpaid Balance',money(totals.unpaid ?? sumMoney(scoped.sales,'balance')),Clock3,'red'],
-        ...(admin ? [['Available Cash',money(totals.cash ?? 0),Banknote,'gold','GCash ' + money(totals.gcash ?? 0)]] : []),
+        ...(admin ? [['Remaining Capital',money(totals.remaining_capital ?? 0),Coins]] : []),
         ['Total Orders',number(totals.orders ?? scoped.sales.length),ShoppingBag],
         ['Total Items Sold',number(totals.items ?? sum(items,'quantity')),Package],
       ];
@@ -91,7 +96,7 @@ export default function Dashboard() {
         <Panel title="Recent payments" action={<Link className="text-button" to="/payments">All payments</Link>}><DataTable rows={scoped.payments.slice(0,5)} empty="No recent payments" columns={[
           { key:'sale_id',label:'Order',render:(pay) => orderNumber(salesById.get(pay.sale_id)) },{ key:'method',label:'Method' },{ key:'amount',label:'Amount',render:(pay) => money(pay.amount) },{ key:'paid_at',label:'Collected at',render:(pay) => dateTime(pay.paid_at) },
         ]} /></Panel>
-        {admin && <Panel title="Recent expenses" action={<Link className="text-button" to="/expenses">All expenses</Link>}><DataTable rows={scoped.expenses.slice(0,5)} empty="No recent expenses" columns={[
+        {admin && <Panel title="Recent expenses" action={<Link className="text-button" to="/finance?tab=expenses">All expenses</Link>}><DataTable rows={scoped.expenses.slice(0,5)} empty="No recent expenses" columns={[
           { key:'name',label:'Expense' },{ key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'record_date',label:'Date',render:(row) => dateOnly(row.record_date) },
         ]} /></Panel>}
       </div></>;

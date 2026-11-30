@@ -18,6 +18,57 @@ async function loadOrderData() {
   return { ...menu, customers };
 }
 
+const normalizedName = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function CustomerName({ customers, value, onType, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const term = normalizedName(value);
+  const hits = term ? customers.filter((customer) => normalizedName(customer.name).includes(term)) : [];
+  const options = [...hits.filter((customer) => normalizedName(customer.name) === term),
+    ...hits.filter((customer) => normalizedName(customer.name) !== term)].slice(0,8);
+  const expanded = open && options.length > 0;
+
+  function choose(customer) {
+    onSelect(customer);
+    setOpen(false);
+    setHighlight(-1);
+  }
+
+  function handleKey(event) {
+    if (event.key === 'Escape' && expanded) {
+      event.preventDefault();
+      setOpen(false);
+      setHighlight(-1);
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && options.length) {
+      event.preventDefault();
+      setOpen(true);
+      setHighlight((index) => event.key === 'ArrowDown'
+        ? (index + 1) % options.length
+        : index <= 0 ? options.length - 1 : index - 1);
+    } else if (event.key === 'Enter' && expanded && options[highlight]) {
+      event.preventDefault();
+      choose(options[highlight]);
+    }
+  }
+
+  return <div className="order-customer">
+    <Field label="Customer name"><input name="name" value={value} placeholder="Enter customer name" autoComplete="off" maxLength={160} required
+      role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? 'order-customer-options' : undefined}
+      aria-activedescendant={expanded && options[highlight] ? 'customer-option-' + options[highlight].id : undefined}
+      onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); setHighlight(-1); }} onKeyDown={handleKey}
+      onChange={(event) => { onType(event.target.value); setOpen(true); setHighlight(-1); }} /></Field>
+    {expanded && <ul id="order-customer-options" role="listbox" aria-label="Matching customers" className="order-customer-options">
+      {options.map((customer, index) => <li key={customer.id} role="presentation">
+        <button type="button" tabIndex={-1} role="option" id={'customer-option-' + customer.id} aria-selected={index === highlight}
+          onPointerDown={(event) => event.preventDefault()} onClick={() => choose(customer)}>
+          <span>{customer.name}</span>{customer.contact && <small>{customer.contact}</small>}
+        </button>
+      </li>)}
+    </ul>}
+  </div>;
+}
+
 export default function NewOrder() {
   const query = useData(loadOrderData);
   return <><Header title="New Order" subtitle="Choose servings, review your cart, and record the payment." /><Load query={query}>{(data) => <OrderDesk data={data} reload={query.reload} />}</Load></>;
@@ -31,19 +82,22 @@ function OrderDesk({ data, reload }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [cart, setCart] = useState({});
-  const [customerMode, setCustomerMode] = useState('walkin');
+  const [customerName, setCustomerName] = useState('');
+  const [customerId, setCustomerId] = useState(null);
   const [paymentMode, setPaymentMode] = useState('paid');
   const [method, setMethod] = useState('Cash');
-  const [paidInput, setPaidInput] = useState('');
+  const [paidInput, setPaidInput] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null);
   const [submittedId, setSubmittedId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const products = data.products.filter((product) => product.is_active);
+  const customers = data.customers.filter((customer) => !customer.archived);
   const lines = Object.entries(cart).map(([id, quantity]) => ({ id, quantity, product: products.find((item) => item.id === id) }));
   const total = lines.reduce((value, line) => value + cents(line.product?.price) * line.quantity, 0);
-  const tendered = paymentMode === 'unpaid' ? 0 : paidInput === '' && paymentMode === 'paid' ? total : cents(paidInput);
+  const amountReceived = paidInput ?? (paymentMode === 'paid' ? amount(total).toFixed(2) : '');
+  const tendered = paymentMode === 'unpaid' ? 0 : cents(amountReceived);
   const applied = paymentMode === 'paid' ? total : tendered;
   const change = Math.max(0, tendered - applied);
   const invalidStock = lines.some((line) => !line.product || line.product.stock < line.quantity);
@@ -61,19 +115,25 @@ function OrderDesk({ data, reload }) {
     });
   }
   function reset() {
-    setCart({}); setPaidInput(''); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerMode('walkin'); setError(''); reload(); eventsQuery.reload();
+    setCart({}); setPaidInput(null); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerName(''); setCustomerId(null); setError(''); reload(); eventsQuery.reload();
   }
   async function checkout(event) {
     event.preventDefault();
     if (lock.current) return;
     const form = new FormData(event.currentTarget);
     if (!submittedId && (!active || !lines.length || invalidPayment || invalidStock)) return;
+    const exact = customers.filter((customer) => normalizedName(customer.name) === normalizedName(customerName));
+    if (!submittedId && (!customerName.trim() || (!customerId && exact.length > 1))) {
+      setError(customerName.trim() ? 'Choose the correct customer from the suggestions.' : 'Enter the customer name.');
+      return;
+    }
+    const existingCustomer = customerId ?? exact[0]?.id ?? null;
     lock.current = true; setBusy(true); setError('');
     try {
       const id = submittedId || await createOrder({
         p_request: request, p_items: lines.map(({ id, quantity, product }) => ({ id, quantity, unit_price: product.price })),
-        p_event: active.id, p_customer: customerMode === 'existing' ? form.get('customer') : null,
-        p_customer_name: customerMode === 'new' ? form.get('name') : null, p_contact: form.get('contact'),
+        p_event: active.id, p_customer: existingCustomer,
+        p_customer_name: existingCustomer ? null : customerName.trim(), p_contact: null,
         p_notes: form.get('notes'), p_method: method, p_payment: amount(applied), p_tendered: amount(tendered), p_reference: form.get('reference'),
       });
       setSubmittedId(id);
@@ -92,14 +152,20 @@ function OrderDesk({ data, reload }) {
         {lines.length ? <ul className="cart-lines">{lines.map(({ id, quantity: qty, product }) => <li key={id}><div><strong>{product?.product_name || 'Unavailable product'}</strong><small>{money(product?.price || 0)} per serving</small></div><div className="quantity"><button type="button" className="icon-button" aria-label="Decrease quantity" onClick={() => quantity(id, -1)}><Minus size={14} /></button><span>{qty}</span><button type="button" className="icon-button" aria-label="Increase quantity" disabled={qty >= (product?.stock || 0)} onClick={() => quantity(id, 1)}><Plus size={14} /></button></div><strong>{money(amount(cents(product?.price) * qty))}</strong><button type="button" className="icon-button remove" aria-label="Remove item" onClick={() => quantity(id, -qty)}><Trash2 size={16} /></button></li>)}</ul> : <EmptyState title="Your cart is empty">Add a product to start an order.</EmptyState>}
         <div className="cart-total"><span>Grand total</span><strong>{money(amount(total))}</strong></div>
         <fieldset className="pos-fieldset"><legend>Customer</legend>
-          <Tabs items={[[ 'walkin','Walk-in' ],['existing','Existing'],['new','New customer']]} value={customerMode} onChange={setCustomerMode} />
-          {customerMode === 'existing' && <Select name="customer" required label="Select customer" empty="Choose customer" options={data.customers.filter((item) => !item.archived).map((item) => [item.id,item.name + (item.contact ? ' · ' + item.contact : '')])} />}
-          {customerMode === 'new' && <div className="form-grid"><Field label="Customer name"><input name="name" required maxLength={160} /></Field><Field label="Contact number"><input name="contact" type="tel" maxLength={60} /></Field></div>}
+          <CustomerName customers={customers} value={customerName}
+            onType={(name) => { setCustomerName(name); setCustomerId(null); }}
+            onSelect={(customer) => { setCustomerName(customer.name); setCustomerId(customer.id); }} />
           <Field label="Order notes (optional)"><textarea name="notes" rows="2" maxLength={500} /></Field>
         </fieldset>
         <fieldset className="pos-fieldset"><legend>Payment</legend>
-          <Tabs items={[[ 'paid','Paid' ],['partial','Partially Paid'],['unpaid','Unpaid']]} value={paymentMode} onChange={(mode) => { setPaymentMode(mode); setPaidInput(''); }} />
-          {paymentMode !== 'unpaid' && <div className="form-grid"><Select label="Method" options={methods} value={method} onChange={(event) => { setMethod(event.target.value); setPaidInput(''); }} /><Field label="Amount received (₱)"><input type="number" min="0" step="0.01" value={paidInput} placeholder={paymentMode === 'paid' ? amount(total).toFixed(2) : '0.00'} onChange={(event) => setPaidInput(event.target.value)} /></Field>{method === 'GCash' && <Field label="GCash reference (optional)" full><input name="reference" maxLength={160} /></Field>}</div>}
+          <Tabs items={[[ 'paid','Paid' ],['partial','Partially Paid'],['unpaid','Unpaid']]} value={paymentMode} onChange={(mode) => { setPaymentMode(mode); setPaidInput(null); }} />
+          {paymentMode !== 'unpaid' && <div className="form-grid">
+            <fieldset className="order-payment-method"><legend>Method</legend><div className="order-payment-options">
+              {methods.map((option) => <label key={option}><input type="radio" name="payment_method" value={option} checked={method === option} onChange={() => { setMethod(option); setPaidInput(null); }} />{option}</label>)}
+            </div></fieldset>
+            <Field label="Amount received (₱)"><input type="number" min="0" step="0.01" value={amountReceived} placeholder="0.00" onChange={(event) => setPaidInput(event.target.value)} /></Field>
+            {method === 'GCash' && <Field label="GCash reference (optional)" full><input name="reference" maxLength={160} /></Field>}
+          </div>}
           <div className="payment-preview"><span>Remaining balance <strong>{money(amount(Math.max(0, total - applied)))}</strong></span>{method === 'Cash' && paymentMode === 'paid' && <span>Change <strong>{money(amount(change))}</strong></span>}</div>
         </fieldset>
         </fieldset>

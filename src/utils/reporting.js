@@ -5,11 +5,21 @@ export function scopeData(data, filters) {
   const { event, from, to, collection } = filters;
   const scoped = (key, dateKey) => data[key].filter((row) => (!event || row.event_id === event) && inRange(row[dateKey],from,to));
   const orders = scoped('sales','created_at');
+  const capitalInRange = data.capital.filter((row) => !row.voided_at && inRange(row.record_date,from,to));
+  const contributions = capitalInRange.filter((row) => ['initial','additional'].includes(row.kind) && (!event || row.event_id === event));
+  const transfersIn = capitalInRange.filter((row) => row.kind === 'transfer' && (event ? row.event_id === event : row.source_previous_id));
+  const transfersOut = event ? capitalInRange.filter((row) => row.kind === 'transfer' && row.source_event_id === event) : [];
+  const returns = capitalInRange.filter((row) => row.kind === 'return' && (!event || row.event_id === event));
+  const expensesById = new Map(data.expenses.map((row) => [row.id,row]));
+  const reimbursements = (data.reimbursements || []).filter((row) => (!event || expensesById.get(row.expense_id)?.event_id === event) && inRange(row.payment_date,from,to));
   return {
     orders,
     sales:validSales(orders),
     payments:data.payments.filter((row) => (!event || (collection ? row.collection_event_id : row.event_id) === event) && inRange(row.paid_at,from,to)),
-    capital:scoped('capital','record_date').filter((row) => !row.voided_at),
+    capital:[...contributions,...transfersIn],
+    capitalRecords:capitalInRange.filter((row) => !event || row.event_id === event || row.source_event_id === event),
+    contributions, transfersIn, transfersOut, returns,
+    reimbursements,
     expenses:scoped('expenses','record_date').filter((row) => !row.voided_at),
     movements:scoped('movements','created_at'),
   };
@@ -36,12 +46,15 @@ export function trends(data, mode = 'daily') {
   function add(rows, dateKey, key, valueKey) {
     for (const row of rows) {
       const time = timeBucket(row[dateKey],mode);
-      if (!timeline.has(time)) timeline.set(time,{ id:time, label:time, sales:0, expenses:0, collected:0, capital:0, orders:0 });
+      if (!timeline.has(time)) timeline.set(time,{ id:time, label:time, sales:0, expenses:0, cash_expenses:0, reimbursements:0, collected:0, capital:0, capital_out:0, orders:0 });
       const point = timeline.get(time);
       point[key] += valueKey ? cents(row[valueKey]) : 1;
     }
   }
   add(data.sales,'created_at','sales','total'); add(data.sales,'created_at','orders');
   add(data.expenses,'record_date','expenses','amount'); add(data.payments,'paid_at','collected','amount'); add(data.capital,'record_date','capital','amount');
-  return [...timeline.values()].sort((a,b) => a.id.localeCompare(b.id)).map((row) => ({ ...row, sales:amount(row.sales), expenses:amount(row.expenses), collected:amount(row.collected), capital:amount(row.capital) }));
+  add(data.expenses.filter((row) => row.funding_source !== 'personal'),'record_date','cash_expenses','amount');
+  add(data.reimbursements,'payment_date','reimbursements','amount');
+  add([...data.transfersOut,...data.returns],'record_date','capital_out','amount');
+  return [...timeline.values()].sort((a,b) => a.id.localeCompare(b.id)).map((row) => ({ ...row, sales:amount(row.sales), expenses:amount(row.expenses), cash_expenses:amount(row.cash_expenses), reimbursements:amount(row.reimbursements), collected:amount(row.collected), capital:amount(row.capital), capital_out:amount(row.capital_out) }));
 }

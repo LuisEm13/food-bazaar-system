@@ -18,8 +18,25 @@ export async function rows(table, select = '*', order = 'created_at') {
     if (page.length < size) return records;
   }
 }
-export const save = (table, values, id) => result((id ? supabase.from(table).update(values).eq('id', id) : supabase.from(table).insert(values)).select().single());
-export const rpc = (name, args = {}) => result(supabase.rpc(name, args));
+export const fundsChanged = 'bazaar-funds-changed';
+const fundsTables = new Set(['capital_contributions','expenses']);
+const fundsRpcs = new Set([
+  'create_bazaar_order','record_bazaar_payment','void_bazaar_order','void_bazaar_finance',
+  'receive_bazaar_purchase','save_bazaar_catalog_product','save_bazaar_produced_product','void_bazaar_purchase_expense',
+  'set_bazaar_opening_funds','record_bazaar_funds_adjustment','record_bazaar_reimbursement',
+]);
+
+export async function save(table, values, id) {
+  const data = await result((id ? supabase.from(table).update(values).eq('id', id) : supabase.from(table).insert(values)).select().single());
+  if (fundsTables.has(table)) window.dispatchEvent(new Event(fundsChanged));
+  return data;
+}
+
+export async function rpc(name, args = {}) {
+  const data = await result(supabase.rpc(name,args));
+  if (fundsRpcs.has(name)) window.dispatchEvent(new Event(fundsChanged));
+  return data;
+}
 
 async function upload(bucket, file) {
   if (!file?.size) return undefined;

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { EventSelect, Field, Select } from './Ui';
+import { Field, Select } from './Ui';
+import PurchaseFunding from './AdvanceFields';
 import { cents, methods } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
 
 const units = [['pieces','Pieces'],['cups','Cups'],['packs','Packs'],['servings','Servings']];
 const maxQuantity = 2147483647;
 
-export default function PurchaseFields({ events, eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0 }) {
+export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0 }) {
   const recorded = mode === 'recorded';
   const [unit, setUnit] = useState(previousBatch?.unit || 'pieces');
   const [inputs, setInputs] = useState({ packs:recorded ? previousBatch?.packs ?? '' : '', units_per_pack:previousBatch?.units_per_pack ?? '', units_per_serving:previousBatch?.units_per_serving ?? '', purchase_cost:recorded ? previousBatch?.purchase_cost ?? '' : '', production_cost:recorded ? previousBatch?.production_cost ?? '' : '', price:initialPrice ?? '' });
@@ -62,9 +63,9 @@ export default function PurchaseFields({ events, eventId, initialPrice, initialC
       {mode === 'receive' && <>
         <Select label="Product unit" name="purchase_unit" value={unit} options={units} onChange={(event) => setUnit(event.target.value)} />
         <Field label="Additional production costs (optional)"><input {...valueFor('production_cost')} type="number" min="0" max="999999999999.99" step="0.01" /></Field>
-        <EventSelect events={events} empty="Choose bazaar" name="purchase_event" defaultValue={eventId || ''} required />
         <Select label="Purchase payment method" name="purchase_method" options={methods} defaultValue="Cash" required />
       </>}
+      {!recorded && <PurchaseFunding total={validCost ? total : null} events={events} eventId={eventId} showEvent={mode === 'receive'} requiresEvent={mode === 'receive'} />}
       {recorded && !previousBatch && !readOnly && <Field label="Serving size"><input name="serving" defaultValue={initialServing} placeholder="e.g. 3 pieces" required maxLength={80} /></Field>}
     </>
   </>;

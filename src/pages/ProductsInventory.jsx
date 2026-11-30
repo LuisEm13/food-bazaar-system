@@ -4,8 +4,8 @@ import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { catalog, productCosts, storeProduct, storeProducedProduct } from '../services/productService';
-import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, receivePurchase } from '../services/inventoryService';
+import { catalog, productCosts, saveProductPicture, storeProduct, storeProducedProduct } from '../services/productService';
+import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, receivePurchase, withPersonalAdvance } from '../services/inventoryService';
 import { listRecorders } from '../services/salesService';
 import { Dialog } from '../components/ConfirmDialog';
 import { ActiveNotice, DateRange, Details, EventSelect, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status, Tabs } from '../components/Ui';
@@ -19,10 +19,17 @@ import { money, number } from '../utils/formatCurrency';
 import { groupBy, indexBy, matches, sum } from '../utils/calculations';
 
 const kinds = [['addition','Receive purchase batch'],['correction','Stock addition (count correction)'],['deduction','Stock deduction'],['waste','Damaged / wasted'],['carryover','Carryover from a closed bazaar']];
-const historyKinds = [['opening','Initial stock'],['addition','Stock addition'],...kinds.slice(2),['sale','Items sold'],['restore','Void restoration']];
+const historyKinds = [['opening','Initial stock'],['addition','Stock addition'],...kinds.slice(2),['sale','Items sold'],['restore','Void restoration'],['purchase_void','Purchase reversal']];
 
 const productionCategories = ['food','dessert','desserts','drink','drinks'];
 const drinkCategories = ['drink','drinks'];
+
+function ProductNameCell({ product }) {
+  return <div className="table-product">
+    {product.image ? <img src={product.image} alt="" loading="lazy" /> : <Utensils size={19} />}
+    <strong>{product.product_name}</strong>
+  </div>;
+}
 
 function RecordedProductFields({ production, drinks, batch, price, product, readOnly }) {
   if (production) return <ProductionFields recorded drinks={drinks} previousBatch={batch} initialPrice={price} readOnly={readOnly} />;
@@ -64,9 +71,10 @@ export default function ProductsInventory() {
       const drinks = drinkCategories.includes(productCategory);
       const purchaseProduct = productMap.get(dialog?.productId ?? dialog?.id);
       const movementMap = indexBy(data.movements);
-      const previousBatch = data.batches.find((batch) => movementMap.get(batch.movement_id)?.product_id === purchaseProduct?.id);
-      const selectedProduction = selected && data.batches.find((batch) => batch.ingredients && (batch.unit === 'cups') === drinks && movementMap.get(batch.movement_id)?.product_id === selected.id);
-      const selectedPurchase = selected && data.batches.find((batch) => !batch.ingredients && movementMap.get(batch.movement_id)?.product_id === selected.id);
+      const currentBatches = data.batches.filter((batch) => !batch.reversal_movement_id);
+      const previousBatch = currentBatches.find((batch) => movementMap.get(batch.movement_id)?.product_id === purchaseProduct?.id);
+      const selectedProduction = selected && currentBatches.find((batch) => batch.ingredients && (batch.unit === 'cups') === drinks && movementMap.get(batch.movement_id)?.product_id === selected.id);
+      const selectedPurchase = selected && currentBatches.find((batch) => !batch.ingredients && movementMap.get(batch.movement_id)?.product_id === selected.id);
       const recordedBatch = productionCategory ? selectedProduction : selectedPurchase;
       const selectedBatch = data.batches.find((batch) => batch.id === dialog?.batchId);
       const editProduct = (id) => setDialog({ mode:'edit', id, requestId:crypto.randomUUID() });
@@ -87,7 +95,7 @@ export default function ProductsInventory() {
       return <>
         {tab === 'Products' ? <><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search products" /><Select label="Category" options={categories.map((item) => [item.id,item.name])} empty="All categories" value={category} onChange={(event) => setCategory(event.target.value)} /><Select label="Status" empty="All products" options={[[ 'active','Active' ],['archived','Archived'],['low','Low stock'],['out','Out of stock']]} value={status} onChange={(event) => setStatus(event.target.value)} /></div>
         <DataTable rows={visible} empty="No matching products" columns={[
-          { key:'product_name', label:'Product', render:(item) => <div className="table-product">{item.image ? <img src={item.image} alt="" /> : <Utensils size={19} />}<strong>{item.product_name}</strong></div> },
+          { key:'product_name', label:'Product', render:(item) => <ProductNameCell product={item} /> },
           { key:'category', label:'Category', render:(item) => categoryName(item.category_id) }, { key:'serving_size', label:'Serving' },
           { key:'price', label:'Price', render:(item) => money(item.price) }, { key:'stock', label:'Stock', render:(item) => item.stock },
           { key:'status', label:'Status', render:(item) => <Status value={!item.is_active ? 'Archived' : !item.stock ? 'Out of stock' : item.stock <= item.low_stock_threshold ? 'Low stock' : 'Active'} /> },
@@ -96,8 +104,8 @@ export default function ProductsInventory() {
           <ActiveNotice event={active} /><div className="stat-grid"><StatCard label="Servings in stock" value={number(sum(products,'stock'))} icon={Layers} /><StatCard label="Low stock products" value={number(low.length)} icon={CircleAlert} /><StatCard label="Out of stock products" value={number(out.length)} icon={Box} tone="red" /></div>
           {(low.length > 0 || out.length > 0) && <Panel title="Stock alerts"><div className="wrap actions">{[...out,...low].map((item) => <button className="button secondary" key={item.id} onClick={() => setDialog({ mode:'view', id:item.id })}>{item.product_name} · {item.stock} left</button>)}</div></Panel>}
           <Panel title="Stock overview"><DataTable rows={stockSummary} columns={[
-            { key:'product_name',label:'Product' },{ key:'initial',label:'Initial stock' },{ key:'added',label:'Added' },{ key:'deducted',label:'Manual deductions' },{ key:'sold',label:'Items sold' },{ key:'waste',label:'Damaged / wasted' },{ key:'stock',label:'Remaining stock' },
-            { key:'actions',label:'Actions',render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>View</button><button className="text-button" onClick={() => editProduct(item.id)}>Edit</button></div> },
+            { key:'product_name',label:'Product',render:(item) => <ProductNameCell product={item} /> },{ key:'initial',label:'Initial stock' },{ key:'added',label:'Added' },{ key:'deducted',label:'Manual deductions' },{ key:'sold',label:'Items sold' },{ key:'waste',label:'Damaged / wasted' },{ key:'stock',label:'Remaining stock' },
+            { key:'actions',label:'Actions',render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>View</button><button className="text-button" onClick={() => editProduct(item.id)}>Edit</button><button className="text-button" onClick={() => setDialog({ mode:'picture', id:item.id })}>{item.image ? 'Change picture' : 'Upload picture'}</button></div> },
           ]} /></Panel>
           <Panel title="Purchase batches"><DataTable rows={data.batches} empty="No purchase batches recorded" columns={[
             { key:'created_at',label:'Date',render:(row) => dateTime(row.created_at) },
@@ -109,6 +117,7 @@ export default function ProductsInventory() {
             { key:'production_cost',label:'Additional costs',render:(row) => money(row.production_cost) },
             { key:'ingredients',label:'Ingredients',render:(row) => row.ingredients?.map((item) => `${item.name} (${money(item.cost)})`).join(', ') || '—' },
             { key:'unit_cost',label:'Batch cost per serving',render:(row) => money((Number(row.purchase_cost) + Number(row.production_cost))/row.servings) },
+            { key:'status',label:'Status',render:(row) => <Status value={row.reversal_movement_id ? 'Voided' : 'Recorded'} /> },
             { key:'action',label:'Actions',render:(row) => <button className="text-button" onClick={() => setDialog({ mode:'batch', batchId:row.id })}>View batch</button> },
           ]} /></Panel>
           <Panel title="Movement history"><div className="toolbar"><Select label="Product" options={productOptions} empty="All products" value={filter.product} onChange={(event) => setFilter({ ...filter, product:event.target.value })} /><EventSelect events={events} value={filter.event} onChange={(event) => setFilter({ ...filter, event:event.target.value })} /><Select label="Movement" options={historyKinds} empty="All movements" value={filter.kind} onChange={(event) => setFilter({ ...filter, kind:event.target.value })} /><DateRange filters={filter} setFilters={setFilter} /></div>
@@ -123,44 +132,55 @@ export default function ProductsInventory() {
           <p className="muted">{dateTime(selectedBatch.created_at)}</p>
           <div className="form-grid"><RecordedProductFields production={Boolean(selectedBatch.ingredients)} drinks={selectedBatch.unit === 'cups'} batch={selectedBatch} price={selectedBatch.selling_price} readOnly /></div>
         </Dialog>}
+        {dialog?.mode === 'picture' && selected && <FormDialog title={selected.image ? 'Change Product Picture' : 'Upload Product Picture'} submit="Save picture" onClose={close} onSubmit={async (form) => {
+          const file = form.get('image');
+          if (!file?.size) throw new Error('Choose a product picture.');
+          await saveProductPicture(selected.id, file);
+          saved('Product picture saved.');
+        }}>
+          <p className="full">{selected.product_name}</p>
+          {selected.image && <div className="full"><img className="detail-image" src={selected.image} alt={selected.product_name} /></div>}
+          <Field label="Product picture" full><input type="file" name="image" accept="image/png,image/jpeg,image/webp" required /><small className="muted">JPG, PNG, or WebP up to 5 MB.</small></Field>
+        </FormDialog>}
         {dialog?.mode === 'view' && selected && <Dialog title="View Product" onClose={close}>
+          {selected.image && <img className="detail-image" src={selected.image} alt={selected.product_name} />}
           <div className="form-grid product-entry-form">
             <Field label="Product Name"><input className="product-entry-main" readOnly value={selected.product_name} /></Field>
             <Field label="Category"><input className="product-entry-main" readOnly value={categoryName(selected.category_id)} /></Field>
             <RecordedProductFields production={productionCategory} drinks={drinks} batch={recordedBatch} price={selected.price} product={selected} readOnly />
             <div className="full"><Details entries={[[ 'Serving',selected.serving_size ],['Current stock',selected.stock],['Low-stock threshold',selected.low_stock_threshold],['Status',selected.is_active ? 'Active' : 'Archived']]} /></div>
           </div>
-          {admin && <div className="form-actions wrap">{stockEvents.length > 0 && <button className="button secondary" onClick={() => { setKind('addition'); setDialog({ mode:'stock', id:selected.id, requestId:crypto.randomUUID() }); }}>Adjust stock</button>}<button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.is_active ? 'Archive product' : 'Restore product'}</button><button className="button primary" onClick={() => editProduct(selected.id)}>Edit product</button></div>}
+          {admin && <div className="form-actions wrap">{stockEvents.length > 0 && <button className="button secondary" onClick={() => { setKind('addition'); setDialog({ mode:'stock', id:selected.id, requestId:crypto.randomUUID() }); }}>Adjust stock</button>}<button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.is_active ? 'Archive product' : 'Restore product'}</button><button className="button secondary" onClick={() => setDialog({ mode:'picture', id:selected.id })}>{selected.image ? 'Change picture' : 'Upload picture'}</button><button className="button primary" onClick={() => editProduct(selected.id)}>Edit product</button></div>}
         </Dialog>}
         {dialog?.mode === 'edit' && <FormDialog title={selected ? 'Edit Product' : 'Add Product'} formClassName="product-entry-form" onClose={close} onSubmit={async (form) => {
           const values = { product_name:String(form.get('product_name')).trim(), category_id:form.get('category') || null, description:selected?.description ?? '', price:form.get('price'), low_stock_threshold:form.get('threshold') ?? settings?.default_threshold ?? 5, is_active:!selected || form.get('active') === 'true' };
-          if (produced) {
-            await storeProducedProduct(values, dialog.requestId, selected ? form.get('production_event') : active?.id, form, selected);
-          } else {
-            const batch = selected ? null : { ...purchaseFrom(form), unit:'pieces', method:'Cash', event:active?.id ?? null };
+          await withPersonalAdvance(form, (advance) => {
+            const event = form.has('purchase_event') ? form.get('purchase_event') || null : active?.id ?? null;
+            if (produced) return storeProducedProduct(values, dialog.requestId, event, form, selected, advance);
+            const batch = selected ? null : { ...purchaseFrom(form), unit:'pieces', method:'Cash', event, advance };
             const servingSize = batch ? `${batch.units_per_serving} ${batch.unit}` : String(form.get('serving') ?? selected?.serving_size ?? '').trim();
-            await storeProduct({ ...values, serving_size:servingSize }, selected, dialog.requestId, batch);
-          }
+            return storeProduct({ ...values, serving_size:servingSize }, selected, dialog.requestId, batch, form.get('image'));
+          });
           saved(selected ? produced ? 'Product updated and new production batch recorded.' : 'Product updated.' : 'Product and opening purchase recorded.');
         }}><Field label="Product Name"><input className="product-entry-main" name="product_name" autoComplete="off" defaultValue={selected?.product_name} required maxLength={160} /></Field>
           <Select className="product-entry-main" name="category" label="Category" value={dialog.categoryId ?? selected?.category_id ?? ''} onChange={(event) => setDialog({ ...dialog, categoryId:event.target.value })} empty="Uncategorized" options={categories.filter((item) => item.active || item.id === selected?.category_id).map((item) => [item.id,item.name])} />
-          {produced ? <ProductionFields key={drinks ? 'cups' : 'servings'} drinks={drinks} previousBatch={selectedProduction} initialPrice={selected?.price} />
+          {produced ? <ProductionFields key={drinks ? 'cups' : 'servings'} drinks={drinks} previousBatch={selectedProduction} initialPrice={selected?.price} events={stockEvents} eventId={active?.id} showEvent={Boolean(selected)} requiresEvent={Boolean(selected?.stock)} />
             : selected ? <RecordedProductFields key={productCategory || 'uncategorized'} production={productionCategory} drinks={drinks} batch={recordedBatch} price={selected.price} product={selected} />
-              : <PurchaseFields mode="opening" />}
+              : <PurchaseFields mode="opening" events={stockEvents} eventId={active?.id} />}
           {selected && productionCategory && <div className="actions wrap full">
             <button className="button secondary" type="button" aria-pressed={Boolean(dialog.newProduction)} onClick={() => setDialog({ ...dialog, newProduction:!dialog.newProduction })}>{produced ? 'Cancel new batch' : 'Record new production batch'}</button>
             <span className="muted">{produced ? 'Saving adds the new yield and records its costs.' : 'Ingredient costs and yield come from the last recorded batch.'}</span>
           </div>}
-          {selected && produced && <EventSelect events={stockEvents} empty="No bazaar (when stock is empty)" name="production_event" defaultValue={active?.id || ''} required={selected.stock > 0} />}
           {selected && <>
             <Field label="Low-stock threshold"><input name="threshold" type="number" min="0" step="1" defaultValue={selected.low_stock_threshold ?? settings?.default_threshold ?? 5} required /></Field>
             <Select name="active" label="Visibility" defaultValue={String(selected.is_active)} options={[[ 'true','Active' ],['false','Archived']]} />
           </>}
+          {!selected && <Field label="Upload Product Picture (optional)" full><input type="file" name="image" accept="image/png,image/jpeg,image/webp" /><small className="muted">JPG, PNG, or WebP up to 5 MB.</small></Field>}
         </FormDialog>}
         {dialog?.mode === 'archive' && selected && <FormDialog title={selected.is_active ? 'Archive product' : 'Restore product'} submit="Confirm" onClose={close} onSubmit={async () => { await storeProduct({ ...valuesFor(selected), is_active:!selected.is_active }, selected); saved(selected.is_active ? 'Product archived.' : 'Product restored.'); }}><p className="full">{selected.product_name} will {selected.is_active ? 'be hidden from the order menu. Stock and historical transactions will be retained.' : 'return to the order menu.'}</p></FormDialog>}
         {dialog?.mode === 'stock' && <FormDialog title="Adjust inventory" onClose={close} onSubmit={async (form) => {
           if (kind === 'addition') {
-            await receivePurchase(dialog.requestId, form.get('product'), purchaseFrom(form));
+            await withPersonalAdvance(form, (advance) => receivePurchase(dialog.requestId, form.get('product'), { ...purchaseFrom(form), advance }));
             saved('Inventory purchase recorded.');
             return;
           }

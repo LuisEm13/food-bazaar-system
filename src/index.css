@@ -188,6 +188,31 @@ form > .notice { margin-top: 11px; }
 .dialog.wide { width: min(calc(100% - 24px), 1010px); }
 .dialog:has(.product-entry-form) { width: min(calc(100% - 24px), 820px); }
 .dialog:has(.purchase-summary) { width: min(calc(100% - 24px), 820px); }
+.dialog:has(.previous-bazaar-form) { width: min(calc(100% - 24px), 880px); }
+.previous-bazaar-form > .form-grid { gap: 14px 0; }
+.previous-bazaar-intro { color: var(--ink-muted); padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.previous-bazaar-form .field { gap: 8px; }
+.previous-bazaar-form .field > input { min-height: 44px; border-radius: 999px; padding-inline: 16px; }
+.previous-bazaar-form textarea { min-height: 80px; padding: 10px 14px; }
+.previous-bazaar-method label { display: flex; align-items: center; gap: 10px; margin: 5px 0; cursor: pointer; }
+.previous-bazaar-method input { width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--red-deep); }
+.previous-bazaar-profit { display: grid; gap: 6px; color: var(--ink-muted); }
+.previous-bazaar-profit output { font-size: 1.4rem; font-weight: 700; }
+.previous-profit-positive { color: #006f42; }
+.finance-amount-in { color: #006f42; }
+.finance-amount-out { color: var(--red-deep); }
+.funds-tracker { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 18px; margin-bottom: 14px; padding: 12px 16px; border: 1px solid #efd190; border-radius: 12px; background: #fff9e9; }
+.funds-tracker > div:first-child { min-width: 0; }
+.funds-tracker p { font-size: .83rem; font-weight: 700; color: var(--red-deep); }
+.funds-tracker strong { display: block; color: var(--red-deep); font-size: 1.3rem; line-height: 1.25; overflow-wrap: anywhere; }
+.funds-tracker small { color: var(--ink-muted); font-size: .76rem; }
+.funds-tracker-full { padding: 18px clamp(14px, 3vw, 28px); background: #fff2cb; border-inline-start: 5px solid var(--color-primary); }
+.funds-tracker-full strong { font-size: clamp(1.75rem, 4vw, 2.75rem); margin: 3px 0; }
+.funds-inline-balances, .funds-history-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; }
+.funds-inline-balances { font-size: .86rem; font-weight: 600; }
+.funds-after-obligations b { display: block; font-size: 1.1rem; line-height: 1.3; }
+.status-fully-reimbursed { background: #e6f4e9; color: #08683d; }
+.funds-history-switch { justify-content: space-between; margin: 0 0 12px; }
 .dialog::backdrop { background: #29120f75; }
 .dialog-inner { padding: 17px 19px; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 14px; }
@@ -278,6 +303,16 @@ form > .notice { margin-top: 11px; }
 .pos-fieldset .field { margin-bottom: 6px; }
 .pos-fieldset .tabs { margin-bottom: 8px; }
 .pos-fieldset .form-grid { gap: 5px 8px; }
+.order-customer { position: relative; }
+.order-customer-options { position: absolute; z-index: 2; inset: calc(100% + 3px) 0 auto; max-height: 180px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 20px #48231822; }
+.order-customer-options button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px; width: 100%; text-align: left; border-radius: 5px; font-size: .86rem; overflow-wrap: anywhere; }
+.order-customer-options button:hover, .order-customer-options button[aria-selected=true] { background: #fff2cf; }
+.order-customer-options small { color: var(--ink-muted); }
+.order-payment-method legend { margin: 0 0 5px; font: 600 .82rem var(--font-sans); color: #512c21; }
+.order-payment-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.order-payment-options label { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; font-size: .8rem; cursor: pointer; }
+.order-payment-options label:has(:checked) { border-color: #d49834; background: #fff5db; }
+.order-payment-options input { width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--red-deep); }
 .payment-preview { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 7px; font-size: .8rem; margin: 7px 0 9px; }
 .payment-preview strong { color: var(--red-deep); }
 .checkout { width: 100%; margin-top: 6px; }

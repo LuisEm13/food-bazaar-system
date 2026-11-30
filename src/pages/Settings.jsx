@@ -20,7 +20,7 @@ import { download } from '../utils/exportCsv';
 const loadLogs = () => rows('audit_logs');
 const loadRegistrationEmails = () => rows('bazaar_signup_emails');
 const exportTables = [
-  'profiles','bazaar_signup_emails','bazaar_events','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
+  'profiles','bazaar_signup_emails','bazaar_events','previous_bazaar_summaries','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
 ];
 const exportFields = {
   products:'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at',

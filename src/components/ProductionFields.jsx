@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field } from './Ui';
+import PurchaseFunding from './AdvanceFields';
 import { cents } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
 
 const newIngredient = () => ({ id:crypto.randomUUID(), name:'', cost:'' });
 const amountLimit = '999999999999.99';
 
-export default function ProductionFields({ drinks, previousBatch, initialPrice, recorded = false, readOnly = false }) {
+export default function ProductionFields({ drinks, previousBatch, initialPrice, recorded = false, readOnly = false, events = [], eventId, showEvent, requiresEvent }) {
   const [ingredients, setIngredients] = useState(() => previousBatch?.ingredients?.length
     ? previousBatch.ingredients.map(({ name, cost }) => ({ ...newIngredient(), name, cost }))
     : [newIngredient()]);
@@ -59,5 +60,6 @@ export default function ProductionFields({ drinks, previousBatch, initialPrice, 
         </div>)}
       </dl>
     </section>
+    {!recorded && <PurchaseFunding total={total} events={events} eventId={eventId} showEvent={showEvent} requiresEvent={requiresEvent} />}
   </>;
 }

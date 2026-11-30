@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { BookOpen, Boxes, ChartNoAxesColumnIncreasing, ChevronLeft, CreditCard, HandCoins, LayoutDashboard, LogOut, ReceiptText, Settings, ShoppingBag, Users, Wallet, X } from 'lucide-react';
+import { BookOpen, Boxes, ChartNoAxesColumnIncreasing, ChevronLeft, CreditCard, Wallet, LayoutDashboard, LogOut, ReceiptText, Settings, ShoppingBag, Users, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useToast } from '../hooks/useToast';
@@ -9,8 +9,8 @@ import logo from '../assets/LOGO.png';
 
 const links = [
   ['/', 'Dashboard', LayoutDashboard], ['/orders/new', 'New Order', ShoppingBag], ['/transactions', 'Transactions', ReceiptText],
-  ['/customers', 'Customers', Users], ['/products', 'Products & Inventory', Boxes], ['/capital', 'Capital / Puhunan', HandCoins, true],
-  ['/expenses', 'Expenses', Wallet, true], ['/payments', 'Payments & Unpaid Orders', CreditCard],
+  ['/customers', 'Customers', Users], ['/products', 'Products & Inventory', Boxes], ['/finance', 'Capital & Expenses', Wallet, true],
+  ['/payments', 'Payments & Unpaid Orders', CreditCard],
   ['/bazaars', 'Bazaar History', BookOpen], ['/reports', 'Sales & Financial Reports', ChartNoAxesColumnIncreasing, true], ['/settings', 'Settings', Settings],
 ];
 

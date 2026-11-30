@@ -1,6 +1,6 @@
 
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AuthProvider from './hooks/AuthProvider';
 import ToastProvider from './hooks/ToastProvider';
 import Layout from './components/Layout';
@@ -15,12 +15,18 @@ const NewOrder = lazy(() => import('./pages/NewOrder'));
 const Transactions = lazy(() => import('./pages/Transactions'));
 const Customers = lazy(() => import('./pages/Customers'));
 const ProductsInventory = lazy(() => import('./pages/ProductsInventory'));
-const Capital = lazy(() => import('./pages/Capital'));
-const Expenses = lazy(() => import('./pages/Expenses'));
+const Finance = lazy(() => import('./pages/Finance'));
 const Payments = lazy(() => import('./pages/Payments'));
 const BazaarHistory = lazy(() => import('./pages/BazaarHistory'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Settings = lazy(() => import('./pages/Settings'));
+
+function FinanceRedirect({ tab }) {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set('tab', tab);
+  return <Navigate replace to={{ pathname:'/finance', search:'?' + params.toString() }} />;
+}
 
 export default function App() {
   return (
@@ -52,8 +58,9 @@ export default function App() {
                   <Route path="settings" element={<Settings />} />
 
                   <Route element={<ProtectedRoute admin />}>
-                    <Route path="capital" element={<Capital />} />
-                    <Route path="expenses" element={<Expenses />} />
+                    <Route path="finance" element={<Finance />} />
+                    <Route path="capital" element={<FinanceRedirect tab="capital" />} />
+                    <Route path="expenses" element={<FinanceRedirect tab="expenses" />} />
                     <Route path="reports" element={<Reports />} />
                   </Route>
                 </Route>

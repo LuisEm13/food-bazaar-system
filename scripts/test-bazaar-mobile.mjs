@@ -201,6 +201,11 @@ try {
   assert.equal(await page.getByRole('button',{name:'Add product',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Add stock',exact:true}).count(),0);
   await page.goto(app+'/finance');
+  const funds = page.getByRole('region',{name:'Funds summary'});
+  for (const label of ['Overall Cash','Overall GCash','Total available funds']) {
+    await visible(funds.getByText(label,{exact:true}));
+  }
+  assert.equal(await funds.getByText('Unallocated capital ledger',{exact:true}).count(),0);
   for (const tab of ['All Records','Capital','Expenses']) {
     await page.getByRole('button',{name:tab,exact:true}).click();
     await visible(page.locator('.card-toolbar').getByText('Bazaar date',{exact:true}));
@@ -228,6 +233,7 @@ try {
   assert.equal(reviewed.p_event,active);
   assert.equal(reviewed.p_review['1'].expected,12);
   assert.equal(reviewed.p_review['1'].action,'keep');
+  assert.ok(!calls.some(({ action }) => action === 'bazaar_unallocated_funds'));
   assert.deepEqual(errors,[]);
   console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, central opening, completion review.');
 } finally {

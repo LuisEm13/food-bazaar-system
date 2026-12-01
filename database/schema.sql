@@ -847,9 +847,9 @@ alter table public.profiles
   alter column username set not null,
   add constraint bazaar_profile_username_format check (username ~ '^[a-z0-9][a-z0-9._-]{2,39}$'),
   add constraint bazaar_profile_username_unique unique (username),
-  alter column role set default 'admin',
+  alter column role set default 'staff',
   drop constraint profiles_role_check,
-  add constraint profiles_role_check check (role = 'admin');
+  add constraint profiles_role_check check (role in ('staff','admin'));
 
 create table public.bazaar_signup_emails (
   id uuid primary key default gen_random_uuid(),
@@ -873,43 +873,30 @@ grant select(id,username,account_email) on public.profiles to service_role;
 create or replace function bazaar_private.create_profile() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
-  requested text := lower(btrim(coalesce(new.raw_user_meta_data->>'username','')));
-  allowed_id uuid;
   handle text;
   name text := left(coalesce(nullif(btrim(new.raw_user_meta_data->>'display_name'),''),nullif(split_part(new.email,'@',1),''),'Bazaar user'),120);
 begin
-  if requested <> '' then
-    if requested !~ '^[a-z0-9][a-z0-9._-]{2,31}$' then
-      raise exception 'Invalid username.';
-    end if;
-    select id into allowed_id from public.bazaar_signup_emails
-    where email=lower(btrim(new.email)) and enabled and registered_user_id is null for update;
-    if allowed_id is null then raise exception 'Registration is unavailable for this email.'; end if;
-    insert into public.profiles(id,account_email,display_name,username) values(new.id,new.email,name,requested);
-    update public.bazaar_signup_emails set registered_user_id=new.id where id=allowed_id;
-  else
-    -- Existing Auth invitations and first-owner bootstrap accounts receive a username too.
-    handle := regexp_replace(left(lower(split_part(coalesce(new.email,''),'@',1)),32),'[^a-z0-9._-]+','_','g');
-    if handle ~ '^[a-z0-9][a-z0-9._-]{2,31}$' then
-      insert into public.profiles(id,account_email,display_name,username) values(new.id,new.email,name,handle)
-      on conflict (username) do nothing;
-      if found then return new; end if;
-    end if;
-    insert into public.profiles(id,account_email,display_name,username)
-    values(new.id,new.email,name,'acct_' || replace(new.id::text,'-',''));
+  if new.is_anonymous or coalesce(new.email,'') = '' or lower(new.email) like '%@accounts.kkcbazaar.invalid' then
+    raise exception 'A valid email address is required.';
   end if;
+
+  handle := regexp_replace(left(lower(split_part(coalesce(new.email,''),'@',1)),32),'[^a-z0-9._-]+','_','g');
+  if handle !~ '^[a-z0-9][a-z0-9._-]{2,31}$' or exists(select 1 from public.profiles p where p.username=handle) then
+    handle := 'acct_' || replace(new.id::text,'-','');
+  end if;
+  insert into public.profiles(id,account_email,display_name,username,role,active)
+  values(new.id,new.email,name,handle,'staff',false);
   return new;
 end $$;
 
 create function bazaar_private.confirm_signup() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  -- A real email confirmation or recovery must have been issued. Auth autoconfirm
-  -- alone does not establish control of an approved email address.
+  -- Require a real confirmation or recovery email before granting account access.
   if coalesce(new.confirmation_sent_at,new.recovery_sent_at) is null then return new; end if;
-  update public.bazaar_signup_emails set confirmed_at=new.email_confirmed_at
-  where registered_user_id=new.id and email=lower(btrim(new.email)) and enabled and confirmed_at is null;
-  if found then update public.profiles set active=true where id=new.id; end if;
+  update public.profiles set active=true
+  where id=new.id and not new.is_anonymous
+    and lower(new.email) not like '%@accounts.kkcbazaar.invalid';
   return new;
 end $$;
 revoke all on function bazaar_private.confirm_signup() from public,anon,authenticated;
@@ -924,8 +911,8 @@ begin
   perform pg_advisory_xact_lock(431003);
   perform bazaar_private.require_member(true);
   if p_id=auth.uid() then raise exception 'Ask another administrator to change your access.'; end if;
-  if p_role is distinct from 'admin' then raise exception 'Administrator is the only account role.'; end if;
-  update public.profiles set active=p_active where id=p_id;
+  if p_role not in ('staff','admin') then raise exception 'Role must be staff or admin.'; end if;
+  update public.profiles set role=p_role,active=p_active where id=p_id;
   if not found then raise exception 'Account profile was not found.'; end if;
 end $$;
 

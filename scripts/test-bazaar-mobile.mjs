@@ -24,10 +24,11 @@ const products = [{ ...product('1',active,'French Fries',12), template_id:'templ
 const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
 const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
+const branding = { logo_path:'logo.png',banner_path:'banner.png',menu_path:'menu.png' };
 const resources = {
   profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true }],
   bazaar_events:events, products, categories, bazaar_product_templates:templates,
-  system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5 }],
+  system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
 };
 
 page.on('pageerror',(error) => errors.push(error.message));
@@ -43,6 +44,12 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   let body = [];
   if (path === '/auth/v1/token') {
     body = { access_token:access,refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:fakeUser };
+  } else if (path.startsWith('/storage/v1/object/sign/bazaar-branding/')) {
+    if (request.method() === 'GET') {
+      return route.fulfill({ status:200,headers,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XcqsAAAAASUVORK5CYII=','base64') });
+    }
+    if (path.endsWith('/menu.png')) return route.fulfill({ status:404,headers,json:{ message:'Preview unavailable' } });
+    body = { signedURL:path.replace('/storage/v1','') + '?token=fixture' };
   } else if (path.startsWith('/rest/v1/rpc/')) {
     const action = path.split('/').at(-1);
     const input = request.postDataJSON();
@@ -68,6 +75,15 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     if (path === '/rest/v1/bazaar_product_templates' && request.method() === 'POST') {
       calls.push({action:'save_template',input:request.postDataJSON()});
       body = [{ id:'new-template', ...request.postDataJSON() }];
+    }
+    if (path === '/rest/v1/system_settings' && request.method() === 'PATCH') {
+      const [column] = Object.keys(request.postDataJSON());
+      const expected = new URL(request.url()).searchParams.get(column);
+      if (expected === `eq.${body[0][column]}`) {
+        Object.assign(body[0],request.postDataJSON());
+        calls.push({action:'remove_branding',column});
+        body = [{ id:true }];
+      } else body = [];
     }
     if (request.headers().accept?.includes('application/vnd.pgrst.object')) body = body[0] ?? null;
   }
@@ -234,8 +250,27 @@ try {
   assert.equal(reviewed.p_review['1'].expected,12);
   assert.equal(reviewed.p_review['1'].action,'keep');
   assert.ok(!calls.some(({ action }) => action === 'bazaar_unallocated_funds'));
+  await page.goto(app+'/settings');
+  await visible(page.getByRole('img',{name:'Current logo'}));
+  await visible(page.getByText('Preview unavailable',{exact:true}));
+  await page.getByRole('button',{name:'Remove logo'}).click();
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(resources.system_settings[0].logo_path,branding.logo_path);
+  for (const [label,column] of [['logo','logo_path'],['original bazaar banner','banner_path'],['original menu poster','menu_path']]) {
+    const remove = page.getByRole('button',{name:'Remove ' + label,exact:true});
+    await remove.click();
+    await modal.getByRole('button',{name:'Remove',exact:true}).click();
+    await remove.waitFor({state:'hidden',timeout:10000});
+    assert.equal(resources.system_settings[0][column],null);
+  }
+  assert.deepEqual(calls.filter(({ action }) => action === 'remove_branding').map(({ column }) => column),Object.keys(branding));
+  assert.equal(resources.system_settings[0].organization,'KKC Food Bazaar');
+  await page.getByRole('button',{name:'Edit settings'}).click();
+  assert.equal(await modal.locator('input[type=file]').count(),3);
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await noPageOverflow();
   assert.deepEqual(errors,[]);
-  console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, central opening, completion review.');
+  console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, central opening, completion review, branding removal.');
 } finally {
   await browser.close();
 }

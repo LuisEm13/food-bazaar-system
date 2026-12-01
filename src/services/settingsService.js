@@ -9,3 +9,10 @@ export async function saveSettings(values, files) {
   return withImages('bazaar-branding', { logo_path:files?.get('logo'), banner_path:files?.get('banner'), menu_path:files?.get('menu') },
     (images) => save('system_settings', { ...values, ...images }, true));
 }
+
+export async function removeBrandingImage(asset, path) {
+  const column = `${asset}_path`;
+  const updated = await result(supabase.from('system_settings').update({ [column]:null })
+    .eq('id', true).eq(column, path).select('id').maybeSingle());
+  if (!updated) throw new Error('This upload has changed. Close this dialog and refresh Settings.');
+}

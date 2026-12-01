@@ -7,7 +7,7 @@ import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { deleteUser, listUsers, setProfileEmail, updateAccount, updateName } from '../services/authService';
 import { rows } from '../services/api';
-import { saveSettings } from '../services/settingsService';
+import { removeBrandingImage, saveSettings } from '../services/settingsService';
 import { productCosts } from '../services/productService';
 import { Dialog } from '../components/ConfirmDialog';
 import { Details, Field, FormDialog, Header, Load, Panel, SearchField, Status, Tabs } from '../components/Ui';
@@ -18,6 +18,7 @@ import { matches } from '../utils/calculations';
 import { download } from '../utils/exportCsv';
 
 const loadLogs = () => rows('audit_logs');
+const brandingAssets = { logo:'Logo', banner:'Original bazaar banner', menu:'Original menu poster' };
 const exportTables = [
   'profiles','bazaar_events','previous_bazaar_summaries','categories','products','bazaar_product_templates','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
 ];
@@ -66,8 +67,10 @@ function Account({ profile,user,reload }) {
 
 function Preferences({ type,settings,active,reload }) {
   const [edit,setEdit] = useState(false);
+  const [removal,setRemoval] = useState(null);
   const notify = useToast();
   const title = type === 'general' ? 'General settings' : type === 'bazaar' ? 'Bazaar preferences' : 'Inventory defaults';
+  const removalName = removal && brandingAssets[removal.asset].toLowerCase();
   async function submit(form) {
     const text = (key) => String(form.get(key)).trim();
     const values = type === 'general' ? { system_name:text('system_name'),organization:text('organization'),receipt_footer:text('receipt_footer') } : type === 'bazaar'
@@ -80,15 +83,28 @@ function Preferences({ type,settings,active,reload }) {
     <Details entries={type === 'general' ? [[ 'System name',settings.system_name ],['Organization',settings.organization],['Currency','Philippine peso (PHP)'],['Timezone','Asia/Manila'],['Receipt footer',settings.receipt_footer || '—']] : type === 'bazaar'
       ? [[ 'Active bazaar',active?.name || 'None' ],['Default location',settings.default_location || '—']]
       : [['Default low-stock threshold',settings.default_threshold]]} />
-    {type === 'general' && <div className="branding-previews">{['logo','banner','menu'].map((asset) => settings[asset] && <figure key={asset}><img src={settings[asset]} alt={'Current ' + asset} /><figcaption>{asset}</figcaption></figure>)}</div>}
+    {type === 'general' && <div className="branding-previews">{Object.keys(brandingAssets).map((asset) => {
+      const path = settings[`${asset}_path`];
+      if (!path) return null;
+      return <figure key={asset}>
+        {settings[asset] ? <img src={settings[asset]} alt={'Current ' + asset} /> : <span className="muted">Preview unavailable</span>}
+        <figcaption>{asset}<button type="button" className="text-button" aria-label={'Remove ' + brandingAssets[asset].toLowerCase()} onClick={() => setRemoval({ asset, path })}>Remove</button></figcaption>
+      </figure>;
+    })}</div>}
     {type === 'bazaar' && <Link className="button secondary" to="/bazaars">Manage bazaar events</Link>}
     {edit && <FormDialog title={title} onClose={() => setEdit(false)} onSubmit={submit}>{type === 'general' ? <>
       <Field label="System name"><input name="system_name" maxLength={120} defaultValue={settings.system_name} required /></Field><Field label="Organization"><input name="organization" maxLength={120} defaultValue={settings.organization} required /></Field>
       <Field label="Receipt footer" full><textarea name="receipt_footer" defaultValue={settings.receipt_footer} maxLength={500} /></Field>
-      {['logo','banner','menu'].map((key) => <Field key={key} label={{ logo:'Logo', banner:'Original bazaar banner', menu:'Original menu poster' }[key]}><input type="file" name={key} accept="image/png,image/jpeg,image/webp" /></Field>)}
+      {Object.entries(brandingAssets).map(([key,label]) => <Field key={key} label={label}><input type="file" name={key} accept="image/png,image/jpeg,image/webp" /></Field>)}
     </> : type === 'bazaar'
       ? <Field label="Default location" full><input name="location" defaultValue={settings.default_location} maxLength={200} /></Field>
       : <Field label="Default low-stock threshold (servings)" full><input type="number" min="0" step="1" name="threshold" required defaultValue={settings.default_threshold} /></Field>}</FormDialog>}
+    {removal && <FormDialog title={'Remove ' + removalName} submit="Remove" danger onClose={() => setRemoval(null)} onSubmit={async () => {
+      await removeBrandingImage(removal.asset,removal.path);
+      setRemoval(null);
+      reload();
+      notify('Image removed.');
+    }}><p className="full">The {removalName} will be removed from the bazaar. You can upload a replacement in Edit settings.</p></FormDialog>}
   </Panel>;
 }
 

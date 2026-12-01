@@ -242,12 +242,19 @@ try {
   modal = page.getByRole('dialog');
   await visible(modal.getByLabel('Date',{exact:true}));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
-  await page.getByRole('button',{name:'Overall Opening Balance',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Overall Opening Balance',exact:true}).count(),0);
+  const openBalance = page.locator('button.primary').and(page.getByRole('button',{name:'Open Balance',exact:true}));
+  await openBalance.click();
   modal = page.getByRole('dialog');
-  await visible(modal.getByText(/Only cash movements after that date/));
+  await visible(modal.getByRole('heading',{name:'Set Opening Balance',exact:true}));
+  assert.equal(await modal.locator('select[name="event"]').inputValue(),active);
   await visible(modal.getByLabel('Effective date'));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await noPageOverflow();
+  await page.goto(app+'/');
+  await page.getByRole('link',{name:'Open Balance',exact:true}).click();
+  await visible(modal.getByRole('heading',{name:'Set Opening Balance',exact:true}));
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
   modal = page.getByRole('dialog');
@@ -306,7 +313,7 @@ try {
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await noPageOverflow();
   assert.deepEqual(errors,[]);
-  console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, central opening, completion review, branding removal.');
+  console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, event fund allocation, completion review, branding removal.');
 } finally {
   await browser.close();
 }

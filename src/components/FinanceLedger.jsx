@@ -9,7 +9,7 @@ import { save, signedImage } from '../services/api';
 import { listCapital, saveCapital, voidCapital } from '../services/capitalService';
 import { listPreviousBazaars } from '../services/bazaarService';
 import { correctPurchaseCost, listExpenses, saveExpense, voidExpense, voidPurchaseExpense } from '../services/expenseService';
-import { addAvailableFunds, depositNetProfit, listOpeningFunds, profitDepositStatus, setCentralOpening } from '../services/fundsService';
+import { addAvailableFunds, depositNetProfit, listOpeningFunds, profitDepositStatus } from '../services/fundsService';
 import { listMovements, listPurchaseBatches } from '../services/inventoryService';
 import { listCategories } from '../services/productService';
 import { reportProducts } from '../services/reportService';
@@ -105,19 +105,6 @@ function AddFundsForm({ onClose, onSave }) {
   </FormDialog>;
 }
 
-function CentralOpeningForm({ onClose, onSave }) {
-  return <FormDialog title="Overall opening balance" submit="Record opening balance" onClose={onClose} onSubmit={async (form) => {
-    await setCentralOpening({ p_cash:form.get('cash'), p_gcash:form.get('gcash'), p_date:form.get('effective_date'), p_notes:form.get('notes') });
-    onSave();
-  }}>
-    <p className="full">Enter the Cash and GCash balances at the end of the effective date. Only cash movements after that date will be added to these balances.</p>
-    <Field label="Cash (₱)"><input name="cash" type="number" min="0" step="0.01" max="999999999999.99" defaultValue="0" required /></Field>
-    <Field label="GCash (₱)"><input name="gcash" type="number" min="0" step="0.01" max="999999999999.99" defaultValue="0" required /></Field>
-    <Field label="Effective date"><input name="effective_date" type="date" max={day()} required /></Field>
-    <Field label="Notes" full><textarea name="notes" maxLength={500} /></Field>
-  </FormDialog>;
-}
-
 const profitMessages = {
   not_completed:'Complete this bazaar before adding its net profit.',
   historical:'This bazaar belongs to the period covered by the starting Available Funds balance.',
@@ -177,8 +164,7 @@ export default function FinanceLedger() {
     showAllBazaars ? row.event_id != null : row.event_id === selectedBazaar?.id
   ));
   const entryBazaar = eventFilter === 'general' ? null : selectedBazaar && ['upcoming','active'].includes(selectedBazaar.status) ? selectedBazaar : currentBazaar;
-  const centralOpening = openingsQuery.data?.find((row) => row.event_id == null);
-  const newEntry = tab === 'capital' ? { mode:centralOpening ? 'opening' : 'central-opening' } : { mode:'edit', ledger:'expenses' };
+  const newEntry = tab === 'capital' ? { mode:'opening' } : { mode:'edit', ledger:'expenses' };
   const current = dialog || (params.has('new') ? newEntry : null);
   const nameFor = (id) => id ? events.find((event) => event.id === id)?.name || 'Unknown bazaar' : 'General / shared';
   const close = () => {
@@ -196,17 +182,12 @@ export default function FinanceLedger() {
   }
 
   return <><Header title="Capital &amp; Expenses" subtitle="Track capital, collected payments, and spending by bazaar.">
-    <button className="button primary" onClick={() => setDialog({ mode:centralOpening ? 'view-opening' : 'central-opening' })} disabled={!openingsQuery.data}>Overall Opening Balance</button>
-    <button className="button secondary" onClick={() => setDialog({ mode:'opening' })} disabled={!openingsQuery.data || !fundingEvents.length}>Allocate event funds</button>
+    <button className="button primary" onClick={() => setDialog({ mode:'opening' })} disabled={!openingsQuery.data || !fundingEvents.length}>Open Balance</button>
     <button className="button secondary" onClick={() => setDialog({ mode:'add-funds' })}><Plus size={17} /> Add Funds</button>
     <button className="button secondary" onClick={() => setDialog({ mode:'edit', ledger:'expenses' })}><Plus size={17} /> Add Expense</button>
     {selectedBazaar?.status === 'completed' && !selectedBazaar.inventory_isolated && <button className="button secondary" onClick={() => setDialog({ mode:'deposit-profit' })}><Plus size={17} /> Allocate legacy profit</button>}
   </Header>
     {current?.mode === 'add-funds' && <AddFundsForm onClose={close} onSave={() => saved('Funds added.')} />}
-    {current?.mode === 'central-opening' && openingsQuery.data && !centralOpening && <CentralOpeningForm onClose={close} onSave={() => saved('Overall opening balance recorded.')} />}
-    {current?.mode === 'view-opening' && centralOpening && <Dialog title="Overall opening balance" onClose={close}><Details entries={[
-      ['Cash',money(centralOpening.cash)],['GCash',money(centralOpening.gcash)],['Effective date',dateOnly(centralOpening.effective_date)],['Notes',centralOpening.notes],
-    ]} /></Dialog>}
     {current?.mode === 'deposit-profit' && selectedBazaar && <ProfitDepositForm bazaar={selectedBazaar} onClose={close} onSave={() => saved('Net profit added to Available Funds.')} />}
     <FundsTracker event={selectedBazaar} openings={matchingOpenings} showAllBazaars={showAllBazaars} />
     <Load query={openingsQuery}>{(openings) => {

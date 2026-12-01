@@ -6,6 +6,5 @@ export const profitDepositStatus = (eventId) => rpc('bazaar_profit_deposit_statu
 export const depositNetProfit = (eventId, amount) => rpc('deposit_bazaar_net_profit', { p_event_id:eventId, p_expected_amount:amount });
 export const depositPreviousProfit = (id, cash, gcash) => rpc('deposit_previous_bazaar_profit', { p_previous:id, p_cash:cash, p_gcash:gcash });
 export const setOpeningFunds = (values) => rpc('set_bazaar_opening_funds', values);
-export const setCentralOpening = (values) => rpc('set_bazaar_central_opening', values);
 export const recordFundsAdjustment = (values) => rpc('record_bazaar_funds_adjustment', values);
 export const listOpeningFunds = () => rows('bazaar_opening_funds', 'id,event_id,effective_date,cash,gcash,notes', 'effective_date');

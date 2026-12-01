@@ -14,13 +14,13 @@ import { listMovements, listPurchaseBatches } from '../services/inventoryService
 import { listCategories } from '../services/productService';
 import { reportProducts } from '../services/reportService';
 import { listRecorders } from '../services/salesService';
-import { DateRange, Details, EventSelect, Field, FormDialog, Header, Load, SearchField, Select, Tabs } from './Ui';
+import { Details, EventSelect, Field, FormDialog, Header, Load, SearchField, Select, Tabs } from './Ui';
 import { Dialog } from './ConfirmDialog';
 import DataTable from './DataTable';
 import FundsTracker, { OpeningForm } from './FundsTracker';
 import Reimbursements from './Reimbursements';
 import { AdvanceDetails } from './AdvanceFields';
-import { day, dateOnly, dateTime, inRange } from '../utils/formatDate';
+import { day, dateOnly, dateTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { matches, methods } from '../utils/calculations';
 import { csv } from '../utils/exportCsv';
@@ -233,7 +233,7 @@ export default function FinanceLedger() {
         (showAllBazaars || (eventFilter === 'general' && row.event_id == null) || eventFilter === row.event_id || eventFilter === row.source_event_id) &&
         (!filter.type || filter.type === row.type) && (!filter.product || filter.product === row.productId) &&
         (!filter.category || filter.category === row.category_id) && (!filter.funding || filter.funding === (row.funding_source || 'bazaar')) &&
-        inRange(row.record_date,filter.from,filter.to) && row.record_date <= through && !row.voided_at);
+        row.record_date <= through && !row.voided_at);
       const direction = (row) => row.funding_source === 'personal' ? 'personal' : row.ledger === 'expenses' || row.type === 'return' || (row.type === 'transfer' && row.source_event_id === eventFilter)
         ? 'out' : row.type === 'transfer' && showAllBazaars && !row.source_previous_id ? 'transfer' : 'in';
       const signed = (row) => direction(row) === 'out' ? -Number(row.amount) : Number(row.amount);
@@ -302,7 +302,6 @@ export default function FinanceLedger() {
             <Select label="Category" options={data.categories.map((item) => [item.id,item.name])} empty="All categories" value={filter.category || ''} onChange={(event) => setFilter({ ...filter, category:event.target.value })} />
             <Select label="Funding source" options={[[ 'bazaar','Bazaar Funds' ],...fundingSources,['personal','Personal Advance']]} empty="All funding sources" value={filter.funding || ''} onChange={(event) => setFilter({ ...filter, funding:event.target.value })} />
           </>}
-          <DateRange filters={filter} setFilters={setFilter} />
           <button className="button secondary" onClick={exportRecords} disabled={!visible.length}><Download size={17} /> Export CSV</button>
         </div>
         <DataTable rows={visible} rowKey={(row) => row.ledger + row.id} columns={columns} empty="No matching financial records" /></>}

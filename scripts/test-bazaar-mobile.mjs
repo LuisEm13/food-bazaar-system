@@ -201,6 +201,16 @@ try {
   assert.equal(await page.getByRole('button',{name:'Add product',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Add stock',exact:true}).count(),0);
   await page.goto(app+'/finance');
+  for (const tab of ['All Records','Capital','Expenses']) {
+    await page.getByRole('button',{name:tab,exact:true}).click();
+    await visible(page.locator('.card-toolbar').getByText('Bazaar date',{exact:true}));
+    assert.equal(await page.getByLabel('From date',{exact:true}).count(),0);
+    assert.equal(await page.getByLabel('To date',{exact:true}).count(),0);
+  }
+  await page.getByRole('button',{name:'Add Expense',exact:true}).click();
+  modal = page.getByRole('dialog');
+  await visible(modal.getByLabel('Date',{exact:true}));
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByRole('button',{name:'Overall Opening Balance',exact:true}).click();
   modal = page.getByRole('dialog');
   await visible(modal.getByText(/Only cash movements after that date/));

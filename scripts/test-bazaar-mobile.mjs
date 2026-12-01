@@ -69,6 +69,10 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
     } else if (action === 'complete_date_bazaar') {
       body = null;
+    } else if (action === 'delete_test_bazaar') {
+      const index = events.findIndex((event) => event.id === input.p_event);
+      if (index !== -1) events.splice(index,1);
+      body = null;
     }
   } else {
     body = resources[path.split('/').at(-1)] ?? [];
@@ -250,6 +254,15 @@ try {
   assert.equal(reviewed.p_review['1'].expected,12);
   assert.equal(reviewed.p_review['1'].action,'keep');
   assert.ok(!calls.some(({ action }) => action === 'bazaar_unallocated_funds'));
+  const testBazaar = page.locator('article').filter({ has:page.getByRole('heading',{name:'Bazaar — December 20, 2026',exact:true}) });
+  await testBazaar.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
+  await visible(modal.getByText(/permanently removes/));
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.ok(!calls.some(({ action }) => action === 'delete_test_bazaar'));
+  await testBazaar.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
+  await modal.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
+  await testBazaar.waitFor({state:'hidden',timeout:10000});
+  assert.equal(calls.find(({ action }) => action === 'delete_test_bazaar').input.p_event,created.p_id);
   await page.goto(app+'/settings');
   await visible(page.getByRole('img',{name:'Current logo'}));
   await visible(page.getByText('Preview unavailable',{exact:true}));

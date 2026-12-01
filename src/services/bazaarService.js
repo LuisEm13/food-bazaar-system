@@ -14,6 +14,7 @@ export async function listEvents() {
 export const saveEvent = (values, id) => save('bazaar_events', values, id);
 export const createEvent = (id, date, lineup) => rpc('create_date_bazaar', { p_id:id, p_date:date, p_products:lineup });
 export const completeEvent = (id, review) => rpc('complete_date_bazaar', { p_event:id, p_review:review });
+export const deleteEvent = (id) => rpc('delete_test_bazaar', { p_event:id });
 export async function previousLineup(events, date, sourceId) {
   for (const event of events.filter((item) => item.event_date < date && item.status === 'completed' && (!sourceId || sourceId === item.id))) {
     const products = await rpc('bazaar_reusable_lineup', { p_event:event.id });

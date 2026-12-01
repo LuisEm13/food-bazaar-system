@@ -24,6 +24,7 @@ const sale = async (id,event,product,quantity,price,paid) => (await one(
   [id,JSON.stringify([{ id:String(product),quantity,unit_price:price }]),event,paid],
 )).id;
 const close = (event,review) => query('select public.complete_date_bazaar($1,$2)',[event,JSON.stringify(review)]);
+const deleteBazaar = (event) => query('select public.delete_test_bazaar($1)',[event]);
 const row = (id) => one(`select p.id::text,p.stock,v.stock_value,p.price,p.configuration,p.template_id,p.closing_stock,
   (select closed.stock_value from public.bazaar_closing_values(p.event_id) closed where closed.id=p.id::text) as closing_stock_value
   from public.products p join public.bazaar_inventory_values() v on v.id=p.id::text where p.id::text=$1`,[String(id)]);
@@ -201,6 +202,54 @@ try {
   await query("select public.adjust_bazaar_stock_once($1,$2,$3,'waste',1,'Damaged')",[adjust,copied,second]);
   assertStock(await row(copied),2,30.77);
   assert.equal((await summary(second)).inventory_losses,15.38);
+
+  await assert.rejects(deleteBazaar(first),/stock linked/);
+  await assert.rejects(deleteBazaar(second),/stock linked/);
+  assertStock(await row(copied),2,30.77);
+  const legacyId = (await one("select id from public.bazaar_events where not inventory_isolated and status='completed' limit 1")).id;
+  await assert.rejects(deleteBazaar(legacyId),/own event inventory/);
+  await query("select public.add_bazaar_cash_funds($1,100,'Cash','2026-11-30')",[randomUUID()]);
+  const beforeDeleteTest = await funds();
+  const disposable = randomUUID();
+  await created(disposable,'2026-12-28',defaults);
+  const disposableProduct = (await one('select id::text from public.products where event_id=$1',[disposable])).id;
+  await query("select public.set_bazaar_opening_funds(100,0,'2026-11-30','Test opening',$1)",[disposable]);
+  await purchase(randomUUID(),disposableProduct,pack({ event:disposable,packs:1,units_per_pack:12,purchase_cost:20,
+    advance:{ contributor:'Testing advance',date:'2026-11-30' },selling_price:32 }));
+  const disposableExpense = (await one('select id from public.expenses where event_id=$1',[disposable])).id;
+  await query("select public.record_bazaar_reimbursement($1,$2,10,'Cash','2026-11-30','','')",[randomUUID(),disposableExpense]);
+  await query("select public.transition_bazaar($1,'active')",[disposable]);
+  const disposableOrder = await sale(randomUUID(),disposable,disposableProduct,1,32,32);
+  await db.exec('begin');
+  try {
+    await query("select public.record_bazaar_payment($1,$2,10,'Cash','',now(),false)",[order,randomUUID()]);
+    await assert.rejects(deleteBazaar(disposable),/payment linked/);
+  } finally {
+    await db.exec('rollback');
+  }
+  await close(disposable,{ [disposableProduct]:{ expected:1,action:'keep' } });
+  const openingReturn = (await one("select id from public.bazaar_available_funds_ledger where event_id=$1 and kind='opening_return'",[disposable])).id;
+  await db.exec('reset role');
+  await assert.rejects(query('delete from public.capital_contributions where opening_return_ledger_id=$1',[openingReturn]),/cannot be edited or voided/);
+  await db.exec('set role authenticated');
+  await deleteBazaar(disposable);
+  await deleteBazaar(disposable);
+  assert.equal(await state(disposable),undefined);
+  assert.equal(await row(disposableProduct),undefined);
+  assert.equal((await one('select count(*) as count from public.payments where sale_id=$1',[disposableOrder])).count,0);
+  assert.equal((await one('select count(*) as count from public.bazaar_reimbursement_payments where expense_id=$1',[disposableExpense])).count,0);
+  assert.equal((await one('select count(*) as count from public.bazaar_opening_funds where event_id=$1',[disposable])).count,0);
+  assert.deepEqual(await query("select action from public.audit_logs where table_name='bazaar_events' and record_id=$1",[disposable]),[{ action:'DELETE' }]);
+  assert.deepEqual(await funds(),beforeDeleteTest);
+  assert.equal((await one('select count(*) as count from public.bazaar_product_templates where id=$1',[template.id])).count,1);
+  assertStock(await row(copied),2,30.77);
+  assert.equal((await state(legacyId)).status,'completed');
+  await created(disposable,'2026-12-28');
+  await query("select public.transition_bazaar($1,'active')",[disposable]);
+  await deleteBazaar(disposable);
+  assert.equal(await state(disposable),undefined);
+  await created(disposable,'2026-12-28');
+
   const unverified = randomUUID();
   await db.exec('reset role');
   await query("insert into auth.users(id,email) values($1,'member@example.test')",[unverified]);
@@ -208,8 +257,12 @@ try {
   await db.exec('set role authenticated');
   await assert.rejects(created(randomUUID(),'2026-12-27'),/Access denied/);
   await assert.rejects(query('select stock_value from public.products'),/permission denied/);
+  await db.exec('reset role');
+  await query("update public.profiles set active=true,role='staff' where id=$1",[unverified]);
+  await db.exec('set role authenticated');
+  await assert.rejects(deleteBazaar(disposable),/Access denied/);
 
-  console.log('Passed: schema replay, legacy reconciliation, opening cutoff, deposit retries, date uniqueness, single active bazaar, configuration copying, purchase and sale retry safety, exact stock valuation, partial and full settlement, close and transfer, audited cost correction, and permissions.');
+  console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, and permissions.');
 } catch (error) {
   console.error(error.message);
   if (error.where || error.cause?.where) console.error(error.where || error.cause.where);

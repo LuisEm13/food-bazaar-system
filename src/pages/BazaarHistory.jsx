@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
+import { deleteEvent, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
 import { closingValues, inventoryValues } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
@@ -65,6 +65,7 @@ export default function BazaarHistory() {
           {admin && event.status === 'completed' && <button className="button secondary" onClick={() => create(event.id)}>Use Products for New Bazaar</button>}
           {admin && event.status === 'upcoming' && <button className="button primary" disabled={Boolean(active)} title={active ? 'Complete the current bazaar first' : undefined} onClick={() => setDialog({ mode:'start', id:event.id })}>Start Bazaar</button>}
           {admin && event.status === 'active' && <button className="button primary" onClick={() => setDialog({ mode:'complete', id:event.id })}>Complete Bazaar</button>}
+          {admin && event.inventory_isolated && <button className="text-button" onClick={() => setDialog({ mode:'delete', id:event.id })}>Delete Bazaar</button>}
         </div>
       </article>;
     })}</div>;
@@ -94,6 +95,13 @@ export default function BazaarHistory() {
   {dialog?.mode === 'complete' && selected && <CompleteBazaarDialog event={selected} events={events} onClose={close} onSaved={() => {
     notify('Bazaar completed.'); close(); eventsQuery.reload(); totals.reload();
   }} />}
+  {admin && dialog?.mode === 'delete' && selected?.inventory_isolated && <FormDialog title="Delete Bazaar" submit="Delete Bazaar" danger onClose={close} onSubmit={async () => {
+    await deleteEvent(selected.id);
+    notify('Bazaar deleted.'); close(); eventsQuery.reload();
+  }}>
+    <p className="full"><strong>{selected.name}</strong></p>
+    <p className="notice danger-note full">This permanently removes this bazaar’s orders, payments, expenses, funds, and inventory. Use this for testing only.</p>
+  </FormDialog>}
   {dialog?.mode === 'view' && selected && <EventDetails key={selected.id} event={selected} admin={admin} events={events} onClose={close} onChanged={totals.reload} />}
   </>;
 }

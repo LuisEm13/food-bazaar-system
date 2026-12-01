@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Field, Select } from './Ui';
 import PurchaseFunding from './AdvanceFields';
-import { cents, methods } from '../utils/calculations';
+import { cents } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
 
 const units = [['pieces','Pieces'],['cups','Cups'],['packs','Packs'],['servings','Servings']];
 const maxQuantity = 2147483647;
 
-export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0 }) {
+export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0, lockedEvent = false }) {
   const recorded = mode === 'recorded';
   const [unit, setUnit] = useState(previousBatch?.unit || 'pieces');
   const [inputs, setInputs] = useState({ packs:recorded ? previousBatch?.packs ?? '' : '', units_per_pack:previousBatch?.units_per_pack ?? '', units_per_serving:previousBatch?.units_per_serving ?? '', purchase_cost:recorded ? previousBatch?.purchase_cost ?? '' : '', production_cost:recorded ? previousBatch?.production_cost ?? '' : '', price:initialPrice ?? '' });
@@ -58,14 +58,15 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
         </dl>
         {Number(inputs.production_cost) > 0 && <p className="purchase-total"><span>Total Production Cost</span><strong>{money(total)}</strong></p>}
         {!recorded && servings === 0 && <p className="muted">This batch must yield at least one whole serving.</p>}
+        {!recorded && validQuantity && pieces % Number(inputs.units_per_serving) > 0 && <p className="muted">{number(pieces % Number(inputs.units_per_serving))} leftover {unitLabel.toLowerCase()} cannot make a full serving. Their cost is included in the sellable servings.</p>}
+        {!recorded && previousBatch?.reference_purchase_cost != null && <p className="muted">Reference purchase cost: {money(previousBatch.reference_purchase_cost)}. Enter the actual cost above.</p>}
         {existingStock > 0 && <p className="muted">The batch cost is averaged with the cost of stock on hand for future sales.</p>}
       </section>
       {mode === 'receive' && <>
         <Select label="Product unit" name="purchase_unit" value={unit} options={units} onChange={(event) => setUnit(event.target.value)} />
         <Field label="Additional production costs (optional)"><input {...valueFor('production_cost')} type="number" min="0" max="999999999999.99" step="0.01" /></Field>
-        <Select label="Purchase payment method" name="purchase_method" options={methods} defaultValue="Cash" required />
       </>}
-      {!recorded && <PurchaseFunding total={validCost ? total : null} events={events} eventId={eventId} showEvent={mode === 'receive'} requiresEvent={mode === 'receive'} />}
+      {!recorded && <PurchaseFunding total={validCost ? total : null} events={events} eventId={eventId} showEvent={mode === 'receive'} requiresEvent={mode === 'receive'} lockedEvent={lockedEvent} />}
       {recorded && !previousBatch && !readOnly && <Field label="Serving size"><input name="serving" defaultValue={initialServing} placeholder="e.g. 3 pieces" required maxLength={80} /></Field>}
     </>
   </>;

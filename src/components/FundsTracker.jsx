@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Banknote, Coins, CreditCard, ReceiptText, Wallet } from 'lucide-react';
-import { setOpeningFunds, unallocatedFunds } from '../services/fundsService';
+import { availableFunds, setOpeningFunds, unallocatedFunds } from '../services/fundsService';
 import { financialSummary } from '../services/reportService';
 import { useData } from '../hooks/useData';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
@@ -12,6 +12,7 @@ import StatCard from './StatCard';
 import { Field, FormDialog, Load, Select } from './Ui';
 
 const moneyLimit = '999999999999.99';
+const currentFunds = () => availableFunds();
 
 export function OpeningForm({ events, defaultEventId, onClose, onSave }) {
   const [cash, setCash] = useState('');
@@ -41,15 +42,22 @@ export default function FundsTracker({ event, openings, showAllBazaars }) {
     : null, [eventId, showBazaarTotals]);
   const bazaarTotals = useData(loadBazaarTotals);
   const businessFunds = useData(unallocatedFunds);
+  const overallFunds = useData(currentFunds);
   useFundsRefresh(bazaarTotals.reload, showBazaarTotals);
   useFundsRefresh(businessFunds.reload);
+  useFundsRefresh(overallFunds.reload);
   const opening = eventId ? openings?.[0] : undefined;
   const openingTotal = amount(openings?.reduce((total, row) => total + cents(row.cash) + cents(row.gcash), 0) ?? 0);
   return <section aria-label="Funds summary">
     <div className="stat-grid">
       <Load query={businessFunds}>{(funds) => (
-        <StatCard label="Available Funds" value={money(funds.available)} icon={Wallet} />
+        <StatCard label="Unallocated capital ledger" value={money(funds.available)} icon={Wallet} />
       )}</Load>
+      <Load query={overallFunds}>{(funds) => <>
+        <StatCard label="Overall Cash" value={money(funds.cash)} icon={Banknote} />
+        <StatCard label="Overall GCash" value={money(funds.gcash)} icon={CreditCard} />
+        <StatCard label="Total available funds" value={money(funds.available)} icon={Wallet} />
+      </>}</Load>
       {showBazaarTotals && <Load query={bazaarTotals}>{(summary) => {
         const afterExpenses = Math.max(0, amount(cents(openingTotal) - cents(summary.expenses)));
         const openingDetail = opening && [

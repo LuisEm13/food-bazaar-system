@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Download, Printer } from 'lucide-react';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
+import { listPreviousBazaars } from '../services/bazaarService';
 import { compareEvents, financialSummary, reportData } from '../services/reportService';
 import { availableFunds } from '../services/fundsService';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
@@ -11,7 +12,7 @@ import { Breakdown, SeriesChart } from '../components/Charts';
 import { DateRange, EventSelect, Header, Load, Panel, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import ReportMetrics from '../components/ReportMetrics';
-import { day, dateOnly, dateTime, rangeFor } from '../utils/formatDate';
+import { bazaarDate, day, dateOnly, dateTime, inRange, rangeFor } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { indexBy, labelFor, orderNumber, productNames, sumMoney } from '../utils/calculations';
 import { expenseBreakdown, productSales, scopeData, trends } from '../utils/reporting';
@@ -53,7 +54,8 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
   if (tab === 'products') return spec(productSales(scoped.sales),[col('name','Product'),col('quantity','Servings sold',number),moneyCol('sales','Sales')]);
   if (tab === 'inventory') return spec(scoped.movements,[
     col('created_at','Date and time (Manila)',dateTime),col('event_id','Bazaar',source),col('product_id','Product',undefined,(row) => productMap.get(row.product_id)?.product_name),col('kind','Movement'),
-    col('quantity','Quantity',number),col('delta','Stock change',number),col('stock_after','Stock after',number),col('reason','Reason'),
+    col('quantity','Quantity',number),col('delta','Stock change',number),col('stock_after','Stock after',number),
+    col('allocated_cost','Recorded stock value',(value) => value == null ? '—' : money(value)),col('reason','Reason'),
   ]);
   if (tab === 'expense-capital') {
     const records = [
@@ -81,7 +83,8 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
   ]);
   if (tab === 'profit') return spec([
     ['Sales revenue',summary.sales],['Cost of goods sold',summary.complete_cost ? summary.cost : null],['Gross profit',summary.gross],
-    ['Operating expenses',summary.operating],['Net profit',summary.profit],
+    ['Operating expenses',summary.operating],['Inventory losses',summary.inventory_losses],
+    ['Purchase cost corrections',summary.purchase_cost_adjustments],['Net profit',summary.profit],
   ].map(([name,total]) => ({ id:name,name,total })),[col('name','Line item'),col('total','Amount',(value) => value == null ? 'Unavailable' : money(value))]);
   if (tab === 'cash' && summary.funds) return centralizedCashReport(summary.funds);
   if (tab === 'cash') return spec([
@@ -101,9 +104,11 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
     ...cashColumns,
   ]);
   return spec(comparison,[
-    col('name','Bazaar'),col('status','Status'),moneyCol('sales','Sales'),moneyCol('collected','Collections'),
-    moneyCol('unpaid','Outstanding'),moneyCol('expenses','Expense/Capital'),col('profit','Net profit',(value) => value == null ? 'Unavailable' : money(value)),
-    col('orders','Orders',number),col('items','Items sold',number),
+    col('name','Bazaar date'),col('status','Record type'),
+    ...[['sales','Sales'],['collected','Collections'],['unpaid','Outstanding'],['expenses','Recorded expenses'],['profit','Net profit']]
+      .map(([key,label]) => col(key,label,(value) => value == null ? 'Unavailable' : money(value))),
+    col('orders','Orders',(value) => value == null ? 'Unavailable' : number(value)),
+    col('items','Items sold',(value) => value == null ? 'Unavailable' : number(value)),
   ]);
 }
 
@@ -129,11 +134,13 @@ function ReportChart({ tab, scoped, timeline, comparison, categories, funds }) {
 export default function Reports() {
   const { events } = useBazaar();
   const query = useData(reportData);
+  const imports = useData(listPreviousBazaars);
+  const imported = imports.data;
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
   const reportTab = ['capital','expenses'].includes(requestedTab) ? 'expense-capital' : requestedTab;
   const tab = reportTabs.some(([id]) => id === reportTab) ? reportTab : 'sales';
-  const [event, setEvent] = useState('');
+  const [event, setEvent] = useState(() => params.get('event') || '');
   const [period, setPeriod] = useState('all');
   const [custom, setCustom] = useState({});
   const [group, setGroup] = useState('daily');
@@ -161,9 +168,21 @@ export default function Reports() {
   },[eventScope,from,to,collectionScope,tab]);
   const totals = useData(loadTotals);
   useFundsRefresh(totals.reload);
-  const loadComparison = useCallback(() => tab === 'compare' ? compareEvents(events.filter((item) => first || second ? item.id === first || item.id === second : item.status !== 'cancelled'),{ from,to }) : Promise.resolve([]),[events,tab,first,second,from,to]);
+  const loadComparison = useCallback(async () => {
+    if (tab !== 'compare') return [];
+    const chosen = (item) => !first && !second || item.id === first || item.id === second;
+    const native = await compareEvents(events.filter((item) => chosen(item) && item.status !== 'cancelled'),{ from,to });
+    const snapshots = (imported ?? []).filter((item) => chosen(item) && inRange(item.event_date,from,to)).map((item) => ({
+      id:item.id,event_date:item.event_date,name:'Bazaar — ' + bazaarDate(item.event_date) + ' (' + item.name + ')',
+      status:item.recording_method === 'complete' ? 'Imported summary' : 'Imported profit only',
+      profit:item.net_profit,sales:item.recording_method === 'complete' ? item.sales : null,
+    }));
+    return [...native,...snapshots].sort((a,b) => b.event_date.localeCompare(a.event_date));
+  },[events,imported,tab,first,second,from,to]);
   const comparisonQuery = useData(loadComparison);
   const title = reportTabs.find(([id]) => id === tab)[1];
+  const comparable = [...events.filter((event) => event.status !== 'cancelled'),
+    ...(imported ?? []).map((item) => ({ ...item, name:bazaarDate(item.event_date) + ' · ' + item.name + ' (imported)' }))];
   function print() {
     flushSync(() => setPrinting(true));
     try { window.print(); }
@@ -172,7 +191,7 @@ export default function Reports() {
   return <><Header title="Sales & Financial Reports" subtitle="Compare sales, collections, costs, and available funds." />
     <Tabs items={reportTabs} value={tab} onChange={(id) => setParams(id === 'sales' ? {} : { tab:id })} />
     <div className="toolbar card-toolbar">
-      {tab === 'compare' ? <><Select label="First bazaar" options={events.map((item) => [item.id,item.name])} empty="Any bazaar" value={first} onChange={(e) => { setFirst(e.target.value); if (e.target.value === second) setSecond(''); }} /><Select label="Second bazaar" options={events.filter((item) => item.id !== first).map((item) => [item.id,item.name])} empty="Any bazaar" value={second} onChange={(e) => setSecond(e.target.value)} /></> : <EventSelect events={events} value={event} onChange={(e) => setEvent(e.target.value)} />}
+      {tab === 'compare' ? <><Select label="First bazaar" options={comparable.map((item) => [item.id,item.name])} empty="Any bazaar" value={first} onChange={(e) => { setFirst(e.target.value); if (e.target.value === second) setSecond(''); }} /><Select label="Second bazaar" options={comparable.filter((item) => item.id !== first).map((item) => [item.id,item.name])} empty="Any bazaar" value={second} onChange={(e) => setSecond(e.target.value)} /></> : <EventSelect events={events} value={event} onChange={(e) => setEvent(e.target.value)} />}
       <Select label="Date scope" options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}
       {tab !== 'compare' && <Select label="Group by" options={grouping} value={group} onChange={(e) => setGroup(e.target.value)} />}
       {tab === 'payments' && <Select label="Payment attribution" options={[[ 'original','Original order bazaar' ],['collection','Collection bazaar']]} value={collection ? 'collection' : 'original'} onChange={(e) => setCollection(e.target.value === 'collection')} />}

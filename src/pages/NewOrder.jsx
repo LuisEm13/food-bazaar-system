@@ -92,7 +92,8 @@ function OrderDesk({ data, reload }) {
   const [receipt, setReceipt] = useState(null);
   const [submittedId, setSubmittedId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const products = data.products.filter((product) => product.is_active);
+  const products = data.products.filter((product) => active && product.is_active && product.stock > 0
+    && (active.inventory_isolated ? product.event_id === active.id : product.event_id == null));
   const customers = data.customers.filter((customer) => !customer.archived);
   const lines = Object.entries(cart).map(([id, input]) => {
     const quantity = Number(input);

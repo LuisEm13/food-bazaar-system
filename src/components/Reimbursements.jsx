@@ -68,12 +68,12 @@ function PaymentHistory({ payable, payments, users, bazaar, onClose, onPay }) {
   </Dialog>;
 }
 
-export default function Reimbursements({ events }) {
+export default function Reimbursements({ events, initialEvent = '' }) {
   const query = useData(loadReimbursements);
   useFundsRefresh(query.reload);
   const notify = useToast();
   const [search,setSearch] = useState('');
-  const [eventId,setEventId] = useState('');
+  const [eventId,setEventId] = useState(initialEvent);
   const [status,setStatus] = useState('');
   const [dialog,setDialog] = useState(null);
   const bazaar = (id) => events.find((item) => item.id === id)?.name || '—';

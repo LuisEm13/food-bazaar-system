@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Field, Select } from './Ui';
 import { day } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
+import { methods } from '../utils/calculations';
 
 export function AdvanceDetails({ record, purchase = false }) {
   return <>
@@ -14,14 +15,18 @@ export function AdvanceDetails({ record, purchase = false }) {
   </>;
 }
 
-export default function PurchaseFunding({ total, events, eventId, showEvent = false, requiresEvent = false }) {
+export default function PurchaseFunding({ total, events, eventId, showEvent = false, requiresEvent = false, lockedEvent = false }) {
   const [funding,setFunding] = useState('bazaar');
   const personal = funding === 'personal';
   return <>
     <Select label="Funding source" name="purchase_funding" value={funding} options={[
-      ['bazaar','Bazaar Funds'],['personal','Personal Advance / Abono'],
+      ['bazaar','Bazaar Funds'],...(!lockedEvent || eventId ? [['personal','Personal Advance / Abono']] : []),
     ]} onChange={(event) => setFunding(event.target.value)} />
-    {(personal || showEvent) && <Select label="Bazaar event" name="purchase_event" empty="Choose bazaar" options={events.map((event) => [event.id,event.name])} defaultValue={eventId || ''} required={personal || requiresEvent} />}
+    {lockedEvent ? <input type="hidden" name="purchase_event" value={eventId || ''} /> : (personal || showEvent) && <Select label="Bazaar date" name="purchase_event" empty="Choose bazaar" options={events.map((event) => [event.id,event.name])} defaultValue={eventId || ''} required={personal || requiresEvent} />}
+    {!personal && <>
+      <Select label="Purchase payment method" name="purchase_method" options={methods} defaultValue="Cash" required />
+      <Field label="Purchase date"><input type="date" name="purchase_date" defaultValue={day()} max={day()} required /></Field>
+    </>}
     {personal && <>
       <Field label="Total amount advanced" full><input value={total == null ? '—' : money(total)} readOnly /></Field>
       <AdvanceDetails purchase />

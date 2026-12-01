@@ -1,5 +1,6 @@
 export const zone = 'Asia/Manila';
 export const day = (value = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(value));
+export const bazaarDate = (value) => value ? new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: zone }).format(new Date(value + 'T12:00:00+08:00')) : '';
 export const dateTime = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(new Date(value)) : '—';
 export const dateOnly = (value) => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: zone }).format(new Date(value.length === 10 ? value + 'T00:00:00+08:00' : value)) : '—';
 export const localTime = (value = new Date()) => day(value) + 'T' + new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(new Date(value));

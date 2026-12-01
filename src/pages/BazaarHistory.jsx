@@ -1,30 +1,32 @@
 import { useCallback, useState } from 'react';
-import { CalendarDays, MapPin, Plus } from 'lucide-react';
+import { CalendarDays, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { listPreviousBazaars, saveEvent, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
+import { listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
+import { closingValues, inventoryValues } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
-import { Details, Field, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from '../components/Ui';
+import { Details, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from '../components/Ui';
+import { CreateBazaarDialog } from '../components/ProductSetup';
+import CompleteBazaarDialog from '../components/CompleteBazaarDialog';
 import EmptyState from '../components/EmptyState';
 import DataTable from '../components/DataTable';
 import SalesTable from '../components/SalesTable';
 import ReportMetrics from '../components/ReportMetrics';
 import { PreviousBazaarDetails, PreviousBazaarForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
-import { dateOnly, dateTime, day } from '../utils/formatDate';
+import { dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
 import { productSales, scopeData } from '../utils/reporting';
 
 const states = [['upcoming','Upcoming'],['active','Active'],['completed','Completed'],['cancelled','Cancelled']];
-const actionLabel = { active:'Start bazaar', completed:'Complete bazaar' };
 export default function BazaarHistory() {
   const admin = useAuth().profile.role === 'admin';
-  const { events, active, settings, eventsQuery } = useBazaar();
+  const { events, active, eventsQuery } = useBazaar();
   const notify = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -37,13 +39,13 @@ export default function BazaarHistory() {
   const previousRecord = previous.data?.find((item) => item.id === dialog?.id);
   const showPrevious = admin && (!status || status === 'completed');
   const selected = events.find((item) => item.id === dialog?.id);
-  const edit = (record) => setDialog({ mode:'edit', id:record?.id });
+  const create = (sourceEventId) => setDialog({ mode:'create', requestId:crypto.randomUUID(), sourceEventId });
   return <><Header title="Bazaar History" subtitle="Start a bazaar, review past events, and trace their sales and collections.">
-    {admin && <><Link className="button secondary" to="/reports?tab=compare">Compare bazaars</Link><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add Previous Bazaar</button><button className="button primary" onClick={() => edit()}><Plus size={17} /> Add bazaar</button></>}
-  </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Bazaar name or location" /><Select label="Status" empty="All statuses" options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
+    {admin && <><Link className="button secondary" to="/reports?tab=compare">Compare bazaars</Link><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add Previous Bazaar</button><button className="button primary" onClick={() => create()}><Plus size={17} /> Create Bazaar</button></>}
+  </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search bazaar dates" /><Select label="Status" empty="All statuses" options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
   <Load query={eventsQuery}>{() => <Load query={totals}>{(summaries) => {
     const summaryMap = indexBy(summaries);
-    const visible = events.filter((event) => matches(search,event.name,event.location) && (!status || status === event.status));
+    const visible = events.filter((event) => matches(search,event.name,event.event_date,event.legacy_name) && (!status || status === event.status));
     if (!visible.length) {
       if (showPrevious && (previous.loading || previous.data?.some((event) => matches(search,event.name)))) return null;
       return <EmptyState title="No matching bazaars">{admin ? 'Add a bazaar or record a previous one.' : 'Events will appear when an administrator creates them.'}</EmptyState>;
@@ -52,16 +54,17 @@ export default function BazaarHistory() {
       const summary = summaryMap.get(event.id);
       return <article className={'event-card ' + (event.status === 'active' ? 'current' : '')} key={event.id}>
         <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value={event.status} /></div>
-        <h2>{event.name}</h2>{event.location && <p className="event-place"><MapPin size={16} /> {event.location}</p>}
+        <h2>{event.name}</h2>
         {summary && <Details entries={[
           ['Capital',money(summary.capital)],['Sales',money(summary.sales)],['Collections',money(summary.collected)],['Expenses',money(summary.expenses)],
           ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit)],['Unpaid balance',money(summary.unpaid)],['Orders',number(summary.orders)],['Items sold',number(summary.items)],
           ['Outstanding Abono',money(summary.outstanding_reimbursements ?? 0)],
         ]} />}
-        <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'view', id:event.id })}>View event</button>
-          {admin && event.status !== 'cancelled' && <button className="button secondary" onClick={() => edit(event)}>Edit</button>}
-          {admin && event.status === 'upcoming' && <button className="button primary" disabled={Boolean(active)} title={active ? 'Complete the current bazaar first' : undefined} onClick={() => setDialog({ mode:'transition', id:event.id, status:'active' })}>Start</button>}
-          {admin && event.status === 'active' && <button className="button primary" onClick={() => setDialog({ mode:'transition', id:event.id, status:'completed' })}>Complete</button>}
+        <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'view', id:event.id })}>View Bazaar Details</button>
+          {admin && <Link className="button secondary" to={'/reports?tab=profit&event=' + event.id}>View financial report</Link>}
+          {admin && event.status === 'completed' && <button className="button secondary" onClick={() => create(event.id)}>Use Products for New Bazaar</button>}
+          {admin && event.status === 'upcoming' && <button className="button primary" disabled={Boolean(active)} title={active ? 'Complete the current bazaar first' : undefined} onClick={() => setDialog({ mode:'start', id:event.id })}>Start Bazaar</button>}
+          {admin && event.status === 'active' && <button className="button primary" onClick={() => setDialog({ mode:'complete', id:event.id })}>Complete Bazaar</button>}
         </div>
       </article>;
     })}</div>;
@@ -72,7 +75,7 @@ export default function BazaarHistory() {
     return <section><div className="section-heading"><h2>Previous Bazaars</h2></div><div className="event-grid">{visible.map((event) => <article className="event-card" key={event.id}>
       <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value="Completed" /></div>
       <h2>{event.name}</h2>
-      <Details entries={[[ 'Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Complete Financial Summary' : 'Total Profit Only']]}/>
+      <Details entries={[[ 'Bazaar date',dateOnly(event.event_date) ],['Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Imported financial summary' : 'Imported profit only']]}/>
       <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button></div>
     </article>)}</div></section>;
   }}</Load>}
@@ -82,21 +85,15 @@ export default function BazaarHistory() {
     close(); previous.reload();
   }} />}
   {dialog?.mode === 'previous-view' && previousRecord && <PreviousBazaarDetails record={previousRecord} onClose={close} />}
-  {dialog?.mode === 'edit' && <FormDialog title={selected ? 'Edit bazaar' : 'Add bazaar'} onClose={close} onSubmit={async (form) => {
-    const values = {
-      name:String(form.get('name')).trim(),
-      location:String(form.get('location')).trim(),
-      description:form.get('description'),
-    };
-    await saveEvent(selected ? values : { ...values, event_date:form.get('event_date') },selected?.id);
-    notify(selected ? 'Bazaar updated.' : 'Bazaar created.'); close(); eventsQuery.reload();
-  }}><Field label="Bazaar name"><input name="name" defaultValue={selected?.name} maxLength={160} required /></Field>
-    {!selected && <Field label="Date"><input type="date" name="event_date" defaultValue={day()} required /></Field>}
-    <Field label="Location" full><input name="location" defaultValue={selected?.location ?? settings?.default_location} maxLength={200} /></Field><Field label="Description" full><textarea name="description" maxLength={500} defaultValue={selected?.description} /></Field>
-  </FormDialog>}
-  {dialog?.mode === 'transition' && selected && <FormDialog title={actionLabel[dialog.status]} onClose={close} submit={actionLabel[dialog.status]} onSubmit={async () => {
-    await setEventStatus(selected.id,dialog.status); notify('Bazaar status updated.'); close(); eventsQuery.reload();
-  }}><p className="full"><strong>{selected.name}</strong></p><p className="full">{dialog.status === 'active' ? 'New orders and stock adjustments will be recorded under this bazaar.' : 'This closes the bazaar to new orders and returns unused opening funds to Available Funds. Staff can still collect outstanding payments.'}</p></FormDialog>}
+  {dialog?.mode === 'create' && <CreateBazaarDialog events={events} requestId={dialog.requestId} sourceEventId={dialog.sourceEventId} onClose={close} onSaved={() => {
+    notify('Bazaar created.'); close(); eventsQuery.reload();
+  }} />}
+  {dialog?.mode === 'start' && selected && <FormDialog title="Start Bazaar" onClose={close} submit="Start Bazaar" onSubmit={async () => {
+    await setEventStatus(selected.id,'active'); notify('Bazaar started.'); close(); eventsQuery.reload();
+  }}><p className="full"><strong>{selected.name}</strong></p><p className="full">New orders will be recorded under this bazaar.</p></FormDialog>}
+  {dialog?.mode === 'complete' && selected && <CompleteBazaarDialog event={selected} events={events} onClose={close} onSaved={() => {
+    notify('Bazaar completed.'); close(); eventsQuery.reload(); totals.reload();
+  }} />}
   {dialog?.mode === 'view' && selected && <EventDetails key={selected.id} event={selected} admin={admin} events={events} onClose={close} onChanged={totals.reload} />}
   </>;
 }
@@ -105,12 +102,13 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
   const [tab,setTab] = useState('Overview');
   const [open,setOpen] = useState(null);
   const load = useCallback(async () => {
-    const [data,summary] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null]);
-    return { ...data, summary };
-  },[admin,event.id]);
+    const [data,summary,values] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null,
+      admin && event.inventory_isolated ? event.status === 'completed' ? closingValues(event.id) : inventoryValues() : []]);
+    return { ...data, summary, values:indexBy(values) };
+  },[admin,event.id,event.inventory_isolated,event.status]);
   const query = useData(load);
   if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
-  const tabs = ['Overview','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
+  const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
   return <Load query={query}>{(data) => {
     const scoped = scopeData(data,{ event:event.id });
     const orderMap = indexBy(data.sales);
@@ -123,8 +121,24 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
     if (selected) return <OrderDetails sale={selected} payments={data.payments} customers={data.customers} recorders={data.recorders} initial={open.mode} onClose={() => setOpen(null)} onSaved={() => { query.reload(); onChanged(); }} />;
     return <Dialog title={event.name} onClose={onClose} wide>
       <Tabs items={tabs} value={tab} onChange={setTab} />
-      {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Location',event.location || '—'],['Description',event.description || '—']]} />
+      {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Bazaar date',dateOnly(event.event_date)],['Started',dateTime(event.started_at)],['Completed',dateTime(event.closed_at)]]} />
         {admin ? <ReportMetrics compact summary={data.summary} /> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
+      </>}
+      {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty="No products were assigned to this bazaar" columns={[
+        { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(item.price) },
+        { key:'stock',label:event.status === 'completed' ? 'Stock at completion' : 'Available stock',render:(item) => item.closing_stock ?? item.stock },
+        ...(admin ? [{ key:'value',label:'Stock value',render:(item) => money(data.values.get(item.id)?.stock_value ?? 0) },{ key:'cost',label:'Remaining stock cost per serving',render:(item) => {
+          const qty = item.closing_stock ?? item.stock;
+          const value = data.values.get(item.id)?.stock_value;
+          return qty && value != null ? money(Number(value)/qty) : '—';
+        } }] : []),
+      ]} />}
+      {tab === 'Product lineup' && !event.inventory_isolated && <>
+        <p className="muted">Products and prices come from recorded orders. Event inventory balances were unavailable for legacy shared stock.</p>
+        <DataTable rows={scoped.sales.flatMap((sale) => sale.sale_items)} empty="No product prices recorded in orders" columns={[
+          { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },
+          { key:'quantity',label:'Quantity' },{ key:'unit_price',label:'Recorded price',render:(item) => money(item.unit_price) },
+        ]} />
       </>}
       {['Transactions','Outstanding balances'].includes(tab) && <SalesTable compact orders={tab === 'Transactions' ? scoped.orders : scoped.sales.filter((sale) => sale.balance > 0)} events={events} paymentsByOrder={payments} onView={onView} onPay={onPay} />}
       {tab === 'Products sold' && <DataTable rows={productSales(scoped.sales)} columns={[{ key:'name',label:'Product' },{ key:'quantity',label:'Servings sold' },{ key:'sales',label:'Amount',render:(row) => money(row.sales) }]} />}
@@ -147,7 +161,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
           { key:'payment_date',label:'Payment date',render:(row) => dateOnly(row.payment_date) },
           { key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'reference',label:'Reference' },
         ]} />
-        <div className="form-actions"><Link className="button secondary" to="/finance?tab=reimbursements">Open Reimbursements / Abono</Link></div>
+        <div className="form-actions"><Link className="button secondary" to={'/finance?tab=reimbursements&event=' + event.id}>Open Reimbursements / Abono</Link></div>
       </>}
     </Dialog>;
   }}</Load>;

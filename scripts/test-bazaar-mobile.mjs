@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+
+const { chromium } = await import(process.env.KKC_PLAYWRIGHT_MODULE
+  ? pathToFileURL(process.env.KKC_PLAYWRIGHT_MODULE).href : 'playwright-core');
+const app = process.env.KKC_TEST_APP || 'http://127.0.0.1:4180';
+const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM, headless:true });
+const width = Number(process.env.KKC_UI_WIDTH || 390);
+const context = await browser.newContext({ viewport:{ width,height:844 }, isMobile:width < 600, hasTouch:width < 600, deviceScaleFactor:1 });
+const page = await context.newPage();
+const active = '10000000-0000-4000-8000-000000000001';
+const upcoming = '10000000-0000-4000-8000-000000000002';
+const complete = '10000000-0000-4000-8000-000000000003';
+const userId = '10000000-0000-4000-8000-000000000004';
+const expiresAt = Math.floor(Date.now()/1000)+3600;
+const fakeUser = { id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},created_at:'2026-11-01T00:00:00Z' };
+const access = Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({ sub:userId, exp:expiresAt })).toString('base64url')+'.dGVzdA';
+const errors = [];
+const calls = [];
+const dateRow = (id,date,status) => ({ id,event_date:date,status,name:'Fixture bazaar',inventory_isolated:true });
+const events = [dateRow(upcoming,'2026-12-13','upcoming'),dateRow(active,'2026-12-06','active'),dateRow(complete,'2026-11-29','completed')];
+const product = (id,event_id,product_name,stock = 0) => ({ id,event_id,product_name,price:30,stock,description:'',is_active:true,low_stock_threshold:5,configuration:{} });
+const products = [product('1',active,'French Fries',12),product('2',upcoming,'Upcoming Hotdog',5),product('3',complete,'Archived Cup',7),product('4',active,'Pending product')];
+const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
+const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
+const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
+const resources = {
+  profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true }],
+  bazaar_events:events, products, categories, bazaar_product_templates:templates,
+  system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5 }],
+};
+
+page.on('pageerror',(error) => errors.push(error.message));
+await context.route('https://bazaar-test.supabase.co/**',async (route) => {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  const headers = {
+    'access-control-allow-origin':'*',
+    'access-control-allow-methods':'GET,POST,PATCH,OPTIONS',
+    'access-control-allow-headers':'*',
+  };
+  if (request.method() === 'OPTIONS') return route.fulfill({ status:204,headers });
+  let body = [];
+  if (path === '/auth/v1/token') {
+    body = { access_token:access,refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:fakeUser };
+  } else if (path.startsWith('/rest/v1/rpc/')) {
+    const action = path.split('/').at(-1);
+    const input = request.postDataJSON();
+    calls.push({action,input});
+    if (action === 'create_date_bazaar') {
+      events.unshift(dateRow(input.p_id,input.p_date,'upcoming'));
+      body = input.p_id;
+    } else if (action === 'bazaar_reusable_lineup') {
+      body = [{ id:'copied',product_name:'Previous Fries',price:28,configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
+    } else if (action === 'bazaar_financial_summary') {
+      body = summary;
+    } else if (action === 'bazaar_available_funds') {
+      body = { cash:120,gcash:30,available:150,outstanding_reimbursements:0 };
+    } else if (action === 'bazaar_inventory_values') {
+      body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
+    } else if (action === 'complete_date_bazaar') {
+      body = null;
+    }
+  } else {
+    body = resources[path.split('/').at(-1)] ?? [];
+    if (request.headers().accept?.includes('application/vnd.pgrst.object')) body = body[0] ?? null;
+  }
+  return route.fulfill({ status:200,headers,json:body });
+});
+
+async function visible(locator) {
+  await locator.waitFor({state:'visible',timeout:10000});
+}
+async function noPageOverflow() {
+  const size = await page.evaluate(() => ({ viewport:window.innerWidth, document:document.documentElement.scrollWidth }));
+  assert.ok(size.document <= size.viewport + 1, JSON.stringify(size));
+}
+try {
+  await page.goto(app+'/login');
+  await page.getByLabel('Email address').fill('admin@example.test');
+  await page.locator('input[name="password"]').fill('fixture-password');
+  await page.getByText('Remember me').click();
+  assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.waitForURL(app+'/');
+  await page.goto(app+'/bazaars');
+  await page.getByRole('button',{name:'Create Bazaar',exact:true}).click();
+  let modal = page.getByRole('dialog');
+  await modal.getByLabel('Bazaar date').fill('2026-12-20');
+  await visible(modal.getByRole('radio',{name:'Start from Scratch',exact:true}));
+  assert.equal(await modal.getByLabel('Bazaar name').count(),0);
+  await modal.getByRole('radio',{name:'Same as Last Bazaar',exact:true}).click();
+  await visible(modal.getByText('Previous Fries',{exact:true}));
+  await modal.getByRole('radio',{name:'Use Default Products',exact:true}).click();
+  await visible(modal.getByText('Default Hotdog',{exact:true}));
+  await modal.getByRole('button',{name:'Create Bazaar',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const created = calls.find((call) => call.action === 'create_date_bazaar').input;
+  assert.equal(created.p_date,'2026-12-20');
+  assert.equal(created.p_products[0].product_name,'Default Hotdog');
+  assert.equal(created.p_products[0].stock,undefined);
+  await noPageOverflow();
+
+  await page.goto(app+'/products');
+  await visible(page.getByText('French Fries',{exact:true}));
+  assert.equal(await page.getByText('Upcoming Hotdog',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  modal = page.getByRole('dialog');
+  await modal.getByLabel('Product Name',{exact:true}).fill('Fixture Fries');
+  await modal.locator('select[name="category"]').selectOption('packs');
+  await modal.getByLabel('Number of Packs').fill('2');
+  await modal.getByLabel('Pieces per Pack').fill('50');
+  await modal.getByLabel('Pieces per Serving').fill('6');
+  await modal.getByLabel('Total Purchase Cost').fill('240');
+  await modal.getByLabel('Selling Price').fill('30');
+  await visible(modal.getByText('100 pcs',{exact:true}));
+  await visible(modal.getByText(/4 leftover pieces/));
+  assert.equal(await modal.locator('input[name="purchase_event"]').inputValue(),active);
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  modal = page.getByRole('dialog');
+  await modal.locator('select[name="category"]').selectOption('drinks');
+  await modal.getByLabel('Ingredient 1 name').fill('Mango');
+  await modal.getByLabel('Ingredient 1 cost').fill('60');
+  await modal.getByLabel('Total cups produced').fill('10');
+  await modal.getByLabel('Cup size').fill('12');
+  await modal.getByLabel('Selling price per cup').fill('35');
+  await modal.getByLabel('Additional costs').fill('10');
+  await visible(modal.getByText('₱7.00',{exact:true}));
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await noPageOverflow();
+
+  await page.goto(app+'/orders/new');
+  await visible(page.getByText('French Fries',{exact:true}));
+  assert.equal(await page.getByText('Upcoming Hotdog',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Pending product',{exact:true}).count(),0);
+  await noPageOverflow();
+
+  await page.goto(app+'/products?event='+complete);
+  await visible(page.getByText('Archived Cup',{exact:true}));
+  assert.equal(await page.getByRole('button',{name:'Add product',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Add stock',exact:true}).count(),0);
+  await page.goto(app+'/finance');
+  await page.getByRole('button',{name:'Overall Opening Balance',exact:true}).click();
+  modal = page.getByRole('dialog');
+  await visible(modal.getByText(/Only cash movements after that date/));
+  await visible(modal.getByLabel('Effective date'));
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await noPageOverflow();
+  await page.goto(app+'/bazaars');
+  await page.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
+  modal = page.getByRole('dialog');
+  await visible(modal.getByText('Actual product purchases',{exact:true}));
+  await modal.getByRole('checkbox',{name:/reviewed the remaining stock/}).check();
+  await modal.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const reviewed = calls.find((call) => call.action === 'complete_date_bazaar').input;
+  assert.equal(reviewed.p_event,active);
+  assert.equal(reviewed.p_review['1'].expected,12);
+  assert.equal(reviewed.p_review['1'].action,'keep');
+  assert.deepEqual(errors,[]);
+  console.log('Passed at ' + width + 'px: sign-in routing, event creation, previous and default selection, pack and cup computations, active ordering, closed inventory, central opening, completion review.');
+} finally {
+  await browser.close();
+}

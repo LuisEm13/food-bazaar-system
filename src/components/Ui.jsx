@@ -39,7 +39,7 @@ export function DateRange({ filters, setFilters }) {
   return <><Field label="From"><input aria-label="From date" type="date" value={filters.from || ''} max={filters.to || undefined} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></Field><Field label="To"><input aria-label="To date" type="date" value={filters.to || ''} min={filters.from || undefined} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></Field></>;
 }
 export function EventSelect({ events, empty = 'All bazaars', ...props }) {
-  return <Select label="Bazaar event" options={events.map((event) => [event.id, event.name])} empty={empty} {...props} />;
+  return <Select label="Bazaar date" options={events.map((event) => [event.id, event.name])} empty={empty} {...props} />;
 }
 export function ActiveNotice({ event }) {
   return <div className="notice"><CalendarDays size={19} />{event ? <span>Active bazaar <strong>{event.name}</strong></span> : 'No active bazaar. An administrator can start one in Bazaar History.'}</div>;

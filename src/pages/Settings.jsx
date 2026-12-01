@@ -19,11 +19,11 @@ import { download } from '../utils/exportCsv';
 
 const loadLogs = () => rows('audit_logs');
 const exportTables = [
-  'profiles','bazaar_events','previous_bazaar_summaries','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
+  'profiles','bazaar_events','previous_bazaar_summaries','categories','products','bazaar_product_templates','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
 ];
 const exportFields = {
-  products:'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at',
-  inventory_movements:'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,product_id:product_id::text',
+  products:'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at,event_id,template_id,configuration,closing_stock',
+  inventory_movements:'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text',
 };
 export default function Settings() {
   const { profile,user,reloadProfile } = useAuth();

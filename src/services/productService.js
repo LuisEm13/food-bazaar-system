@@ -1,5 +1,5 @@
-import { rows, rpc, signedImage, withImages } from './api';
-const productFields = 'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at';
+import { rows, rpc, save, signedImage, withImages } from './api';
+const productFields = 'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at,event_id,template_id,configuration,closing_stock';
 export const listCategories = () => rows('categories');
 export async function listProducts() {
   const products = await rows('products', productFields);
@@ -13,6 +13,28 @@ export async function catalog() {
   return { products, categories };
 }
 export const productCosts = () => rpc('bazaar_product_costs');
+export const inventoryValues = () => rpc('bazaar_inventory_values');
+export const closingValues = (id) => rpc('bazaar_closing_values', { p_event:id });
+export const listTemplates = () => rows('bazaar_product_templates', '*', 'product_name');
+export const saveTemplate = (values, id, file) => withImages('bazaar-product-images', { image_path:file }, (images) =>
+  save('bazaar_product_templates', { ...values, ...images }, id));
+export const importProducts = (eventId, products) => rpc('import_bazaar_products', { p_event:eventId, p_products:products });
+export const transferInventory = (request, productId, eventId, quantity, reason) =>
+  rpc('transfer_bazaar_inventory', { p_request:request, p_product:productId, p_event:eventId, p_quantity:quantity, p_reason:reason });
+
+export function templateValues(product, templateId = product.template_id) {
+  return {
+    product_name:product.product_name, category_id:product.category_id || null, image_path:product.image_path ?? null,
+    serving_size:product.serving_size ?? null, price:product.price, configuration:product.configuration ?? {},
+    template_id:templateId || null,
+  };
+}
+
+export function batchReference(product) {
+  const config = product?.configuration;
+  if (!config || !Object.keys(config).length) return null;
+  return { ...config, ingredients:config.ingredients?.map((item) => ({ name:item.name, cost:item.reference_cost })) };
+}
 export const saveProductPicture = (productId, file) =>
   withImages('bazaar-product-images', { image_path:file }, ({ image_path }) => rpc('set_bazaar_product_picture', {
     p_product:productId, p_path:image_path,

@@ -6,7 +6,7 @@ import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { listUsers, setProfileEmail, updateAccount, updateName } from '../services/authService';
-import { rows, save } from '../services/api';
+import { rows } from '../services/api';
 import { saveSettings } from '../services/settingsService';
 import { productCosts } from '../services/productService';
 import { Dialog } from '../components/ConfirmDialog';
@@ -18,9 +18,8 @@ import { matches } from '../utils/calculations';
 import { download } from '../utils/exportCsv';
 
 const loadLogs = () => rows('audit_logs');
-const loadRegistrationEmails = () => rows('bazaar_signup_emails');
 const exportTables = [
-  'profiles','bazaar_signup_emails','bazaar_events','previous_bazaar_summaries','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
+  'profiles','bazaar_events','previous_bazaar_summaries','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
 ];
 const exportFields = {
   products:'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at',
@@ -34,7 +33,7 @@ export default function Settings() {
   return <><Header title="Settings" subtitle="Manage your account and bazaar preferences." />
     <Tabs items={admin ? ['General','Account','Users','Product Settings','Bazaar Settings','Data Management'] : ['Account']} value={tab} onChange={setTab} />
     {tab === 'Account' && <Account profile={profile} user={user} reload={reloadProfile} />}
-    {admin && tab === 'Users' && <><Users self={user.id} /><RegistrationEmails /></>}
+    {admin && tab === 'Users' && <Users self={user.id} />}
     {admin && tab === 'Product Settings' && <><Load query={settingsQuery}>{(settings) => <Preferences type="stock" settings={settings} reload={settingsQuery.reload} />}</Load><CategoryManager kind="product" /><CategoryManager kind="expense" /></>}
     {admin && ['General','Bazaar Settings'].includes(tab) && <Load query={settingsQuery}>{(settings) => <Preferences key={tab} type={tab === 'General' ? 'general' : 'bazaar'} active={active} settings={settings} reload={settingsQuery.reload} />}</Load>}
     {admin && tab === 'Data Management' && <DataManagement />}
@@ -101,38 +100,8 @@ function Users({ self }) {
     <Load query={query}>{(users) => <DataTable rows={users.filter((user) => matches(search,user.display_name,user.account_email))} columns={[
       { key:'display_name',label:'Name' },{ key:'account_email',label:'Email' },
       { key:'active',label:'Status',render:(row) => <Status value={row.active ? 'Active' : 'Inactive'} /> },
-      { key:'actions',label:'Access',render:(row) => row.id === self ? 'Your administrator account' : row.active ? 'Administrator' : 'Pending verification or inactive' },
+      { key:'actions',label:'Access',render:(row) => row.id === self ? `Your ${row.role} account` : row.active ? row.role : 'Pending verification or inactive' },
     ]} />}</Load>
-  </Panel>;
-}
-
-function RegistrationEmails() {
-  const query = useData(loadRegistrationEmails);
-  const notify = useToast();
-  const [entry, setEntry] = useState(null);
-
-  async function submit(form) {
-    const values = entry.id
-      ? { enabled: !entry.enabled }
-      : { email: String(form.get('email')).trim().toLowerCase() };
-    await save('bazaar_signup_emails', values, entry.id);
-    notify(entry.enabled ? 'Registration approval revoked.' : 'Email approved for signup.');
-    setEntry(null);
-    query.reload();
-  }
-
-  return <Panel title="Approved signup emails" action={<button className="button primary" onClick={() => setEntry({})}>Approve email</button>}>
-    <p className="muted">Share the signup page with approved users. Each user becomes an administrator after verifying their email.</p>
-    <Load query={query}>{(entries) => <DataTable rows={entries} empty="No emails approved yet" columns={[
-      { key:'email', label:'Email' },
-      { key:'status', label:'Status', render:(row) => row.confirmed_at ? 'Verified' : !row.enabled ? 'Revoked' : row.registered_user_id ? 'Awaiting verification' : 'Ready to sign up' },
-      { key:'action', label:'Action', render:(row) => row.registered_user_id ? null : <button className="text-button" onClick={() => setEntry(row)}>{row.enabled ? 'Revoke approval' : 'Approve again'}</button> },
-    ]} />}</Load>
-    {entry && <FormDialog title={entry.enabled ? 'Revoke signup approval' : 'Approve signup email'} onClose={() => setEntry(null)} onSubmit={submit}>
-      {entry.id
-        ? <p className="full">Change signup approval for {entry.email}?</p>
-        : <Field label="Email address" full><input name="email" type="email" maxLength={254} placeholder="Enter email address" required /></Field>}
-    </FormDialog>}
   </Panel>;
 }
 

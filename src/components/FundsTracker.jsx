@@ -15,6 +15,7 @@ const moneyLimit = '999999999999.99';
 
 export function OpeningForm({ events, defaultEventId, onClose, onSave }) {
   const [cash, setCash] = useState('');
+  const [defaultDate] = useState(() => day(Date.now() - 86_400_000));
   if (!events.length) return <Dialog title="Opening Balance" onClose={onClose}>
     <p>There are no active or upcoming bazaars that still need an opening balance.</p>
   </Dialog>;
@@ -26,7 +27,7 @@ export function OpeningForm({ events, defaultEventId, onClose, onSave }) {
     <p className="muted full">Choose the bazaar and enter its starting cash. The amount will be deducted from Available Funds and recorded as initial capital for this bazaar.</p>
     <Select label="Bazaar" name="event" options={events.map((event) => [event.id,event.name])} defaultValue={events.some((event) => event.id === defaultEventId) ? defaultEventId : ''} empty="Choose a bazaar" required />
     <Field label="Cash on hand (₱)"><input type="number" name="cash" min="0" max={moneyLimit} step="0.01" value={cash} onChange={(event) => setCash(event.target.value)} placeholder="0.00" required /></Field>
-    <Field label="Effective date" full><input type="date" name="date" max={day()} defaultValue={day(Date.now()-86_400_000)} required /></Field>
+    <Field label="Effective date" full><input type="date" name="date" max={day()} defaultValue={defaultDate} required /></Field>
     <Field label="Notes (optional)" full><textarea name="notes" maxLength={500} /></Field>
     <div className="purchase-summary full"><span>Total Opening Funds</span><br /><strong>{money(cash || 0)}</strong></div>
   </FormDialog>;

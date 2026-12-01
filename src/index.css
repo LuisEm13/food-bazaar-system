@@ -332,6 +332,11 @@ form > .notice { margin-top: 11px; }
 .auth-form { display: grid; gap: 13px; text-align: left; }
 .auth-form .button { min-height: 46px; font-size: .95rem; }
 .auth-form .input-icon { min-height: 46px; }
+.auth-form .input-icon input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 1000px #fff;
+  -webkit-text-fill-color: var(--color-dark);
+  caret-color: var(--color-dark);
+}
 .auth-form .notice { margin: 0; }
 .auth-form .auth-resend { justify-self: center; }
 .auth-switch { margin: 17px 0 0; text-align: center; color: var(--ink-muted); font-size: .9rem; }

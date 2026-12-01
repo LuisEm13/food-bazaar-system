@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
-import { register, requestReset, resendSignupVerification, signIn, signOut, updateAccount } from '../services/authService';
+import { register, requestReset, resendSignupVerification, signIn, signOut, updateAccount, verificationCooldownSeconds, verificationRetryAfter } from '../services/authService';
 import { Field } from '../components/Ui';
 import LoadingSpinner from '../components/LoadingSpinner';
 import loginArtwork from '../assets/login page backround.png';
@@ -11,10 +11,42 @@ import logo from '../assets/LOGO.png';
 
 const copy = {
   login: { title: 'Welcome back', description: 'Sign in to manage your bazaar.', submit: 'Sign in' },
-  signup: { title: 'Sign up', description: 'Use an email address approved by a bazaar administrator.', submit: 'Create account' },
+  signup: { title: 'Sign up', description: 'Create an account and verify your email address to get started.', submit: 'Create account' },
   forgot: { title: 'Forgot your password?', description: 'Enter the email address associated with your account.', submit: 'Send reset link' },
   reset: { title: 'Set your password', description: 'Choose a new password for your bazaar account.', submit: 'Save new password' },
 };
+
+const rememberEmailKey = 'kkc-bazaar-remembered-email';
+const verificationDeadlines = new Map();
+
+function startVerificationCooldown(email, seconds) {
+  const deadline = Date.now() + seconds * 1000;
+  verificationDeadlines.set(email, deadline);
+  return deadline;
+}
+
+function readRememberedEmail() {
+  try { return window.localStorage.getItem(rememberEmailKey); }
+  catch { return null; }
+}
+
+function saveRememberedEmail(email) {
+  try {
+    if (email === null) window.localStorage.removeItem(rememberEmailKey);
+    else window.localStorage.setItem(rememberEmailKey, email.trim());
+  } catch {
+    // Login still works when browser storage is unavailable.
+  }
+}
+
+async function saveBrowserPassword(email, password) {
+  if (!window.PasswordCredential || !navigator.credentials?.store) return;
+  try {
+    await navigator.credentials.store(new window.PasswordCredential({ id:email, password }));
+  } catch {
+    // The password manager can decline the request.
+  }
+}
 
 export default function Login({ mode = 'login' }) {
   const auth = useAuth();
@@ -22,19 +54,63 @@ export default function Login({ mode = 'login' }) {
   const location = useLocation();
   const navigate = useNavigate();
   const lock = useRef(false);
+  const emailInput = useRef(null);
+  const passwordInput = useRef(null);
+  const [rememberedEmail] = useState(() => mode === 'login' ? readRememberedEmail() : null);
+  const [rememberMe, setRememberMe] = useState(rememberedEmail !== null);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(mode === 'login' ? location.state?.signupError ?? '' : '');
   const [message, setMessage] = useState(mode === 'login' ? location.state?.signupMessage ?? '' : '');
-  const [verificationEmail, setVerificationEmail] = useState(mode === 'login' ? location.state?.verificationEmail ?? '' : '');
+  const [loginEmail, setLoginEmail] = useState(() => mode === 'login' ? location.state?.verificationEmail ?? rememberedEmail ?? '' : '');
+  const [now, setNow] = useState(() => Date.now());
   const login = mode === 'login';
   const signUp = mode === 'signup';
   const forgot = mode === 'forgot';
   const reset = mode === 'reset';
   const expired = reset && !auth.loading && !auth.user;
   const from = location.state?.from;
+  const verificationEmail = loginEmail.trim().toLowerCase();
+  const deadline = verificationDeadlines.get(verificationEmail) ?? 0;
+  const resendSeconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const resendCoolingDown = resendSeconds > 0;
+
+  useEffect(() => {
+    if (!resendCoolingDown) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [resendCoolingDown]);
+
+  useEffect(() => {
+    if (!login || !rememberMe || auth.loading || auth.user || !window.PasswordCredential || !navigator.credentials?.get) return;
+    const email = emailInput.current?.value.trim().toLowerCase();
+    if (!email || passwordInput.current?.value) return;
+    const request = new AbortController();
+    navigator.credentials.get({ password:true, mediation:'silent', signal:request.signal }).then((credential) => {
+      if (request.signal.aborted || readRememberedEmail() === null || !passwordInput.current || passwordInput.current.value) return;
+      if (credential?.type === 'password' && credential.id.toLowerCase() === emailInput.current?.value.trim().toLowerCase()) {
+        passwordInput.current.value = credential.password;
+      }
+    }).catch(() => {});
+    return () => request.abort();
+  }, [login, rememberMe, auth.loading, auth.user]);
+
   if ((login || (signUp && !busy)) && !auth.loading && auth.user) return <Navigate replace to={auth.recovery ? '/reset-password' : auth.profile?.active ? (from?.startsWith('/') && !from.startsWith('//') ? from : '/') : '/unauthorized'} />;
 
+  function toggleRememberMe(event) {
+    const checked = event.target.checked;
+    setRememberMe(checked);
+    if (checked) {
+      saveRememberedEmail(emailInput.current?.value ?? '');
+    } else {
+      saveRememberedEmail(null);
+      setLoginEmail('');
+      if (passwordInput.current) passwordInput.current.value = '';
+      setVisible(false);
+      void navigator.credentials?.preventSilentAccess?.().catch(() => {});
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -47,17 +123,22 @@ export default function Login({ mode = 'login' }) {
     try {
       if (signUp) {
         const name = String(form.get('name')).trim();
-        const email = String(form.get('email')).trim().toLowerCase();
-        const password = String(form.get('password'));
+        const email = String(form.get('signup_email')).trim().toLowerCase();
+        const password = String(form.get('signup_password'));
         if (!name) throw new Error('Enter your full name.');
-        if (password !== form.get('confirm')) throw new Error('The passwords must match.');
-        await register(name, email, password);
+        if (password !== form.get('signup_confirm')) throw new Error('The passwords must match.');
+        const { status } = await register(name, email, password);
+        if (status === 'verification-requested') startVerificationCooldown(email, verificationCooldownSeconds);
         navigate('/login', {
           replace: true,
           state: {
             from,
             verificationEmail: email,
-            signupMessage: 'Check your inbox for the verification link before signing in.',
+            signupMessage: {
+              existing: 'If your email is already verified, sign in or reset your password. If you still need to verify it, request a new link below.',
+              'verification-requested': 'Verification email requested. Check your inbox and spam folder for the link.',
+              'check-email': 'If a verification link was sent, check your inbox and spam folder. You can request a new link below.',
+            }[status],
           },
         });
       } else if (forgot) {
@@ -71,25 +152,45 @@ export default function Login({ mode = 'login' }) {
         notify('Password saved. Sign in with your new password.');
         navigate('/login', { replace: true });
       } else {
-        await signIn(String(form.get('email')).trim(), form.get('password'), form.has('remember_me'));
+        const email = String(form.get('email')).trim().toLowerCase();
+        const password = form.get('password');
+        await signIn(email, password, rememberMe);
+        if (rememberMe) {
+          saveRememberedEmail(email);
+          void saveBrowserPassword(email, password);
+        }
       }
     } catch (problem) {
       setError(problem.message);
-      if (login && /email not confirmed|not confirmed/i.test(problem.message)) {
-        setVerificationEmail(String(form.get('email')).trim().toLowerCase());
-        setMessage('Verify your email address before signing in.');
+      if (login && (problem.cause?.code === 'email_not_confirmed' || /email not confirmed/i.test(problem.message))) {
+        setError('Verify your email before signing in. You can request a new link below.');
       }
     } finally { lock.current = false; setBusy(false); }
   }
 
   async function resendVerification() {
-    setBusy(true);
+    if (lock.current) return;
+    if (!emailInput.current?.reportValidity()) return;
+    const email = emailInput.current.value.trim().toLowerCase();
+    if ((verificationDeadlines.get(email) ?? 0) > Date.now()) return;
+    setLoginEmail(email);
+    lock.current = true;
+    setResending(true);
     setError('');
+    setMessage('');
     try {
-      await resendSignupVerification(verificationEmail);
-      setMessage('Verification email sent. Check your inbox and spam folder.');
-    } catch (problem) { setError(problem.message); }
-    finally { setBusy(false); }
+      await resendSignupVerification(email);
+      startVerificationCooldown(email, verificationCooldownSeconds);
+      setMessage('Request accepted. If this email still needs verification, check your inbox and spam folder. If it is already verified, sign in.');
+    } catch (problem) {
+      const retryAfter = verificationRetryAfter(problem);
+      if (retryAfter) startVerificationCooldown(email, retryAfter);
+      setError(retryAfter ? 'Too many requests. Wait before trying to resend the verification email.' : problem.message);
+    } finally {
+      setNow(Date.now());
+      lock.current = false;
+      setResending(false);
+    }
   }
 
   return <main className="auth-page" style={{ '--login-art': `url("${loginArtwork}")` }}>
@@ -97,22 +198,28 @@ export default function Login({ mode = 'login' }) {
       <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
       <h1>{copy[mode].title}</h1>
       <p className="auth-description">{copy[mode].description}</p>
-      {reset && auth.loading ? <LoadingSpinner /> : expired ? <p className="notice error">This link is invalid or expired. Request a new link to set your password.</p> : <form className="auth-form" onSubmit={submit} autoComplete={login ? 'on' : 'off'}>
+      {reset && auth.loading ? <LoadingSpinner /> : expired ? <p className="notice error">This link is invalid or expired. Request a new link to set your password.</p> : <form className="auth-form" id={mode + '-form'} name={mode + '-form'} onSubmit={submit} autoComplete="off">
         {signUp && <Field label="Full Name"><div className="input-icon"><UserRound size={18} /><input name="name" placeholder="Enter your full name" maxLength={120} required /></div></Field>}
-        {(login || signUp || forgot) && <Field label="Email address"><div className="input-icon"><Mail size={18} /><input type="email" name="email" autoComplete={login ? 'username' : 'off'} autoCapitalize="none" spellCheck={false} placeholder="Enter your email address" required /></div></Field>}
-        {!forgot && <Field label="Password"><div className="input-icon"><LockKeyhole size={18} /><input type={visible ? 'text' : 'password'} name="password" autoComplete={login ? 'current-password' : 'off'} placeholder="Enter your password" minLength={signUp || reset ? 8 : undefined} required /><button type="button" className="icon-button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
-        {signUp && <Field label="Confirm Password"><div className="input-icon"><LockKeyhole size={18} /><input type={visible ? 'text' : 'password'} name="confirm" placeholder="Re-enter your password" minLength={8} required /></div></Field>}
+        {(login || signUp || forgot) && <Field label="Email address"><div className="input-icon"><Mail size={18} /><input ref={login ? emailInput : undefined} id={mode + '-email'} type="email" name={signUp ? 'signup_email' : 'email'} value={login ? loginEmail : undefined} onChange={login ? (event) => {
+          setLoginEmail(event.target.value);
+          setNow(Date.now());
+          if (rememberMe) saveRememberedEmail(event.target.value);
+        } : undefined} disabled={resending} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Enter your email address" required /></div></Field>}
+        {!forgot && <Field label="Password"><div className="input-icon"><LockKeyhole size={18} /><input ref={login ? passwordInput : undefined} id={mode + '-password'} type={visible ? 'text' : 'password'} name={signUp ? 'signup_password' : 'password'} autoComplete={signUp ? 'new-password' : 'off'} placeholder="Enter your password" minLength={signUp || reset ? 8 : undefined} required /><button type="button" className="icon-button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
+        {signUp && <Field label="Confirm Password"><div className="input-icon"><LockKeyhole size={18} /><input id="signup-confirm-password" type={visible ? 'text' : 'password'} name="signup_confirm" autoComplete="new-password" placeholder="Re-enter your password" minLength={8} required /></div></Field>}
         {reset && <Field label="Confirm password"><input type="password" name="confirm" minLength={8} placeholder="Re-enter your new password" required /></Field>}
         {login && <div className="auth-options">
-          <label className="remember-me"><input type="checkbox" name="remember_me" /> Remember me</label>
+          <label className="remember-me"><input type="checkbox" name="remember_me" checked={rememberMe} onChange={toggleRememberMe} disabled={busy} /> Remember me</label>
           <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>
         </div>}
         {message && <p className="notice success" role="status">{message}</p>}
         {error && <p className="notice error" role="alert">{error}</p>}
-        {login && verificationEmail && <button type="button" className="text-button auth-resend" disabled={busy} onClick={resendVerification}>Resend verification email</button>}
-        <button className="button primary" disabled={busy}>{busy ? 'Please wait…' : copy[mode].submit}</button>
+        {login && <button type="button" className="text-button auth-resend" disabled={busy || resending || resendCoolingDown} aria-busy={resending} onClick={resendVerification}>
+          {resending ? 'Requesting verification email…' : resendSeconds ? `Resend verification email in ${resendSeconds}s` : 'Resend verification email'}
+        </button>}
+        <button className="button primary" disabled={busy || resending}>{busy ? 'Please wait…' : copy[mode].submit}</button>
       </form>}
-      {login && <p className="auth-switch">Have an approved email? <Link to="/sign-up" state={location.state}>Sign up</Link></p>}
+      {login && <p className="auth-switch">Need an account? <Link to="/sign-up" state={location.state}>Sign up</Link></p>}
       {!login && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? 'Request a new link' : 'Back to sign in'}</Link>}
     </div></section>
     <div className="auth-art" aria-hidden="true" />

@@ -2,39 +2,60 @@ import { signInWithPersistence, supabase } from '../lib/supabase';
 import { result, rpc, rows } from './api';
 
 const authCallback = () => `${window.location.origin}/auth/callback`;
+export const verificationCooldownSeconds = 60; // Hosted Supabase Auth smtp_max_frequency.
+
+export function verificationRetryAfter(error) {
+  const code = error.cause?.code;
+  if (code !== 'over_email_send_rate_limit' && code !== 'over_request_rate_limit' && error.cause?.status !== 429) return 0;
+  const seconds = Number(error.message.match(/(\d+)\s*seconds?/i)?.[1]);
+  return seconds > 0 ? seconds : verificationCooldownSeconds;
+}
+
+function emailDeliveryError(error) {
+  if (error.cause?.code === 'email_address_not_authorized' || /error sending (?:confirmation|recovery) email|email address not authorized/i.test(error.message)) {
+    return new Error('We could not send the email. Try again later or contact support if this continues.', { cause: error.cause ?? error });
+  }
+  return error;
+}
 
 export const signIn = (email, password, rememberMe) => result(
   signInWithPersistence(email.trim().toLowerCase(), password, rememberMe)
 );
 
-export const register = (name, email, password) => result(supabase.auth.signUp({
-  email: email.trim().toLowerCase(),
-  password,
-  options: {
-    data: { display_name: name.trim() },
-    emailRedirectTo: authCallback(),
-  },
-})).catch((error) => {
-  if (/error sending confirmation email/i.test(error.message)) {
-    throw new Error('We could not send your verification email. Ask a bazaar administrator to check the email service, then try signing up again.', { cause: error });
+export async function register(name, email, password) {
+  try {
+    const { user, session } = await result(supabase.auth.signUp({
+      email: email.trim().toLowerCase(),
+      password,
+      options: {
+        data: { display_name: name.trim() },
+        emailRedirectTo: authCallback(),
+      },
+    }));
+    // Supabase can return a fake user with no identities for a confirmed email.
+    if (user?.identities?.length === 0) return { status: 'existing' };
+    if (session) return { status: 'signed-in' };
+    return { status: user?.confirmation_sent_at ? 'verification-requested' : 'check-email' };
+  } catch (error) {
+    if (['user_already_exists', 'email_exists'].includes(error.cause?.code)) return { status: 'existing' };
+    if (/database error saving new user/i.test(error.message)) {
+      throw new Error('Could not create the account. Try again later or contact support if this continues.', { cause: error });
+    }
+    throw emailDeliveryError(error);
   }
-  if (error.cause?.code === 'unexpected_failure' || /database error saving new user/i.test(error.message)) {
-    throw new Error('Could not create the account. Check that you entered the exact email address approved by your bazaar administrator. If it matches, ask the administrator to check your signup approval.', { cause: error });
-  }
-  throw error;
-});
+}
 
 export const resendSignupVerification = (email) => result(supabase.auth.resend({
   type: 'signup',
   email: email.trim().toLowerCase(),
   options: { emailRedirectTo: authCallback() },
-}));
+})).catch((error) => { throw emailDeliveryError(error); });
 
 export const signOut = (options) => result(supabase.auth.signOut(options));
 export const requestReset = (email) => result(supabase.auth.resetPasswordForEmail(
   email.trim().toLowerCase(),
   { redirectTo: `${window.location.origin}/reset-password` },
-));
+)).catch((error) => { throw emailDeliveryError(error); });
 export const updateAccount = (values) => result(supabase.auth.updateUser(values, { emailRedirectTo: authCallback() }));
 export const profileFor = (id) => result(supabase.from('profiles').select('*').eq('id', id).maybeSingle());
 export const updateName = (name) => rpc('update_profile_name', { p_name: name });

@@ -25,9 +25,10 @@ const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ i
 const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
 const branding = { logo_path:'logo.png',banner_path:'banner.png',menu_path:'menu.png' };
+const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event_date:'2026-11-29',net_profit:4000,recording_method:'profit_only',profit_deposits:[] };
 const resources = {
   profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true }],
-  bazaar_events:events, products, categories, bazaar_product_templates:templates,
+  bazaar_events:events, products, categories, bazaar_product_templates:templates, previous_bazaar_summaries:[previousBazaar],
   system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
 };
 
@@ -64,7 +65,12 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     } else if (action === 'bazaar_financial_summary') {
       body = summary;
     } else if (action === 'bazaar_available_funds') {
-      body = { cash:120,gcash:30,available:150,outstanding_reimbursements:0 };
+      const cash = 120 + (previousBazaar.profit_deposits.find((item) => item.payment_method === 'Cash')?.amount ?? 0);
+      const gcash = 30 + (previousBazaar.profit_deposits.find((item) => item.payment_method === 'GCash')?.amount ?? 0);
+      body = { cash,gcash,available:cash+gcash,outstanding_reimbursements:0 };
+    } else if (action === 'deposit_previous_bazaar_profit') {
+      previousBazaar.profit_deposits = [['Cash',input.p_cash],['GCash',input.p_gcash]].map(([payment_method,amount]) => ({payment_method,amount:Number(amount)}));
+      body = null;
     } else if (action === 'bazaar_inventory_values') {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
     } else if (action === 'complete_date_bazaar') {
@@ -263,6 +269,20 @@ try {
   await modal.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
   await testBazaar.waitFor({state:'hidden',timeout:10000});
   assert.equal(calls.find(({ action }) => action === 'delete_test_bazaar').input.p_event,created.p_id);
+  const importedBazaar = page.locator('article').filter({ has:page.getByRole('heading',{name:'Imported test bazaar',exact:true}) });
+  await importedBazaar.getByRole('button',{name:'Add to Available Funds',exact:true}).click();
+  await modal.getByLabel('Cash (₱)',{exact:true}).fill('1500');
+  await modal.getByRole('button',{name:'Add net profit',exact:true}).click();
+  await visible(modal.getByRole('alert'));
+  await modal.getByLabel('GCash (₱)',{exact:true}).fill('2500');
+  await modal.getByRole('button',{name:'Add net profit',exact:true}).click();
+  await visible(importedBazaar.getByText('Net profit added',{exact:true}));
+  assert.equal(await importedBazaar.getByRole('button',{name:'Add to Available Funds',exact:true}).count(),0);
+  assert.deepEqual(calls.find(({ action }) => action === 'deposit_previous_bazaar_profit').input,{
+    p_previous:previousBazaar.id,p_cash:'1500',p_gcash:'2500',
+  });
+  await page.goto(app+'/finance');
+  await visible(funds.getByText('₱4,150.00',{exact:true}));
   await page.goto(app+'/settings');
   await visible(page.getByRole('img',{name:'Current logo'}));
   await visible(page.getByText('Preview unavailable',{exact:true}));

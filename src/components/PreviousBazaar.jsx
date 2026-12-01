@@ -75,3 +75,19 @@ export function PreviousBazaarDetails({ record, onClose }) {
       ['Notes',record.notes || '—']]} />
   </Dialog>;
 }
+
+export function PreviousProfitForm({ record, onClose, onSave }) {
+  const profit = cents(record.net_profit);
+  const hasSplit = cents(record.available_cash) + cents(record.available_gcash) === profit;
+  return <FormDialog title="Add to Available Funds" submit="Add net profit" onClose={onClose} onSubmit={async (form) => {
+    const cash = form.get('cash') || '0';
+    const gcash = form.get('gcash') || '0';
+    if (cents(cash) + cents(gcash) !== profit) throw new Error('Cash and GCash must add up to ' + money(record.net_profit) + '.');
+    await onSave(cash,gcash);
+  }}>
+    <p className="full"><strong>{record.name}</strong> has <strong>{money(record.net_profit)}</strong> in net profit.</p>
+    <p className="muted full">Enter the Cash and GCash amounts from this profit that are available separately from the current balance.</p>
+    <Field label="Cash (₱)"><input name="cash" type="number" min="0" max={record.net_profit} step="0.01" defaultValue={hasSplit ? record.available_cash : ''} placeholder="0.00" /></Field>
+    <Field label="GCash (₱)"><input name="gcash" type="number" min="0" max={record.net_profit} step="0.01" defaultValue={hasSplit ? record.available_gcash : ''} placeholder="0.00" /></Field>
+  </FormDialog>;
+}

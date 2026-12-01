@@ -6,6 +6,7 @@ import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { deleteEvent, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
+import { depositPreviousProfit } from '../services/fundsService';
 import { closingValues, inventoryValues } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
@@ -16,9 +17,9 @@ import EmptyState from '../components/EmptyState';
 import DataTable from '../components/DataTable';
 import SalesTable from '../components/SalesTable';
 import ReportMetrics from '../components/ReportMetrics';
-import { PreviousBazaarDetails, PreviousBazaarForm } from '../components/PreviousBazaar';
+import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
-import { dateOnly, dateTime } from '../utils/formatDate';
+import { day, dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
 import { productSales, scopeData } from '../utils/reporting';
@@ -34,7 +35,7 @@ export default function BazaarHistory() {
   const close = () => setDialog(null);
   const loadSummaries = useCallback(() => admin ? compareEvents(events) : Promise.resolve([]),[admin,events]);
   const totals = useData(loadSummaries);
-  const loadPrevious = useCallback(() => admin ? listPreviousBazaars() : Promise.resolve([]),[admin]);
+  const loadPrevious = useCallback(() => admin ? listPreviousBazaars({ includeDeposits:true }) : Promise.resolve([]),[admin]);
   const previous = useData(loadPrevious);
   const previousRecord = previous.data?.find((item) => item.id === dialog?.id);
   const showPrevious = admin && (!status || status === 'completed');
@@ -76,8 +77,11 @@ export default function BazaarHistory() {
     return <section><div className="section-heading"><h2>Previous Bazaars</h2></div><div className="event-grid">{visible.map((event) => <article className="event-card" key={event.id}>
       <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value="Completed" /></div>
       <h2>{event.name}</h2>
-      <Details entries={[[ 'Bazaar date',dateOnly(event.event_date) ],['Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Imported financial summary' : 'Imported profit only']]}/>
-      <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button></div>
+      <Details entries={[[ 'Bazaar date',dateOnly(event.event_date) ],['Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Imported financial summary' : 'Imported profit only'],
+        ...(event.profit_deposits?.length ? [['Available Funds','Net profit added']] : [])]}/>
+      <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button>
+        {Number(event.net_profit)>0 && event.event_date<=day() && !event.profit_deposits?.length && <button className="button secondary" onClick={() => setDialog({ mode:'previous-deposit', id:event.id })}>Add to Available Funds</button>}
+      </div>
     </article>)}</div></section>;
   }}</Load>}
   {dialog?.mode === 'previous-edit' && <PreviousBazaarForm record={previousRecord} onClose={close} onSave={async (values) => {
@@ -86,6 +90,10 @@ export default function BazaarHistory() {
     close(); previous.reload();
   }} />}
   {dialog?.mode === 'previous-view' && previousRecord && <PreviousBazaarDetails record={previousRecord} onClose={close} />}
+  {dialog?.mode === 'previous-deposit' && previousRecord && <PreviousProfitForm record={previousRecord} onClose={close} onSave={async (cash,gcash) => {
+    await depositPreviousProfit(previousRecord.id,cash,gcash);
+    notify('Net profit added to Available Funds.'); close(); previous.reload();
+  }} />}
   {dialog?.mode === 'create' && <CreateBazaarDialog events={events} requestId={dialog.requestId} sourceEventId={dialog.sourceEventId} onClose={close} onSaved={() => {
     notify('Bazaar created.'); close(); eventsQuery.reload();
   }} />}

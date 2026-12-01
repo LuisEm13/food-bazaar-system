@@ -250,6 +250,41 @@ try {
   assert.equal(await state(disposable),undefined);
   await created(disposable,'2026-12-28');
 
+  const imported = (await one("select id from public.previous_bazaar_summaries where name='Profit-only import'")).id;
+  const postProfit = (id,cash,gcash) => query('select public.deposit_previous_bazaar_profit($1,$2,$3)',[id,cash,gcash]);
+  const balanceBeforeProfit = await funds();
+  await assert.rejects(postProfit(imported,60,10),/must add up/);
+  await postProfit(imported,50,25);
+  await postProfit(imported,50,25);
+  const balanceAfterProfit = await funds();
+  assert.equal(balanceAfterProfit.cash,balanceBeforeProfit.cash+50);
+  assert.equal(balanceAfterProfit.gcash,balanceBeforeProfit.gcash+25);
+  assert.equal(balanceAfterProfit.available,balanceBeforeProfit.available+75);
+  await assert.rejects(postProfit(imported,75,0),/already added/);
+  await assert.rejects(query('update public.previous_bazaar_summaries set reported_profit=80 where id=$1',[imported]),/are fixed/);
+  await query("update public.previous_bazaar_summaries set notes='Verified' where id=$1",[imported]);
+  const transfer = (id) => query(`insert into public.capital_contributions(contributor,kind,amount,record_date,method,event_id,source_previous_id,source_funding)
+    values('Imported capital','transfer',10,'2026-11-30','Cash',$1,$2,'capital')`,[disposable,id]);
+  await assert.rejects(transfer(imported),/already in Available Funds/);
+  const transferred = (await one(`insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit,available_cash)
+    values('Already transferred','2026-11-20','profit_only',30,30) returning id`)).id;
+  await transfer(transferred);
+  await assert.rejects(postProfit(transferred,30,0),/already has a capital transfer/);
+  const loss = (await one(`insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit)
+    values('Loss','2026-11-20','profit_only',-5) returning id`)).id;
+  await assert.rejects(postProfit(loss,0,0),/Only positive net profit/);
+  await db.exec('begin');
+  try {
+    const sameDay = (await one(`insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit)
+      values('Cutoff test','2026-11-20','profit_only',25) returning id`)).id;
+    await db.exec('reset role');
+    await query("update public.bazaar_opening_funds set effective_date=(now() at time zone 'Asia/Manila')::date where event_id is null");
+    await db.exec('set role authenticated');
+    await assert.rejects(postProfit(sameDay,25,0),/after the opening balance date/);
+  } finally {
+    await db.exec('rollback');
+  }
+
   const unverified = randomUUID();
   await db.exec('reset role');
   await query("insert into auth.users(id,email) values($1,'member@example.test')",[unverified]);
@@ -261,8 +296,9 @@ try {
   await query("update public.profiles set active=true,role='staff' where id=$1",[unverified]);
   await db.exec('set role authenticated');
   await assert.rejects(deleteBazaar(disposable),/Access denied/);
+  await assert.rejects(postProfit(imported,50,25),/Access denied/);
 
-  console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, and permissions.');
+  console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);
   if (error.where || error.cause?.where) console.error(error.where || error.cause.where);

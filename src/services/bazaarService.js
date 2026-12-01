@@ -23,5 +23,6 @@ export async function previousLineup(events, date, sourceId) {
   return null;
 }
 export const setEventStatus = (id, status) => rpc('transition_bazaar', { p_id: id, p_status: status });
-export const listPreviousBazaars = () => rows('previous_bazaar_summaries', '*', 'event_date');
+export const listPreviousBazaars = ({ includeDeposits = false } = {}) => rows('previous_bazaar_summaries',
+  includeDeposits ? '*,profit_deposits:bazaar_available_funds_ledger(amount,payment_method,movement_date)' : '*', 'event_date');
 export const savePreviousBazaar = (values) => result(supabase.from('previous_bazaar_summaries').upsert(values).select().single());

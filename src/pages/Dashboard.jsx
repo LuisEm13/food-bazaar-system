@@ -11,7 +11,6 @@ import { DateRange, Load, Panel, Select, Status } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
 import EmptyState from '../components/EmptyState';
-import FundsTracker from '../components/FundsTracker';
 import { day, dateOnly, dateTime, rangeFor } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { indexBy, labelFor, orderNumber, sum, sumMoney } from '../utils/calculations';
@@ -44,13 +43,13 @@ export default function Dashboard() {
   return <>
     <section className="dashboard-banner" style={{ '--banner': 'url("' + (settings?.banner || banner) + '")' }}>
       <div className="banner-content"><div className="banner-event"><CalendarDays size={16} /> {active ? 'Active bazaar' : 'Bazaar management'}</div><h1>{active?.name || settings?.organization || 'KKC Food Bazaar'}</h1>
-        <p>{active ? [dateOnly(active.event_date),active.location].filter(Boolean).join(' · ') : 'No bazaar is currently active.'}</p>
+        {active?.location && <p>{active.location}</p>}
+        {!active && <p>No bazaar is currently active.</p>}
         <div className="actions wrap"><Link className="button primary" to={active ? '/orders/new' : '/bazaars'}>{active ? <><Plus size={17} /> New Order</> : 'View bazaars'}</Link></div>
       </div>
     </section>
-    {admin && <FundsTracker mode="dashboard" />}
     <div className="dashboard-tools"><div><h2>Overview</h2><p>{selected?.name || periods.find(([id]) => id === period)?.[1]}</p></div><div className="toolbar"><Select label="Dashboard period" options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}</div></div>
-    <div className="actions wrap quick-actions"><Link className="button secondary" to="/orders/new"><ShoppingBag size={16} /> New Order</Link>{admin && <><Link className="button secondary" to="/finance?tab=expenses&new=1"><ReceiptText size={16} /> Add Expense</Link><Link className="button secondary" to="/finance?tab=capital&new=1"><Coins size={16} /> Add Capital</Link></>}<Link className="button secondary" to="/payments?tab=unpaid"><CreditCard size={16} /> Record Payment</Link></div>
+    <div className="actions wrap quick-actions"><Link className="button secondary" to="/orders/new"><ShoppingBag size={16} /> New Order</Link>{admin && <><Link className="button secondary" to="/finance?tab=expenses&new=1"><ReceiptText size={16} /> Add Expense</Link><Link className="button secondary" to="/finance?tab=capital&new=1"><Coins size={16} /> Opening Balance</Link></>}<Link className="button secondary" to="/payments?tab=unpaid"><CreditCard size={16} /> Record Payment</Link></div>
     <Load query={eventsQuery}>{() => <Load query={query}>{(data) => <Load query={totalsQuery}>{(totals) => {
       const scoped = scopeData(data, { event:dataEvent, ...dates, collection:true });
       const todaySales = scopeData(data,{ event:dataEvent, from:today, to:today }).sales;

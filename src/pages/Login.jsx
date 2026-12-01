@@ -71,7 +71,7 @@ export default function Login({ mode = 'login' }) {
         notify('Password saved. Sign in with your new password.');
         navigate('/login', { replace: true });
       } else {
-        await signIn(String(form.get('email')).trim(), form.get('password'));
+        await signIn(String(form.get('email')).trim(), form.get('password'), form.has('remember_me'));
       }
     } catch (problem) {
       setError(problem.message);
@@ -103,7 +103,10 @@ export default function Login({ mode = 'login' }) {
         {!forgot && <Field label="Password"><div className="input-icon"><LockKeyhole size={18} /><input type={visible ? 'text' : 'password'} name="password" autoComplete={login ? 'current-password' : 'off'} placeholder="Enter your password" minLength={signUp || reset ? 8 : undefined} required /><button type="button" className="icon-button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
         {signUp && <Field label="Confirm Password"><div className="input-icon"><LockKeyhole size={18} /><input type={visible ? 'text' : 'password'} name="confirm" placeholder="Re-enter your password" minLength={8} required /></div></Field>}
         {reset && <Field label="Confirm password"><input type="password" name="confirm" minLength={8} placeholder="Re-enter your new password" required /></Field>}
-        {login && <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>}
+        {login && <div className="auth-options">
+          <label className="remember-me"><input type="checkbox" name="remember_me" /> Remember me</label>
+          <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>
+        </div>}
         {message && <p className="notice success" role="status">{message}</p>}
         {error && <p className="notice error" role="alert">{error}</p>}
         {login && verificationEmail && <button type="button" className="text-button auth-resend" disabled={busy} onClick={resendVerification}>Resend verification email</button>}

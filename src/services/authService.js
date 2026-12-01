@@ -1,10 +1,10 @@
-import { supabase } from '../lib/supabase';
+import { signInWithPersistence, supabase } from '../lib/supabase';
 import { result, rpc, rows } from './api';
 
 const authCallback = () => `${window.location.origin}/auth/callback`;
 
-export const signIn = (email, password) => result(
-  supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
+export const signIn = (email, password, rememberMe) => result(
+  signInWithPersistence(email.trim().toLowerCase(), password, rememberMe)
 );
 
 export const register = (name, email, password) => result(supabase.auth.signUp({

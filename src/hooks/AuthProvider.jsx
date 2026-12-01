@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { subscribeToAuth } from '../lib/supabase';
 import { AuthContext } from './useAuth';
 import { profileFor } from '../services/authService';
 
@@ -7,12 +7,9 @@ export default function AuthProvider({ children }) {
   const [sessionState, setSessionState] = useState({ user: null, loading: true, recovery: false });
   const [profileState, setProfileState] = useState({ id: null, profile: null, error: '' });
   const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setSessionState((old) => ({ user: session?.user || null, loading: false, recovery: !!session && (event === 'PASSWORD_RECOVERY' || old.recovery) }));
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  useEffect(() => subscribeToAuth((event, session) => {
+    setSessionState((old) => ({ user: session?.user || null, loading: false, recovery: !!session && (event === 'PASSWORD_RECOVERY' || old.recovery) }));
+  }), []);
   const id = sessionState.user?.id;
   useEffect(() => {
     if (!id) return;

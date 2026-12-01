@@ -1,23 +1,25 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
+import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { useToast } from '../hooks/useToast';
 import { save, signedImage } from '../services/api';
 import { listCapital, saveCapital, voidCapital } from '../services/capitalService';
 import { listPreviousBazaars } from '../services/bazaarService';
 import { listExpenses, saveExpense, voidExpense, voidPurchaseExpense } from '../services/expenseService';
+import { addAvailableFunds, depositNetProfit, listOpeningFunds, profitDepositStatus } from '../services/fundsService';
 import { listPurchaseBatches } from '../services/inventoryService';
 import { listCategories } from '../services/productService';
 import { listRecorders } from '../services/salesService';
-import { DateRange, Details, EventSelect, Field, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from './Ui';
+import { Details, EventSelect, Field, FormDialog, Header, Load, SearchField, Select, Tabs } from './Ui';
 import { Dialog } from './ConfirmDialog';
 import DataTable from './DataTable';
-import FundsTracker from './FundsTracker';
+import FundsTracker, { OpeningForm } from './FundsTracker';
 import Reimbursements from './Reimbursements';
 import { AdvanceDetails } from './AdvanceFields';
-import { day, dateOnly, dateTime, inRange } from '../utils/formatDate';
+import { day, dateOnly, dateTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { matches, methods } from '../utils/calculations';
 import { csv } from '../utils/exportCsv';
@@ -80,6 +82,42 @@ function EntryForm({ record, ledger, events, previous, active, categories, onClo
   </FormDialog>;
 }
 
+function AddFundsForm({ onClose, onSave }) {
+  const [requestId] = useState(() => crypto.randomUUID());
+  return <FormDialog title="Add Funds" submit="Add funds" onClose={onClose} onSubmit={async (form) => {
+    await addAvailableFunds(requestId, form.get('amount'));
+    onSave();
+  }}>
+    <Field label="Amount (₱)" full><input name="amount" type="number" min="0.01" max="999999999999.99" step="0.01" required /></Field>
+  </FormDialog>;
+}
+
+const profitMessages = {
+  not_completed:'Complete this bazaar before adding its net profit.',
+  historical:'This bazaar belongs to the period covered by the starting Available Funds balance.',
+  unavailable:'Net profit is unavailable because some sales are missing cost information.',
+  non_positive:'This bazaar has no positive net profit to add.',
+};
+
+function ProfitDepositForm({ bazaar, onClose, onSave }) {
+  const loadStatus = useCallback(() => profitDepositStatus(bazaar.id), [bazaar.id]);
+  const query = useData(loadStatus);
+  const quote = query.data;
+  if (quote?.status === 'ready') return <FormDialog title="Add Net Profit" submit="Add to Available Funds" onClose={onClose} onSubmit={async () => {
+    await depositNetProfit(bazaar.id, quote.amount);
+    onSave();
+  }}>
+    <p className="full">Add <strong>{money(quote.amount)}</strong> in net profit from <strong>{bazaar.name}</strong> to Available Funds.</p>
+  </FormDialog>;
+  return <Dialog title="Add Net Profit" onClose={onClose}>
+    <Load query={query}>{(result) => (
+      <p>{result.status === 'deposited'
+        ? `${money(result.amount)} in net profit from this bazaar has already been added.`
+        : profitMessages[result.status]}</p>
+    )}</Load>
+  </Dialog>;
+}
+
 function ReceiptLink({ path }) {
   const [receipt,setReceipt] = useState(null);
   async function open() {
@@ -95,13 +133,26 @@ export default function FinanceLedger() {
   const { events, active } = useBazaar();
   const notify = useToast();
   const query = useData(loadLedgers);
+  const openingsQuery = useData(listOpeningFunds);
+  useFundsRefresh(openingsQuery.reload);
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState('');
-  const [filter,setFilter] = useState({ event:'', type:'', status:'valid', from:'', to:'' });
+  const [filter,setFilter] = useState({ event:null, type:'' });
   const [dialog,setDialog] = useState(null);
   const tab = tabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'all';
-  const through = filter.to || day();
-  const current = dialog || (params.has('new') ? { mode:'edit', ledger:tab === 'expenses' ? 'expenses' : 'capital' } : null);
+  const through = day();
+  const fundingEvents = events.filter((event) => ['upcoming','active'].includes(event.status));
+  const currentBazaar = active || events.filter((event) => event.status === 'upcoming')
+    .sort((a,b) => a.event_date.localeCompare(b.event_date))[0];
+  const eventFilter = filter.event ?? currentBazaar?.id ?? '';
+  const selectedBazaar = events.find((event) => event.id === eventFilter);
+  const showAllBazaars = filter.event === '';
+  const matchingOpenings = openingsQuery.data?.filter((row) => (
+    showAllBazaars ? row.event_id != null : row.event_id === selectedBazaar?.id
+  ));
+  const entryBazaar = selectedBazaar?.status === 'cancelled' ? currentBazaar : selectedBazaar || currentBazaar;
+  const newEntry = tab === 'capital' ? { mode:'opening' } : { mode:'edit', ledger:'expenses' };
+  const current = dialog || (params.has('new') ? newEntry : null);
   const nameFor = (id) => id ? events.find((event) => event.id === id)?.name || 'Unknown bazaar' : 'Opening stock';
   const close = () => {
     setDialog(null);
@@ -118,10 +169,23 @@ export default function FinanceLedger() {
   }
 
   return <><Header title="Capital &amp; Expenses" subtitle="Track capital, collected payments, and spending by bazaar.">
-    <button className="button primary" onClick={() => setDialog({ mode:'edit', ledger:'capital' })}><Plus size={17} /> Add Capital</button>
+    <button className="button primary" onClick={() => setDialog({ mode:'opening' })} disabled={!openingsQuery.data}><Plus size={17} /> Opening Balance</button>
+    <button className="button secondary" onClick={() => setDialog({ mode:'add-funds' })}><Plus size={17} /> Add Funds</button>
     <button className="button secondary" onClick={() => setDialog({ mode:'edit', ledger:'expenses' })}><Plus size={17} /> Add Expense</button>
+    {selectedBazaar?.status === 'completed' && <button className="button secondary" onClick={() => setDialog({ mode:'deposit-profit' })}><Plus size={17} /> Add Net Profit</button>}
   </Header>
-    <FundsTracker mode="manage" />
+    {current?.mode === 'add-funds' && <AddFundsForm onClose={close} onSave={() => saved('Funds added.')} />}
+    {current?.mode === 'deposit-profit' && selectedBazaar && <ProfitDepositForm bazaar={selectedBazaar} onClose={close} onSave={() => saved('Net profit added to Available Funds.')} />}
+    <FundsTracker event={selectedBazaar} openings={matchingOpenings} showAllBazaars={showAllBazaars} />
+    <Load query={openingsQuery}>{(openings) => {
+      if (current?.mode !== 'opening') return null;
+      const configuredEvents = new Set(openings.map((row) => row.event_id));
+      const eligibleEvents = fundingEvents.filter((event) => !configuredEvents.has(event.id));
+      return <OpeningForm events={eligibleEvents} defaultEventId={entryBazaar?.id} onClose={close} onSave={(eventId) => {
+        setFilter((previous) => ({ ...previous, event:eventId === currentBazaar?.id ? null : eventId }));
+        saved('Opening balance recorded and deducted from Available Funds.');
+      }} />;
+    }}</Load>
     <Tabs items={tabs} value={tab} onChange={(nextTab) => {
       setDialog(null);
       setFilter((currentFilter) => ({ ...currentFilter, type:'' }));
@@ -132,11 +196,10 @@ export default function FinanceLedger() {
       const selected = data.records.find((row) => row.id === current?.id && row.ledger === current.ledger);
       const visible = data.records.filter((row) => (tab === 'all' || tab === row.ledger) &&
         matches(search,row.title,row.notes,row.description,row.purchaser,row.advance_contributor,labels[row.type],nameFor(row.event_id),row.source_event_id && nameFor(row.source_event_id)) &&
-        (!filter.event || filter.event === row.event_id || filter.event === row.source_event_id) &&
-        (!filter.type || filter.type === row.type) && inRange(row.record_date,filter.from,filter.to) &&
-        row.record_date <= through && (filter.status === 'all' || (filter.status === 'voided' ? Boolean(row.voided_at) : !row.voided_at)));
-      const direction = (row) => row.funding_source === 'personal' ? 'personal' : row.ledger === 'expenses' || row.type === 'return' || (row.type === 'transfer' && row.source_event_id === filter.event)
-        ? 'out' : row.type === 'transfer' && !filter.event && !row.source_previous_id ? 'transfer' : 'in';
+        (showAllBazaars || eventFilter === row.event_id || eventFilter === row.source_event_id) &&
+        (!filter.type || filter.type === row.type) && row.record_date <= through && !row.voided_at);
+      const direction = (row) => row.funding_source === 'personal' ? 'personal' : row.ledger === 'expenses' || row.type === 'return' || (row.type === 'transfer' && row.source_event_id === eventFilter)
+        ? 'out' : row.type === 'transfer' && showAllBazaars && !row.source_previous_id ? 'transfer' : 'in';
       const signed = (row) => direction(row) === 'out' ? -Number(row.amount) : Number(row.amount);
       const bazaar = (row) => {
         const origin = row.source_event_id ? nameFor(row.source_event_id) : data.previous.find((event) => event.id === row.source_previous_id)?.name;
@@ -149,10 +212,9 @@ export default function FinanceLedger() {
         { key:'title',label:'Record' },{ key:'type',label:'Type',render:(row) => labels[row.type] },
         { key:'event',label:'Bazaar',render:bazaar },{ key:'method',label:'Method' },{ key:'funding',label:'Funding',render:funding },
         { key:'amount',label:'Amount',render:(row) => <strong className={`finance-amount-${direction(row)}`}>{direction(row) === 'in' ? '+' : ''}{money(signed(row))}</strong> },
-        { key:'status',label:'Status',render:(row) => <Status value={row.voided_at ? 'Voided' : 'Recorded'} /> },
         { key:'actions',label:'Actions',render:(row) => <div className="table-actions">
           <button className="text-button" onClick={() => setDialog({ mode:'view', id:row.id, ledger:row.ledger })}>View</button>
-          {!row.voided_at && !(row.batch && row.funding_source === 'personal') && <button className="text-button" onClick={() => setDialog({ mode:row.batch ? 'funding' : 'edit', id:row.id, ledger:row.ledger })}>{row.batch ? 'Edit funding' : 'Edit'}</button>}
+          {!row.voided_at && !row.opening_return_ledger_id && !(row.batch && row.funding_source === 'personal') && <button className="text-button" onClick={() => setDialog({ mode:row.batch ? 'funding' : 'edit', id:row.id, ledger:row.ledger })}>{row.batch ? 'Edit funding' : 'Edit'}</button>}
         </div> },
       ];
       function exportRecords() {
@@ -189,14 +251,19 @@ export default function FinanceLedger() {
       return <>
         {tab !== 'reimbursements' && <><div className="toolbar card-toolbar">
           <SearchField value={search} onChange={setSearch} placeholder="Search financial records" />
-          <EventSelect events={events} value={filter.event} onChange={(event) => setFilter({ ...filter, event:event.target.value })} />
-          <DateRange filters={filter} setFilters={setFilter} />
+          <Select label="Bazaar event" value={eventFilter || (showAllBazaars ? '' : 'unselected')} options={[
+            ...(!eventFilter && !showAllBazaars ? [['unselected','Choose a bazaar']] : []),
+            ['','All bazaars'],
+            ...events.map((event) => [event.id,event.name]),
+          ]} onChange={(event) => {
+            const value = event.target.value;
+            setFilter((previous) => ({ ...previous, event:value === currentBazaar?.id ? null : value }));
+          }} />
           <Select label="Transaction type" options={options} empty="All types" value={filter.type} onChange={(event) => setFilter({ ...filter, type:event.target.value })} />
-          <Select label="Status" options={[[ 'valid','Recorded' ],['voided','Voided'],['all','All statuses']]} value={filter.status} onChange={(event) => setFilter({ ...filter, status:event.target.value })} />
           <button className="button secondary" onClick={exportRecords} disabled={!visible.length}><Download size={17} /> Export CSV</button>
         </div>
         <DataTable rows={visible} rowKey={(row) => row.ledger + row.id} columns={columns} empty="No matching financial records" /></>}
-        {current?.mode === 'edit' && <EntryForm key={selected?.id || current.ledger} record={selected} ledger={current.ledger} events={events} previous={data.previous} active={active} categories={data.categories} onClose={close} onSave={saveEntry} />}
+        {current?.mode === 'edit' && <EntryForm key={selected?.id || current.ledger} record={selected} ledger={current.ledger} events={events} previous={data.previous} active={entryBazaar} categories={data.categories} onClose={close} onSave={saveEntry} />}
         {current?.mode === 'funding' && selected?.batch && <FormDialog title="Edit Inventory Funding" onClose={close} onSubmit={async (form) => {
           await save('expenses',{ funding_source:form.get('funding') },selected.id);
           saved('Funding source updated.');
@@ -212,7 +279,7 @@ export default function FinanceLedger() {
             ...(selected.voided_at ? [['Voided at',dateTime(selected.voided_at)],['Reason',selected.void_reason]] : []),
           ]} />
           {selected.receipt_path && <ReceiptLink path={selected.receipt_path} />}
-          {!selected.voided_at && <div className="form-actions">
+          {!selected.voided_at && !selected.opening_return_ledger_id && <div className="form-actions">
             <button className="button danger" onClick={() => setDialog({ ...current, mode:'void' })}>Void record</button>
             {!(selected.batch && selected.funding_source === 'personal') && <button className="button secondary" onClick={() => setDialog({ ...current, mode:selected.batch ? 'funding' : 'edit' })}>{selected.batch ? 'Edit funding' : 'Edit'}</button>}
           </div>}

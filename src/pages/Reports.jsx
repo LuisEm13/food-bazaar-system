@@ -18,7 +18,7 @@ import { expenseBreakdown, productSales, scopeData, trends } from '../utils/repo
 import { csv } from '../utils/exportCsv';
 
 const reportTabs = [
-  ['sales','Sales Report'],['products','Product Sales Report'],['inventory','Inventory Report'],['capital','Capital Contribution Report'],['expenses','Expense Report'],
+  ['sales','Sales Report'],['products','Product Sales Report'],['inventory','Inventory Report'],['expense-capital','Expense/Capital Report'],
   ['payments','Payment Collection Report'],['unpaid','Unpaid Customer Balance Report'],['profit','Profit and Loss Report'],['cash','Cash Flow Report'],['compare','Bazaar Event Comparison'],
 ];
 const periods = [['all','All time'],['today','Today'],['week','This week'],['month','This month'],['custom','Custom range']];
@@ -55,14 +55,22 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
     col('created_at','Date and time (Manila)',dateTime),col('event_id','Bazaar',source),col('product_id','Product',undefined,(row) => productMap.get(row.product_id)?.product_name),col('kind','Movement'),
     col('quantity','Quantity',number),col('delta','Stock change',number),col('stock_after','Stock after',number),col('reason','Reason'),
   ]);
-  if (tab === 'capital') return spec(scoped.capitalRecords,[
-    col('contributor','Record'),col('kind','Type'),moneyCol('amount','Amount'),col('method','Method'),col('record_date','Date',dateOnly),col('event_id','Bazaar',source),col('source_event_id','Source bazaar',source),
-  ]);
-  if (tab === 'expenses') return spec(scoped.expenses,[
-    col('name','Expense'),col('category_id','Category',undefined,(row) => categoryMap.get(row.category_id)?.name),col('accounting_type','Accounting type'),
-    moneyCol('amount','Amount'),col('method','Method'),col('record_date','Date',dateOnly),col('event_id','Bazaar',source),
-    col('funding_source','Funding',undefined,(row) => row.funding_source === 'personal' ? 'Personal Advance / Abono' : row.funding_source || '—'),
-  ]);
+  if (tab === 'expense-capital') {
+    const records = [
+      ...scoped.expenses.map((row) => ({
+        ...row, record:row.name, transaction:'Expense', type:row.accounting_type,
+        funding:row.funding_source === 'personal' ? 'Personal Advance / Abono' : row.funding_source,
+      })),
+      ...scoped.capitalRecords.map((row) => ({
+        ...row, record:row.contributor, transaction:'Capital', type:row.kind, funding:row.source_funding,
+      })),
+    ].sort((a,b) => b.record_date.localeCompare(a.record_date) || b.created_at.localeCompare(a.created_at));
+    return spec(records,[
+      col('record_date','Date',dateOnly),col('record','Record'),col('transaction','Transaction'),col('type','Type'),
+      col('category_id','Category',undefined,(row) => categoryMap.get(row.category_id)?.name),
+      moneyCol('amount','Amount'),col('method','Method'),col('event_id','Bazaar',source),col('source_event_id','Source bazaar',source),col('funding','Funding'),
+    ]);
+  }
   if (tab === 'payments') return spec(scoped.payments,[
     col('sale_id','Order',undefined,order),col('customer','Customer',undefined,(row) => saleMap.get(row.sale_id)?.customer_name),
     moneyCol('amount','Amount'),col('method','Method'),col('paid_at','Collected at (Manila)',dateTime),col('event_id','Order bazaar',source),col('collection_event_id','Collection bazaar',source),col('reference','Reference'),
@@ -93,8 +101,8 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
     ...cashColumns,
   ]);
   return spec(comparison,[
-    col('name','Bazaar'),col('event_date','Event date',dateOnly),col('status','Status'),moneyCol('sales','Sales'),moneyCol('collected','Collections'),
-    moneyCol('unpaid','Outstanding'),moneyCol('capital','Capital'),moneyCol('expenses','Expenses'),col('profit','Net profit',(value) => value == null ? 'Unavailable' : money(value)),
+    col('name','Bazaar'),col('status','Status'),moneyCol('sales','Sales'),moneyCol('collected','Collections'),
+    moneyCol('unpaid','Outstanding'),moneyCol('expenses','Expense/Capital'),col('profit','Net profit',(value) => value == null ? 'Unavailable' : money(value)),
     col('orders','Orders',number),col('items','Items sold',number),
   ]);
 }
@@ -102,17 +110,19 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
 function ReportChart({ tab, scoped, timeline, comparison, categories, funds }) {
   if (tab === 'sales') return <Panel title="Sales performance"><SeriesChart type="area" data={timeline} series={[series('sales','Sales revenue'),series('collected','Collections')]} /></Panel>;
   if (tab === 'products') return <Panel title="Best-selling products"><SeriesChart data={productSales(scoped.sales).slice(0,8)} currency={false} nameKey="name" series={[series('quantity','Servings sold')]} /></Panel>;
-  if (tab === 'expenses') return <Panel title="Expense breakdown"><Breakdown data={expenseBreakdown(scoped.expenses,categories)} currency /></Panel>;
+  if (tab === 'expense-capital') return <>
+    <Panel title="Expenses and capital by date"><SeriesChart data={timeline} series={[series('expenses','Expenses'),series('capital','Capital received')]} /></Panel>
+    <Panel title="Expense breakdown"><Breakdown data={expenseBreakdown(scoped.expenses,categories)} currency /></Panel>
+  </>;
   if (tab === 'payments') return <Panel title="Collections by date"><SeriesChart data={timeline} series={[series('collected','Net collections')]} /></Panel>;
   if (tab === 'profit') return <Panel title="Revenue and expenses"><SeriesChart data={timeline} series={[series('sales','Sales revenue'),series('expenses','Total expenses')]} /></Panel>;
-  if (tab === 'capital') return <Panel title="Contributions by date"><SeriesChart data={timeline} series={[series('capital','Capital')]} /></Panel>;
   if (tab === 'cash' && funds) {
     if (funds.before_cutoff) return null;
     const rows = centralizedCashReport(funds).rows.slice(1,-1);
     return <Panel title="Cash and GCash movements"><SeriesChart data={rows} series={[series('cash','Cash'),series('gcash','GCash')]} /></Panel>;
   }
   if (tab === 'cash') return <Panel title="Inflows and outflows"><SeriesChart data={timeline} series={[series('capital','Capital received'),series('collected','Collections'),series('cash_expenses','Bazaar-funded expenses'),series('reimbursements','Reimbursements paid'),series('capital_out','Capital outflows')]} /></Panel>;
-  if (tab === 'compare') return <Panel title="Bazaar performance"><SeriesChart data={comparison} nameKey="name" series={[series('sales','Sales revenue'),series('expenses','Expenses')]} /></Panel>;
+  if (tab === 'compare') return <Panel title="Bazaar performance"><SeriesChart data={comparison} nameKey="name" series={[series('sales','Sales revenue'),series('expenses','Expense/Capital')]} /></Panel>;
   return null;
 }
 
@@ -120,7 +130,9 @@ export default function Reports() {
   const { events } = useBazaar();
   const query = useData(reportData);
   const [params, setParams] = useSearchParams();
-  const tab = reportTabs.some(([id]) => id === params.get('tab')) ? params.get('tab') : 'sales';
+  const requestedTab = params.get('tab');
+  const reportTab = ['capital','expenses'].includes(requestedTab) ? 'expense-capital' : requestedTab;
+  const tab = reportTabs.some(([id]) => id === reportTab) ? reportTab : 'sales';
   const [event, setEvent] = useState('');
   const [period, setPeriod] = useState('all');
   const [custom, setCustom] = useState({});

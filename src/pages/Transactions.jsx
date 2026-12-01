@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { DateRange, EventSelect, Header, Load, SearchField, Select } from '../components/Ui';
+import { EventSelect, Header, Load, SearchField, Select } from '../components/Ui';
 import SalesTable from '../components/SalesTable';
 import { OrderDetails } from '../components/OrderDetails';
 import { useData } from '../hooks/useData';
 import { useBazaar } from '../hooks/useBazaar';
 import { salesData } from '../services/salesService';
 import { csv } from '../utils/exportCsv';
-import { dateTime, inRange } from '../utils/formatDate';
+import { dateTime } from '../utils/formatDate';
 import { groupBy, labelFor, matches, methods, orderNumber, paymentLabels, productNames, sum } from '../utils/calculations';
 
 export default function Transactions() {
@@ -32,13 +32,21 @@ export default function Transactions() {
       const payments = groupBy(data.payments, 'sale_id');
       const products = [...new Map(data.sales.flatMap((sale) => sale.sale_items.map((item) => [item.product_id, item.product_name]))).entries()].sort((a,b) => a[1].localeCompare(b[1]));
       const orders = data.sales.filter((sale) => matches(search, orderNumber(sale), sale.customer_name)
-        && (!filter.event || sale.event_id === filter.event) && inRange(sale.created_at, filter.from, filter.to)
+        && (!filter.event || sale.event_id === filter.event)
         && (!filter.product || sale.sale_items.some((item) => String(item.product_id) === filter.product))
         && (!filter.status || sale.status === filter.status)
         && (!filter.method || (payments.get(sale.id) || []).some((item) => item.method === filter.method && item.amount > 0)));
       if (filter.sort === 'old') orders.reverse();
       const selected = detail && data.sales.find((sale) => sale.id === detail.id);
-      return <><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Customer or order number" /><EventSelect events={events} value={filter.event} onChange={(event) => setFilter({ ...filter, event: event.target.value })} /><DateRange filters={filter} setFilters={setFilter} /><Select label="Product" options={products} empty="All products" value={filter.product} onChange={(event) => setFilter({ ...filter, product: event.target.value })} /><Select label="Method" options={methods} empty="All methods" value={filter.method} onChange={(event) => setFilter({ ...filter, method: event.target.value })} /><Select label="Status" options={paymentLabels} empty="All statuses" value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })} /><Select label="Sort" options={[[ 'new','Newest first' ],['old','Oldest first']]} value={filter.sort} onChange={(event) => setFilter({ ...filter, sort: event.target.value })} /><button className="button secondary" disabled={!orders.length} onClick={() => exportOrders(orders,data,payments)}><Download size={16} /> Export CSV</button></div>
+      return <><div className="toolbar card-toolbar">
+          <SearchField value={search} onChange={setSearch} placeholder="Customer or order number" />
+          <EventSelect events={events} value={filter.event} onChange={(event) => setFilter({ ...filter, event: event.target.value })} />
+          <Select label="Product" options={products} empty="All products" value={filter.product} onChange={(event) => setFilter({ ...filter, product: event.target.value })} />
+          <Select label="Method" options={methods} empty="All methods" value={filter.method} onChange={(event) => setFilter({ ...filter, method: event.target.value })} />
+          <Select label="Status" options={paymentLabels} empty="All statuses" value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })} />
+          <Select label="Sort" options={[[ 'new','Newest first' ],['old','Oldest first']]} value={filter.sort} onChange={(event) => setFilter({ ...filter, sort: event.target.value })} />
+          <button className="button secondary" disabled={!orders.length} onClick={() => exportOrders(orders,data,payments)}><Download size={16} /> Export CSV</button>
+        </div>
         <SalesTable orders={orders} paymentsByOrder={payments} events={events} recorders={data.recorders} onView={(sale) => setDetail({ id: sale.id, mode: 'view' })} onPay={(sale) => setDetail({ id: sale.id, mode: 'pay' })} />
         {selected && <OrderDetails key={selected.id + detail.mode} sale={selected} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={detail.mode} onClose={() => setDetail(null)} onSaved={query.reload} />}
       </>;

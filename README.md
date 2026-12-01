@@ -17,7 +17,7 @@ On Windows PowerShell with script execution disabled, use `npm.cmd` for these co
 
 ## Supabase authentication
 
-The app uses native Supabase email/password authentication. Signup asks for full name, email, password, and password confirmation. Login uses email and password. Email confirmation returns to `/auth/callback`; password recovery returns to `/reset-password`. Browser sessions persist, and protected routes require an active administrator profile.
+The app uses native Supabase email/password authentication. Signup asks for full name, email, password, and password confirmation. Login uses email and password. Email confirmation returns to `/auth/callback`; password recovery returns to `/reset-password`. **Remember me** keeps the session across browser visits. With the box unchecked, the session stays in the current tab. Protected routes require an active administrator profile.
 
 1. In **Authentication → Sign In / Providers**, enable Email and require email confirmation. Use your configured Custom SMTP for verification and password recovery messages.
 2. In **Authentication → URL Configuration**, allow `http://localhost:5173/auth/callback` and `http://localhost:5173/reset-password`. Add the equivalent paths for the deployed app origin, such as `https://your-app.vercel.app/auth/callback` and `https://your-app.vercel.app/reset-password`.

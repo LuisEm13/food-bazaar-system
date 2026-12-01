@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Dialog } from './ConfirmDialog';
 import { Details, Field, FormDialog } from './Ui';
 import { cents, amount } from '../utils/calculations';
-import { day, dateOnly } from '../utils/formatDate';
+import { day } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 
 const limit = '999999999999.99';
@@ -32,7 +32,7 @@ export function PreviousBazaarForm({ record, onClose, onSave }) {
     const name = String(form.get('name')).trim();
     if (!name) throw new Error('Enter a bazaar name.');
     await onSave({
-      name, event_date:form.get('event_date'), recording_method:method, notes:String(form.get('notes')).trim(),
+      name, event_date:record?.event_date ?? day(), recording_method:method, notes:String(form.get('notes')).trim(),
       reported_profit:complete ? null : values.reported_profit,
       available_cash:form.get('available_cash') || null,
       available_gcash:form.get('available_gcash') || null,
@@ -43,7 +43,6 @@ export function PreviousBazaarForm({ record, onClose, onSave }) {
   return <FormDialog title={record ? 'Edit Previous Bazaar' : 'Import Previous Bazaar'} submit={record ? 'Save changes' : 'Save previous bazaar'} formClassName="previous-bazaar-form" onClose={onClose} onSubmit={submit}>
     <p className="full previous-bazaar-intro">Record financial results from previous bazaar events.</p>
     <Field label="Bazaar Name" full><input name="name" defaultValue={record?.name} placeholder="e.g. Food Bazaar #1" maxLength={160} required /></Field>
-    <Field label="Bazaar Date" full><input type="date" name="event_date" defaultValue={record?.event_date || day()} max={day()} required /></Field>
     <fieldset className="full previous-bazaar-method">
       <legend>Recording Method</legend>
       {[['profit_only','Total Profit Only'],['complete','Complete Financial Summary']].map(([value,label]) => <label key={value}>
@@ -66,7 +65,7 @@ export function PreviousBazaarForm({ record, onClose, onSave }) {
 
 export function PreviousBazaarDetails({ record, onClose }) {
   return <Dialog title={record.name} onClose={onClose}>
-    <Details entries={[[ 'Bazaar date',dateOnly(record.event_date) ],['Recording method',record.recording_method === 'complete' ? 'Complete Financial Summary' : 'Total Profit Only'],
+    <Details entries={[[ 'Recording method',record.recording_method === 'complete' ? 'Complete Financial Summary' : 'Total Profit Only'],
       ...(record.recording_method === 'complete' ? [
         ['Capital / Puhunan',record.capital == null ? '—' : money(record.capital)],['Sales',money(record.sales)],
         ['Cost of goods sold',money(record.cost_of_goods)],['Operating expenses',money(record.operating_expenses)],

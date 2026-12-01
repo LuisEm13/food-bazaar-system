@@ -94,24 +94,37 @@ function OrderDesk({ data, reload }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const products = data.products.filter((product) => product.is_active);
   const customers = data.customers.filter((customer) => !customer.archived);
-  const lines = Object.entries(cart).map(([id, quantity]) => ({ id, quantity, product: products.find((item) => item.id === id) }));
-  const total = lines.reduce((value, line) => value + cents(line.product?.price) * line.quantity, 0);
+  const lines = Object.entries(cart).map(([id, input]) => {
+    const quantity = Number(input);
+    const product = products.find((item) => item.id === id);
+    const validCount = Number.isSafeInteger(quantity) && quantity > 0;
+    return { id, input, quantity, product,
+      subtotal:validCount ? cents(product?.price) * quantity : 0,
+      invalid:!validCount || !product || quantity > product.stock };
+  });
+  const total = lines.reduce((value, line) => value + line.subtotal, 0);
   const amountReceived = paidInput ?? (paymentMode === 'paid' ? amount(total).toFixed(2) : '');
   const tendered = paymentMode === 'unpaid' ? 0 : cents(amountReceived);
   const applied = paymentMode === 'paid' ? total : tendered;
   const change = Math.max(0, tendered - applied);
-  const invalidStock = lines.some((line) => !line.product || line.product.stock < line.quantity);
+  const invalidStock = lines.some((line) => line.invalid);
   const invalidPayment = paymentMode === 'paid' ? tendered < total || (method === 'GCash' && tendered !== total) : paymentMode === 'partial' ? tendered <= 0 || tendered >= total : false;
   const frozen = busy || !!submittedId;
   const visible = products.filter((product) => (!category || category === product.category_id) && matches(search, product.product_name, product.description));
-  function quantity(id, difference) {
+  function updateQuantity(id, update) {
     setCart((old) => {
-      const stock = products.find((item) => item.id === id)?.stock || 0;
-      const next = Math.min(stock, (old[id] || 0) + difference);
+      const next = update(old[id]);
       const updated = { ...old };
-      if (next <= 0) delete updated[id];
+      if (next === null) delete updated[id];
       else updated[id] = next;
       return updated;
+    });
+  }
+  function quantity(id, difference) {
+    const stock = products.find((item) => item.id === id)?.stock || 0;
+    updateQuantity(id, (current) => {
+      const next = Math.min(stock, (Number(current) || 0) + difference);
+      return next <= 0 ? null : next;
     });
   }
   function reset() {
@@ -149,7 +162,31 @@ function OrderDesk({ data, reload }) {
     <Panel className="cart-panel" title="Order cart" action={<button type="button" className="text-button" onClick={() => setCart({})} disabled={!lines.length || frozen}>Clear cart</button>}>
       <form key={request} onSubmit={checkout} autoComplete="off">
         <fieldset disabled={frozen} className="pos-fieldset">
-        {lines.length ? <ul className="cart-lines">{lines.map(({ id, quantity: qty, product }) => <li key={id}><div><strong>{product?.product_name || 'Unavailable product'}</strong><small>{money(product?.price || 0)} per serving</small></div><div className="quantity"><button type="button" className="icon-button" aria-label="Decrease quantity" onClick={() => quantity(id, -1)}><Minus size={14} /></button><span>{qty}</span><button type="button" className="icon-button" aria-label="Increase quantity" disabled={qty >= (product?.stock || 0)} onClick={() => quantity(id, 1)}><Plus size={14} /></button></div><strong>{money(amount(cents(product?.price) * qty))}</strong><button type="button" className="icon-button remove" aria-label="Remove item" onClick={() => quantity(id, -qty)}><Trash2 size={16} /></button></li>)}</ul> : <EmptyState title="Your cart is empty">Add a product to start an order.</EmptyState>}
+        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, subtotal, invalid }) => {
+          const name = product?.product_name || 'Unavailable product';
+          return <li key={id}>
+            <div><strong>{name}</strong><small>{money(product?.price || 0)} per serving</small></div>
+            <div className="quantity">
+              <button type="button" className="icon-button" aria-label={'Decrease quantity for ' + name} onClick={() => quantity(id, -1)}><Minus size={14} /></button>
+              <input type="text" inputMode="numeric" maxLength={10} value={input}
+                aria-label={'Quantity for ' + name} aria-invalid={invalid || undefined}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (/^\d*$/.test(value)) updateQuantity(id, () => value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }} />
+              <button type="button" className="icon-button" aria-label={'Increase quantity for ' + name} disabled={qty >= (product?.stock || 0)} onClick={() => quantity(id, 1)}><Plus size={14} /></button>
+            </div>
+            <strong>{money(amount(subtotal))}</strong>
+            <button type="button" className="icon-button remove" aria-label={'Remove ' + name} onClick={() => updateQuantity(id, () => null)}><Trash2 size={16} /></button>
+          </li>;
+        })}</ul> : <EmptyState title="Your cart is empty">Add a product to start an order.</EmptyState>}
         <div className="cart-total"><span>Grand total</span><strong>{money(amount(total))}</strong></div>
         <fieldset className="pos-fieldset"><legend>Customer</legend>
           <CustomerName customers={customers} value={customerName}
@@ -169,7 +206,7 @@ function OrderDesk({ data, reload }) {
           <div className="payment-preview"><span>Remaining balance <strong>{money(amount(Math.max(0, total - applied)))}</strong></span>{method === 'Cash' && paymentMode === 'paid' && <span>Change <strong>{money(amount(change))}</strong></span>}</div>
         </fieldset>
         </fieldset>
-        {invalidStock && !submittedId && <p className="notice error">Update the quantities to match the available stock.</p>}
+        {invalidStock && !submittedId && <p className="notice error">Enter a whole quantity from 1 up to the available stock, or remove unavailable items.</p>}
         {invalidPayment && lines.length > 0 && !submittedId && <p className="notice error">{paymentMode === 'partial' ? 'Enter a payment below the grand total and above ₱0.' : 'Enter enough cash or match the total for GCash.'}</p>}
         {error && <div className="notice error" role="alert">{error}{!submittedId && <button type="button" className="text-button" onClick={() => { reload(); eventsQuery.reload(); }}>Refresh menu</button>}</div>}
         <button className="button primary checkout" disabled={busy || Boolean(receipt) || (!submittedId && (!active || !lines.length || invalidStock || invalidPayment))}><ShoppingBag size={18} /> {busy ? 'Saving…' : submittedId ? 'Open saved receipt' : 'Complete order'}</button>

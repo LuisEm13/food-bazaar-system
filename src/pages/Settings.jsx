@@ -20,7 +20,7 @@ import { download } from '../utils/exportCsv';
 const loadLogs = () => rows('audit_logs');
 const loadRegistrationEmails = () => rows('bazaar_signup_emails');
 const exportTables = [
-  'profiles','bazaar_signup_emails','bazaar_events','previous_bazaar_summaries','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
+  'profiles','bazaar_signup_emails','bazaar_events','previous_bazaar_summaries','categories','products','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
 ];
 const exportFields = {
   products:'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at',
@@ -72,14 +72,14 @@ function Preferences({ type,settings,active,reload }) {
   async function submit(form) {
     const text = (key) => String(form.get(key)).trim();
     const values = type === 'general' ? { system_name:text('system_name'),organization:text('organization'),receipt_footer:text('receipt_footer') } : type === 'bazaar'
-      ? { default_location:text('location'),default_start:form.get('start') || null,default_end:form.get('end') || null }
+      ? { default_location:text('location') }
       : { default_threshold:Number(form.get('threshold')) };
     await saveSettings(values,type === 'general' ? form : null);
     notify('Settings saved.'); setEdit(false); reload();
   }
   return <Panel title={title} action={<button className="button secondary" onClick={() => setEdit(true)}>Edit settings</button>}>
     <Details entries={type === 'general' ? [[ 'System name',settings.system_name ],['Organization',settings.organization],['Currency','Philippine peso (PHP)'],['Timezone','Asia/Manila'],['Receipt footer',settings.receipt_footer || '—']] : type === 'bazaar'
-      ? [[ 'Active bazaar',active?.name || 'None' ],['Default location',settings.default_location || '—'],['Default start',settings.default_start?.slice(0,5)],['Default end',settings.default_end?.slice(0,5)]]
+      ? [[ 'Active bazaar',active?.name || 'None' ],['Default location',settings.default_location || '—']]
       : [['Default low-stock threshold',settings.default_threshold]]} />
     {type === 'general' && <div className="branding-previews">{['logo','banner','menu'].map((asset) => settings[asset] && <figure key={asset}><img src={settings[asset]} alt={'Current ' + asset} /><figcaption>{asset}</figcaption></figure>)}</div>}
     {type === 'bazaar' && <Link className="button secondary" to="/bazaars">Manage bazaar events</Link>}
@@ -87,10 +87,9 @@ function Preferences({ type,settings,active,reload }) {
       <Field label="System name"><input name="system_name" maxLength={120} defaultValue={settings.system_name} required /></Field><Field label="Organization"><input name="organization" maxLength={120} defaultValue={settings.organization} required /></Field>
       <Field label="Receipt footer" full><textarea name="receipt_footer" defaultValue={settings.receipt_footer} maxLength={500} /></Field>
       {['logo','banner','menu'].map((key) => <Field key={key} label={{ logo:'Logo', banner:'Original bazaar banner', menu:'Original menu poster' }[key]}><input type="file" name={key} accept="image/png,image/jpeg,image/webp" /></Field>)}
-    </> : type === 'bazaar' ? <>
-      <Field label="Default location" full><input name="location" defaultValue={settings.default_location} maxLength={200} /></Field>
-      <Field label="Default start (Manila)"><input type="time" name="start" defaultValue={settings.default_start?.slice(0,5)} /></Field><Field label="Default end (Manila)"><input type="time" name="end" defaultValue={settings.default_end?.slice(0,5)} /></Field>
-    </> : <Field label="Default low-stock threshold (servings)" full><input type="number" min="0" step="1" name="threshold" required defaultValue={settings.default_threshold} /></Field>}</FormDialog>}
+    </> : type === 'bazaar'
+      ? <Field label="Default location" full><input name="location" defaultValue={settings.default_location} maxLength={200} /></Field>
+      : <Field label="Default low-stock threshold (servings)" full><input type="number" min="0" step="1" name="threshold" required defaultValue={settings.default_threshold} /></Field>}</FormDialog>}
   </Panel>;
 }
 

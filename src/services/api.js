@@ -24,6 +24,7 @@ const fundsRpcs = new Set([
   'create_bazaar_order','record_bazaar_payment','void_bazaar_order','void_bazaar_finance',
   'receive_bazaar_purchase','save_bazaar_catalog_product','save_bazaar_produced_product','void_bazaar_purchase_expense',
   'set_bazaar_opening_funds','record_bazaar_funds_adjustment','record_bazaar_reimbursement',
+  'add_bazaar_available_funds','deposit_bazaar_net_profit','transition_bazaar',
 ]);
 
 export async function save(table, values, id) {

@@ -15,13 +15,13 @@ import SalesTable from '../components/SalesTable';
 import ReportMetrics from '../components/ReportMetrics';
 import { PreviousBazaarDetails, PreviousBazaarForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
-import { dateOnly, dateTime, day, fromLocal, localTime } from '../utils/formatDate';
+import { dateOnly, dateTime, day } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
 import { productSales, scopeData } from '../utils/reporting';
 
 const states = [['upcoming','Upcoming'],['active','Active'],['completed','Completed'],['cancelled','Cancelled']];
-const actionLabel = { active:'Start bazaar', completed:'Complete bazaar', cancelled:'Cancel bazaar' };
+const actionLabel = { active:'Start bazaar', completed:'Complete bazaar' };
 export default function BazaarHistory() {
   const admin = useAuth().profile.role === 'admin';
   const { events, active, settings, eventsQuery } = useBazaar();
@@ -29,7 +29,6 @@ export default function BazaarHistory() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [dialog, setDialog] = useState(null);
-  const [date, setDate] = useState(() => day());
   const close = () => setDialog(null);
   const loadSummaries = useCallback(() => admin ? compareEvents(events) : Promise.resolve([]),[admin,events]);
   const totals = useData(loadSummaries);
@@ -38,7 +37,7 @@ export default function BazaarHistory() {
   const previousRecord = previous.data?.find((item) => item.id === dialog?.id);
   const showPrevious = admin && (!status || status === 'completed');
   const selected = events.find((item) => item.id === dialog?.id);
-  const edit = (record) => { setDate(record?.event_date || day()); setDialog({ mode:'edit', id:record?.id }); };
+  const edit = (record) => setDialog({ mode:'edit', id:record?.id });
   return <><Header title="Bazaar History" subtitle="Start a bazaar, review past events, and trace their sales and collections.">
     {admin && <><Link className="button secondary" to="/reports?tab=compare">Compare bazaars</Link><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add Previous Bazaar</button><button className="button primary" onClick={() => edit()}><Plus size={17} /> Add bazaar</button></>}
   </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Bazaar name or location" /><Select label="Status" empty="All statuses" options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
@@ -53,7 +52,7 @@ export default function BazaarHistory() {
       const summary = summaryMap.get(event.id);
       return <article className={'event-card ' + (event.status === 'active' ? 'current' : '')} key={event.id}>
         <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value={event.status} /></div>
-        <h2>{event.name}</h2><p className="event-date">{dateOnly(event.event_date)}</p>{event.location && <p className="event-place"><MapPin size={16} /> {event.location}</p>}
+        <h2>{event.name}</h2>{event.location && <p className="event-place"><MapPin size={16} /> {event.location}</p>}
         {summary && <Details entries={[
           ['Capital',money(summary.capital)],['Sales',money(summary.sales)],['Collections',money(summary.collected)],['Expenses',money(summary.expenses)],
           ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit)],['Unpaid balance',money(summary.unpaid)],['Orders',number(summary.orders)],['Items sold',number(summary.items)],
@@ -72,7 +71,7 @@ export default function BazaarHistory() {
     if (!visible.length) return null;
     return <section><div className="section-heading"><h2>Previous Bazaars</h2></div><div className="event-grid">{visible.map((event) => <article className="event-card" key={event.id}>
       <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value="Completed" /></div>
-      <h2>{event.name}</h2><p className="event-date">{dateOnly(event.event_date)}</p>
+      <h2>{event.name}</h2>
       <Details entries={[[ 'Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Complete Financial Summary' : 'Total Profit Only']]}/>
       <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button></div>
     </article>)}</div></section>;
@@ -84,24 +83,25 @@ export default function BazaarHistory() {
   }} />}
   {dialog?.mode === 'previous-view' && previousRecord && <PreviousBazaarDetails record={previousRecord} onClose={close} />}
   {dialog?.mode === 'edit' && <FormDialog title={selected ? 'Edit bazaar' : 'Add bazaar'} onClose={close} onSubmit={async (form) => {
-    const starts = fromLocal(form.get('start')), ends = fromLocal(form.get('end'));
-    if (starts && ends && starts >= ends) throw new Error('The end time must follow the start time.');
-    await saveEvent({ name:String(form.get('name')).trim(), event_date:date, starts_at:starts, ends_at:ends, location:String(form.get('location')).trim(), description:form.get('description') },selected?.id);
+    const values = {
+      name:String(form.get('name')).trim(),
+      location:String(form.get('location')).trim(),
+      description:form.get('description'),
+    };
+    await saveEvent(selected ? values : { ...values, event_date:form.get('event_date') },selected?.id);
     notify(selected ? 'Bazaar updated.' : 'Bazaar created.'); close(); eventsQuery.reload();
   }}><Field label="Bazaar name"><input name="name" defaultValue={selected?.name} maxLength={160} required /></Field>
-    <Field label="Event date"><input type="date" name="event_date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
-    <Field label="Start date and time (Manila)"><input key={'start'+date} type="datetime-local" name="start" defaultValue={selected?.starts_at ? localTime(selected.starts_at) : date && settings?.default_start ? date + 'T' + settings.default_start.slice(0,5) : ''} /></Field>
-    <Field label="End date and time (Manila)"><input key={'end'+date} type="datetime-local" name="end" defaultValue={selected?.ends_at ? localTime(selected.ends_at) : date && settings?.default_end ? date + 'T' + settings.default_end.slice(0,5) : ''} /></Field>
+    {!selected && <Field label="Date"><input type="date" name="event_date" defaultValue={day()} required /></Field>}
     <Field label="Location" full><input name="location" defaultValue={selected?.location ?? settings?.default_location} maxLength={200} /></Field><Field label="Description" full><textarea name="description" maxLength={500} defaultValue={selected?.description} /></Field>
   </FormDialog>}
   {dialog?.mode === 'transition' && selected && <FormDialog title={actionLabel[dialog.status]} onClose={close} submit={actionLabel[dialog.status]} onSubmit={async () => {
     await setEventStatus(selected.id,dialog.status); notify('Bazaar status updated.'); close(); eventsQuery.reload();
-  }}><p className="full"><strong>{selected.name}</strong></p><p className="full">{dialog.status === 'active' ? 'New orders and stock adjustments will be recorded under this bazaar.' : dialog.status === 'completed' ? 'This closes the bazaar to new orders. Staff can still collect outstanding payments, and remaining stock stays in inventory.' : 'The bazaar will move to Cancelled in event history.'}</p></FormDialog>}
-  {dialog?.mode === 'view' && selected && <EventDetails key={selected.id} event={selected} admin={admin} events={events} onClose={close} onCancel={() => setDialog({ mode:'transition', id:selected.id, status:'cancelled' })} onChanged={totals.reload} />}
+  }}><p className="full"><strong>{selected.name}</strong></p><p className="full">{dialog.status === 'active' ? 'New orders and stock adjustments will be recorded under this bazaar.' : 'This closes the bazaar to new orders and returns unused opening funds to Available Funds. Staff can still collect outstanding payments.'}</p></FormDialog>}
+  {dialog?.mode === 'view' && selected && <EventDetails key={selected.id} event={selected} admin={admin} events={events} onClose={close} onChanged={totals.reload} />}
   </>;
 }
 
-function EventDetails({ event, admin, events, onClose, onCancel, onChanged }) {
+function EventDetails({ event, admin, events, onClose, onChanged }) {
   const [tab,setTab] = useState('Overview');
   const [open,setOpen] = useState(null);
   const load = useCallback(async () => {
@@ -123,7 +123,7 @@ function EventDetails({ event, admin, events, onClose, onCancel, onChanged }) {
     if (selected) return <OrderDetails sale={selected} payments={data.payments} customers={data.customers} recorders={data.recorders} initial={open.mode} onClose={() => setOpen(null)} onSaved={() => { query.reload(); onChanged(); }} />;
     return <Dialog title={event.name} onClose={onClose} wide>
       <Tabs items={tabs} value={tab} onChange={setTab} />
-      {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Event date',dateOnly(event.event_date)],['Location',event.location || '—'],['Planned start',dateTime(event.starts_at)],['Planned end',dateTime(event.ends_at)],['Started',dateTime(event.started_at)],['Closed',dateTime(event.closed_at)],['Description',event.description || '—']]} />
+      {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Location',event.location || '—'],['Description',event.description || '—']]} />
         {admin ? <ReportMetrics compact summary={data.summary} /> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
       </>}
       {['Transactions','Outstanding balances'].includes(tab) && <SalesTable compact orders={tab === 'Transactions' ? scoped.orders : scoped.sales.filter((sale) => sale.balance > 0)} events={events} paymentsByOrder={payments} onView={onView} onPay={onPay} />}
@@ -149,7 +149,6 @@ function EventDetails({ event, admin, events, onClose, onCancel, onChanged }) {
         ]} />
         <div className="form-actions"><Link className="button secondary" to="/finance?tab=reimbursements">Open Reimbursements / Abono</Link></div>
       </>}
-      {admin && ['active','upcoming'].includes(event.status) && <div className="form-actions"><button className="button danger" onClick={onCancel}>Cancel bazaar</button></div>}
     </Dialog>;
   }}</Load>;
 }

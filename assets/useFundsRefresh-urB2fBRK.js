@@ -1,0 +1,1 @@
+import{Q as e,pt as t,ut as n}from"./index-D7wz6Ob8.js";var r=t(n(),1);function i(t,n=!0){(0,r.useEffect)(()=>{if(n)return window.addEventListener(e,t),window.addEventListener(`focus`,t),()=>{window.removeEventListener(e,t),window.removeEventListener(`focus`,t)}},[n,t])}export{i as t};

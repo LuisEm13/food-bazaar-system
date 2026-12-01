@@ -214,6 +214,9 @@ try {
   await created(disposable,'2026-12-28',defaults);
   const disposableProduct = (await one('select id::text from public.products where event_id=$1',[disposable])).id;
   await query("select public.set_bazaar_opening_funds(100,0,'2026-11-30','Test opening',$1)",[disposable]);
+  const afterOpeningAllocation = await funds();
+  assert.equal(afterOpeningAllocation.cash,beforeDeleteTest.cash-100);
+  assert.equal(afterOpeningAllocation.available,beforeDeleteTest.available-100);
   await purchase(randomUUID(),disposableProduct,pack({ event:disposable,packs:1,units_per_pack:12,purchase_cost:20,
     advance:{ contributor:'Testing advance',date:'2026-11-30' },selling_price:32 }));
   const disposableExpense = (await one('select id from public.expenses where event_id=$1',[disposable])).id;

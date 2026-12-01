@@ -258,8 +258,8 @@ export default function ProductsInventory() {
             <Select name="active" label="Visibility" defaultValue={String(selected.is_active)} options={[[ 'true','Active' ],['false','Archived']]} />
           </>}
           <Field label="Upload Product Picture (optional)" full><input type="file" name="image" accept="image/png,image/jpeg,image/webp" /><small className="muted">JPG, PNG, or WebP up to 5 MB.</small></Field>
-          {!selected && !(sourceProduct?.template_id || dialog.source === 'master') && <label className="full"><input type="checkbox" name="save_template" /> Save as reusable product template</label>}
-          {selected?.template_id && <label className="full"><input type="checkbox" name="update_template" /> Update Product Master Template</label>}
+          {!selected && !(sourceProduct?.template_id || dialog.source === 'master') && <label className="full configuration-choice"><input type="checkbox" name="save_template" /> Save as reusable product template</label>}
+          {selected?.template_id && <label className="full configuration-choice"><input type="checkbox" name="update_template" /> Update Product Master Template</label>}
         </FormDialog>}
         {dialog?.mode === 'archive' && selected && <FormDialog title={selected.is_active ? 'Archive product' : 'Restore product'} submit="Confirm" onClose={close} onSubmit={async () => { await storeProduct({ ...valuesFor(selected), is_active:!selected.is_active }, selected); saved(selected.is_active ? 'Product archived.' : 'Product restored.'); }}><p className="full">{selected.product_name} will {selected.is_active ? 'be hidden from the order menu. Stock and historical transactions will be retained.' : 'return to the order menu.'}</p></FormDialog>}
         {dialog?.mode === 'stock' && <FormDialog title="Adjust inventory" onClose={close} onSubmit={async (form) => {

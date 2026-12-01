@@ -51,7 +51,9 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       events.unshift(dateRow(input.p_id,input.p_date,'upcoming'));
       body = input.p_id;
     } else if (action === 'bazaar_reusable_lineup') {
-      body = [{ id:'copied',product_name:'Previous Fries',price:28,configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
+      body = ['Previous Fries','Kikiam','Squid Ball'].map((product_name,index) => ({
+        id:'copied-'+index,product_name,price:28,configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 },
+      }));
     } else if (action === 'bazaar_financial_summary') {
       body = summary;
     } else if (action === 'bazaar_available_funds') {
@@ -90,7 +92,21 @@ try {
   await visible(modal.getByRole('radio',{name:'Start from Scratch',exact:true}));
   assert.equal(await modal.getByLabel('Bazaar name').count(),0);
   await modal.getByRole('radio',{name:'Same as Last Bazaar',exact:true}).click();
-  await visible(modal.getByText('Previous Fries',{exact:true}));
+  await visible(modal.getByRole('checkbox',{name:'Previous Fries',exact:true}));
+  const dialogBox = await modal.boundingBox();
+  assert.ok(dialogBox.width <= Math.min(550,width - 24) + 1 && dialogBox.height < 600, JSON.stringify(dialogBox));
+  for (const control of await modal.locator('input[type=radio], input[type=checkbox]').all()) {
+    const bounds = await control.evaluate((input) => {
+      const box = input.getBoundingClientRect();
+      const label = input.parentElement.getBoundingClientRect();
+      return { width:box.width,height:box.height,centerOffset:Math.abs(box.top + box.height/2 - label.top - label.height/2) };
+    });
+    assert.ok(bounds.width <= 20 && bounds.height <= 20 && bounds.centerOffset < 1, JSON.stringify(bounds));
+  }
+  const createButton = await modal.getByRole('button',{name:'Create Bazaar',exact:true}).boundingBox();
+  assert.ok(createButton.y + createButton.height <= dialogBox.y + dialogBox.height);
+  await modal.getByText('Edit configuration',{exact:true}).first().click();
+  await visible(modal.getByLabel('Product name',{exact:true}).first());
   await modal.getByRole('radio',{name:'Use Default Products',exact:true}).click();
   await visible(modal.getByText('Default Hotdog',{exact:true}));
   await modal.getByRole('button',{name:'Create Bazaar',exact:true}).click();

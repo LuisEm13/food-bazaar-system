@@ -48,13 +48,13 @@ function ProductPicker({ products, defaultIds, categories }) {
   const add = (product) => setSelected((current) => ({ ...current, [product.id]:product }));
   const remove = (id) => setSelected((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
   const update = (product, changes) => add({ ...product, ...changes });
-  return <section className="full">
-    <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Find saved products" /><button type="button" className="button secondary" onClick={() => setSelected((current) => ({ ...Object.fromEntries(visible.map((item) => [item.id,item])), ...current }))}>Select all shown</button></div>
+  return <section className="full product-picker">
+    <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Find products" /><button type="button" className="button secondary" onClick={() => setSelected((current) => ({ ...Object.fromEntries(visible.map((item) => [item.id,item])), ...current }))}>Select all shown</button></div>
     <p className="muted">{Object.keys(selected).length} selected. Stock and expenses start at zero.</p>
     {visible.map((item) => {
       const draft = selected[item.id];
       return <div key={item.id} className="configuration-option">
-        <label><input type="checkbox" checked={Boolean(draft)} onChange={(event) => event.target.checked ? add(item) : remove(item.id)} /> {draft?.product_name ?? item.product_name}</label>
+        <label className="configuration-choice"><input type="checkbox" checked={Boolean(draft)} onChange={(event) => event.target.checked ? add(item) : remove(item.id)} /> {draft?.product_name ?? item.product_name}</label>
         {draft && <details><summary>Edit configuration</summary><div className="form-grid">
           <Field label="Product name"><input value={draft.product_name} required maxLength={160} onChange={(event) => update(draft,{ product_name:event.target.value })} /></Field>
           <Field label="Selling price (₱)"><input type="number" min="0" max="999999999999.99" step="0.01" value={draft.price} required onChange={(event) => update(draft,{ price:event.target.value })} /></Field>
@@ -82,7 +82,7 @@ function ProductSetup({ events, date, source, onSource, importOnly, sourceEventI
     ? [...priorProducts,...saved.filter((item) => !templateIds.has(item.id))]
     : saved;
   return <>
-    <fieldset className="full"><legend>Product setup</legend>{choices.filter(([key]) => !importOnly || key !== 'empty').map(([key,label]) => <label className="configuration-choice" key={key}><input type="radio" name="setup" value={key} checked={source === key} disabled={key === 'previous' && !prior} onChange={() => onSource(key)} /> {key === 'previous' && sourceEventId ? 'Use products from the selected bazaar' : label}</label>)}
+    <fieldset className="full product-setup-options"><legend>Product setup</legend>{choices.filter(([key]) => !importOnly || key !== 'empty').map(([key,label]) => <label className="configuration-choice" key={key}><input type="radio" name="setup" value={key} checked={source === key} disabled={key === 'previous' && !prior} onChange={() => onSource(key)} /> {key === 'previous' && sourceEventId ? 'Use products from the selected bazaar' : label}</label>)}
       {!prior && <small className="muted">{previous.loading ? 'Checking completed bazaars…' : previous.error || 'No completed bazaar before this date has a recorded product lineup.'}</small>}
     </fieldset>
     {source !== 'empty' && (source !== 'previous' || prior) && <Load query={templates}>{() => <Load query={categoryQuery}>{(categories) => <ProductPicker key={source + date + (prior?.event.id ?? '')}
@@ -98,13 +98,13 @@ function readLineup(form) {
 export function CreateBazaarDialog({ events, requestId, sourceEventId, onClose, onSaved }) {
   const [date,setDate] = useState(() => day());
   const [source,setSource] = useState(sourceEventId ? 'previous' : 'empty');
-  return <FormDialog title="Create Bazaar" submit="Create Bazaar" wide onClose={onClose} onSubmit={async (form) => {
+  return <FormDialog title="Create Bazaar" submit="Create Bazaar" formClassName="create-bazaar-form" onClose={onClose} onSubmit={async (form) => {
     if (events.some((event) => event.event_date === date)) throw new Error('A bazaar already exists for this date.');
     if (source !== 'empty' && !form.has('lineup')) throw new Error('Wait for the product options to load.');
     await createEvent(requestId,date,readLineup(form));
     onSaved();
   }}>
-    <Field label="Bazaar date"><input type="date" name="event_date" required value={date} onChange={(event) => { setDate(event.target.value); if (!sourceEventId) setSource('empty'); }} /></Field>
+    <Field label="Bazaar date" full><input type="date" name="event_date" required value={date} onChange={(event) => { setDate(event.target.value); if (!sourceEventId) setSource('empty'); }} /></Field>
     <ProductSetup date={date} source={source} onSource={setSource} events={events} sourceEventId={sourceEventId} />
   </FormDialog>;
 }

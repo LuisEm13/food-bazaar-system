@@ -44,7 +44,7 @@ export function EventSelect({ events, empty = 'All bazaars', ...props }) {
 export function ActiveNotice({ event }) {
   return <div className="notice"><CalendarDays size={19} />{event ? <span>Active bazaar <strong>{event.name}</strong></span> : 'No active bazaar. An administrator can start one in Bazaar History.'}</div>;
 }
-export function FormDialog({ title, onClose, onSubmit, submit = 'Save', children, wide, formClassName }) {
+export function FormDialog({ title, onClose, onSubmit, submit = 'Save', children, wide, formClassName, danger = false }) {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -60,7 +60,7 @@ export function FormDialog({ title, onClose, onSubmit, submit = 'Save', children
   }
   return <Dialog title={title} onClose={onClose} wide={wide} busy={busy}>
     <form className={formClassName} onSubmit={handleSubmit} autoComplete="off"><div className="form-grid">{children}</div>{error && <p className="notice error" role="alert">{error}</p>}
-      <div className="form-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : submit}</button></div>
+      <div className="form-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{busy ? 'Saving…' : submit}</button></div>
     </form>
   </Dialog>;
 }

@@ -18,21 +18,44 @@ Deno.serve(async (request) => {
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const publishableKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const appUrl = Deno.env.get('BAZAAR_APP_URL');
-  if (!url || !serviceKey || !publishableKey || !appUrl) {
-    return reply({ error: 'Account invitations are missing server configuration.' }, 503);
+  if (!url || !serviceKey || !publishableKey) {
+    return reply({ error: 'User management is missing server configuration.' }, 503);
   }
   const authHeader = request.headers.get('Authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) return reply({ error: 'Sign in before inviting staff.' }, 401);
+  if (!authHeader.startsWith('Bearer ')) return reply({ error: 'Sign in to manage users.' }, 401);
   const auth = { autoRefreshToken: false, persistSession: false };
   const service = createClient(url, serviceKey, { auth });
   const caller = createClient(url, publishableKey, { auth, global: { headers: { Authorization: authHeader } } });
   const { data: { user }, error: tokenError } = await service.auth.getUser(authHeader.slice(7));
   if (tokenError || !user) return reply({ error: 'Your session has expired. Sign in again.' }, 401);
   const { data: profile, error: profileError } = await caller.from('profiles').select('role,active').eq('id',user.id).maybeSingle();
-  if (profileError || !profile?.active || profile.role !== 'admin') return reply({ error: 'Only active administrators can invite users.' }, 403);
+  if (profileError || !profile?.active || profile.role !== 'admin' || !user.email_confirmed_at) {
+    return reply({ error: 'Only verified, active administrators can manage users.' }, 403);
+  }
 
   const body = await request.json().catch(() => null);
+  if (body?.action === 'delete') {
+    const id = typeof body.id === 'string' ? body.id.toLowerCase() : '';
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+      return reply({ error: 'Choose a valid user.' }, 400);
+    }
+    if (id === user.id) return reply({ error: 'You cannot delete your own account.' }, 403);
+
+    const { data: target, error: targetError } = await caller.from('profiles').select('id,deleted_at').eq('id', id).maybeSingle();
+    if (targetError) return reply({ error: 'Could not verify the selected account. Try again.' }, 503);
+    if (!target) return reply({ error: 'This user could not be found.' }, 404);
+    if (target.deleted_at) return reply({ id });
+
+    const { error } = await service.auth.admin.deleteUser(id, true);
+    if (error) {
+      console.error('User deletion failed', { code: error.code, status: error.status });
+      return reply({ error: 'The account could not be deleted. Refresh the user list and try again.' }, 409);
+    }
+    return reply({ id });
+  }
+
+  const appUrl = Deno.env.get('BAZAAR_APP_URL');
+  if (!appUrl) return reply({ error: 'Account invitations are missing server configuration.' }, 503);
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !name || name.length > 120) {

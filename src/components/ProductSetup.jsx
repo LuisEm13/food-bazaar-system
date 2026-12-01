@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { createEvent, previousLineup } from '../services/bazaarService';
 import { importProducts, listCategories, listTemplates, saveTemplate, templateValues } from '../services/productService';
 import { signedImage } from '../services/api';
@@ -23,20 +23,20 @@ function ConfigurationFields({ value, onChange, compact = false }) {
   const change = (key, next) => onChange({ ...value, [key]:next });
   const numberField = (label, key, min = 0, step = '0.01', max = '999999999999.99') => <Field label={label}><input type="number" value={value[key] ?? ''} min={min} max={max} step={step} onChange={(event) => change(key,event.target.value || null)} /></Field>;
   return <>
-    {!compact && <Select label="Product setup" value={unit} options={[[ 'pieces','Pack-based' ],['cups','Ingredient-based cups'],['servings','Ingredient-based servings']]} onChange={(event) => onChange({ unit:event.target.value })} />}
+    {!compact && <Select label="Product setup" className="configuration-kind" value={unit} options={[[ 'pieces','Pack-based' ],['cups','Ingredient-based cups'],['servings','Ingredient-based servings']]} onChange={(event) => onChange({ unit:event.target.value })} />}
     {!produced ? <>
       {numberField('Pieces per pack','units_per_pack',1,'1',2147483647)}
       {numberField('Pieces per serving','units_per_serving',1,'1',2147483647)}
       {numberField('Reference purchase cost','reference_purchase_cost')}
     </> : <>
       {unit === 'cups' && numberField('Cup size (oz)','cup_size_oz',0.01,'0.01',999.99)}
-      {ingredients.map((item,index) => <div className="full production-ingredient-row" key={index}>
-        <input aria-label={'Ingredient ' + (index + 1)} value={item.name} placeholder="Ingredient name" maxLength={120} required onChange={(event) => change('ingredients',ingredients.map((entry,i) => i === index ? { ...entry, name:event.target.value } : entry))} />
+      {ingredients.map((item,index) => <div className="full template-ingredient-row" key={index}>
+        <input aria-label={'Ingredient ' + (index + 1)} value={item.name} placeholder="Ingredient" maxLength={120} required onChange={(event) => change('ingredients',ingredients.map((entry,i) => i === index ? { ...entry, name:event.target.value } : entry))} />
         <input aria-label={'Reference cost ' + (index + 1)} type="number" value={item.reference_cost ?? ''} placeholder="Reference cost" min="0" max="999999999999.99" step="0.01" onChange={(event) => change('ingredients',ingredients.map((entry,i) => i === index ? { ...entry, reference_cost:event.target.value || null } : entry))} />
-        <button type="button" className="text-button" onClick={() => change('ingredients',ingredients.filter((_,i) => i !== index))}>Remove</button>
+        <button type="button" className="icon-button production-remove" aria-label={'Remove ingredient ' + (index + 1)} onClick={() => change('ingredients',ingredients.filter((_,i) => i !== index))}><Trash2 size={17} /></button>
       </div>)}
-      <button type="button" className="button secondary" disabled={ingredients.length >= 100} onClick={() => change('ingredients',[...ingredients,{ name:'', reference_cost:null }])}>Add ingredient</button>
-      {numberField('Reference additional costs','reference_additional_cost')}
+      <button type="button" className="button secondary template-add-ingredient" disabled={ingredients.length >= 100} onClick={() => change('ingredients',[...ingredients,{ name:'', reference_cost:null }])}><Plus size={16} />Add ingredient</button>
+      {numberField('Other reference costs','reference_additional_cost')}
     </>}
   </>;
 }
@@ -127,7 +127,7 @@ async function gallery() {
 
 function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
   const [configuration,setConfiguration] = useState(record?.configuration ?? {});
-  return <FormDialog title={duplicate ? 'Duplicate template' : record ? 'Edit template' : 'Add product template'} onClose={onClose} wide onSubmit={async (form) => {
+  return <FormDialog title={duplicate ? 'Duplicate template' : record ? 'Edit template' : 'Add product template'} onClose={onClose} formClassName="template-editor-form" onSubmit={async (form) => {
     const values = {
       product_name:String(form.get('product_name')).trim(), category_id:form.get('category') || null,
       price:form.get('price'), configuration,
@@ -143,8 +143,8 @@ function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
     <Field label="Default selling price (₱)"><input name="price" required type="number" min="0" max="999999999999.99" step="0.01" defaultValue={record?.price} /></Field>
     <Field label="Product picture (optional)"><input type="file" name="image" accept="image/png,image/jpeg,image/webp" /></Field>
     <ConfigurationFields value={configuration} onChange={setConfiguration} />
-    <label className="full"><input type="checkbox" name="default" defaultChecked={!duplicate && record?.is_default} /> Default product</label>
-    <p className="muted full">Reference costs are saved for preparation. They do not affect inventory or expenses.</p>
+    <label className="full configuration-choice"><input type="checkbox" name="default" defaultChecked={!duplicate && record?.is_default} /> Default product</label>
+    <p className="muted full">Reference costs don’t affect stock or expenses.</p>
   </FormDialog>;
 }
 
@@ -157,7 +157,7 @@ export function ProductMasterList({ event, notify, onImported }) {
   const close = () => setDialog(null);
   const saved = (message) => { close(); query.reload(); notify(message); };
   return <Panel title="Product Master List" action={<button className="button primary" onClick={() => setDialog({ mode:'edit' })}><Plus size={17} /> Add product template</button>}>
-    <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search templates" /><label><input type="checkbox" checked={archived} onChange={(action) => setArchived(action.target.checked)} /> Show archived templates</label></div>
+    <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search templates" /><label className="configuration-choice template-archive-toggle"><input type="checkbox" checked={archived} onChange={(action) => setArchived(action.target.checked)} /> Show archived templates</label></div>
     <Load query={query}>{({ templates,categories }) => <>
       <DataTable rows={templates.filter((item) => matches(search,item.product_name) && (archived || !item.archived))} empty="No reusable products yet" columns={[
         { key:'product_name', label:'Product', render:(item) => <div className="table-product">{item.image && <img src={item.image} alt="" loading="lazy" />}<strong>{item.product_name}</strong></div> },

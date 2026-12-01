@@ -65,6 +65,10 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     }
   } else {
     body = resources[path.split('/').at(-1)] ?? [];
+    if (path === '/rest/v1/bazaar_product_templates' && request.method() === 'POST') {
+      calls.push({action:'save_template',input:request.postDataJSON()});
+      body = [{ id:'new-template', ...request.postDataJSON() }];
+    }
     if (request.headers().accept?.includes('application/vnd.pgrst.object')) body = body[0] ?? null;
   }
   return route.fulfill({ status:200,headers,json:body });
@@ -76,6 +80,14 @@ async function visible(locator) {
 async function noPageOverflow() {
   const size = await page.evaluate(() => ({ viewport:window.innerWidth, document:document.documentElement.scrollWidth }));
   assert.ok(size.document <= size.viewport + 1, JSON.stringify(size));
+}
+async function assertCompactControl(control) {
+  const bounds = await control.evaluate((input) => {
+    const box = input.getBoundingClientRect();
+    const label = input.parentElement.getBoundingClientRect();
+    return { width:box.width,height:box.height,centerOffset:Math.abs(box.top + box.height/2 - label.top - label.height/2) };
+  });
+  assert.ok(bounds.width <= 20 && bounds.height <= 20 && bounds.centerOffset < 1, JSON.stringify(bounds));
 }
 try {
   await page.goto(app+'/login');
@@ -96,12 +108,7 @@ try {
   const dialogBox = await modal.boundingBox();
   assert.ok(dialogBox.width <= Math.min(550,width - 24) + 1 && dialogBox.height < 600, JSON.stringify(dialogBox));
   for (const control of await modal.locator('input[type=radio], input[type=checkbox]').all()) {
-    const bounds = await control.evaluate((input) => {
-      const box = input.getBoundingClientRect();
-      const label = input.parentElement.getBoundingClientRect();
-      return { width:box.width,height:box.height,centerOffset:Math.abs(box.top + box.height/2 - label.top - label.height/2) };
-    });
-    assert.ok(bounds.width <= 20 && bounds.height <= 20 && bounds.centerOffset < 1, JSON.stringify(bounds));
+    await assertCompactControl(control);
   }
   const createButton = await modal.getByRole('button',{name:'Create Bazaar',exact:true}).boundingBox();
   assert.ok(createButton.y + createButton.height <= dialogBox.y + dialogBox.height);
@@ -144,6 +151,33 @@ try {
   await modal.getByLabel('Additional costs').fill('10');
   await visible(modal.getByText('₱7.00',{exact:true}));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Product Master List',exact:true}).click();
+  const archived = page.getByRole('checkbox',{name:'Show archived templates'});
+  await assertCompactControl(archived);
+  await archived.check();
+  await page.getByRole('button',{name:'Add product template',exact:true}).click();
+  modal = page.getByRole('dialog');
+  await modal.getByLabel('Product name',{exact:true}).fill('Mango Cup');
+  await modal.getByLabel('Default selling price').fill('25');
+  await modal.getByLabel('Product setup').selectOption('cups');
+  await modal.getByLabel('Cup size').fill('12');
+  await modal.getByRole('button',{name:'Add ingredient'}).click();
+  await modal.getByRole('button',{name:'Remove ingredient 1'}).click();
+  await modal.getByRole('button',{name:'Add ingredient'}).click();
+  await modal.getByLabel('Ingredient 1',{exact:true}).fill('Mango');
+  await modal.getByLabel('Reference cost 1').fill('20');
+  const defaultProduct = modal.getByRole('checkbox',{name:'Default product'});
+  await assertCompactControl(defaultProduct);
+  await defaultProduct.check();
+  const templateBox = await modal.boundingBox();
+  const saveButton = modal.getByRole('button',{name:'Save',exact:true});
+  const saveBox = await saveButton.boundingBox();
+  assert.ok(templateBox.width <= Math.min(620,width - 24) + 1 && saveBox.y + saveBox.height + 8 <= templateBox.y + templateBox.height, JSON.stringify({ templateBox, saveBox }));
+  await saveButton.click();
+  await modal.waitFor({state:'hidden'});
+  const savedTemplate = calls.find((call) => call.action === 'save_template').input;
+  assert.equal(savedTemplate.is_default,true);
+  assert.equal(savedTemplate.configuration.ingredients[0].name,'Mango');
   await noPageOverflow();
 
   await page.goto(app+'/orders/new');
@@ -175,7 +209,7 @@ try {
   assert.equal(reviewed.p_review['1'].expected,12);
   assert.equal(reviewed.p_review['1'].action,'keep');
   assert.deepEqual(errors,[]);
-  console.log('Passed at ' + width + 'px: sign-in routing, event creation, previous and default selection, pack and cup computations, active ordering, closed inventory, central opening, completion review.');
+  console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, central opening, completion review.');
 } finally {
   await browser.close();
 }

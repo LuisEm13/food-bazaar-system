@@ -190,6 +190,12 @@ form > .notice { margin-top: 11px; }
 .dialog:has(.purchase-summary) { width: min(calc(100% - 24px), 820px); }
 .dialog:has(.previous-bazaar-form) { width: min(calc(100% - 24px), 880px); }
 .dialog:has(.create-bazaar-form) { max-height: min(86dvh, 650px); }
+.dialog:has(.template-editor-form) { width: min(calc(100% - 24px), 620px); max-height: 86dvh; }
+.template-editor-form > .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; }
+.template-editor-form .field { gap: 3px; }
+.template-ingredient-row { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) auto; align-items: center; gap: 8px; }
+.template-add-ingredient { align-self: end; justify-self: start; }
+.template-archive-toggle { align-self: center; }
 .create-bazaar-form input[type=date] { max-width: 15rem; }
 .product-setup-options legend { margin-bottom: 4px; }
 .configuration-choice { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 32px; font-size: .9rem; overflow-wrap: anywhere; cursor: pointer; }
@@ -410,6 +416,7 @@ form > .notice { margin-top: 11px; }
 }
 @media (max-width: 410px) {
   .form-grid,.audit-values { grid-template-columns: minmax(0,1fr); }
+  .template-editor-form .field:has(input[name=product_name], input[type=file], .configuration-kind) { grid-column: 1/-1; }
   .inventory-summary > div { padding: 7px; }
   .live-badge { max-width: 100px; }
   .topbar-context,.topbar-date { gap: 5px; }

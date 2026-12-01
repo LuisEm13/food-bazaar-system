@@ -1,7 +1,8 @@
-import { signInWithPersistence, supabase } from '../lib/supabase';
+import { signInWithPersistence, signupConfirmationFragment, supabase } from '../lib/supabase';
 import { result, rpc, rows } from './api';
 
 const authCallback = () => `${window.location.origin}/auth/callback`;
+const signupCallback = () => authCallback() + signupConfirmationFragment;
 export const verificationCooldownSeconds = 60; // Hosted Supabase Auth smtp_max_frequency.
 
 export function verificationRetryAfter(error) {
@@ -29,7 +30,7 @@ export async function register(name, email, password) {
       password,
       options: {
         data: { display_name: name.trim() },
-        emailRedirectTo: authCallback(),
+        emailRedirectTo: signupCallback(),
       },
     }));
     // Supabase can return a fake user with no identities for a confirmed email.
@@ -48,7 +49,7 @@ export async function register(name, email, password) {
 export const resendSignupVerification = (email) => result(supabase.auth.resend({
   type: 'signup',
   email: email.trim().toLowerCase(),
-  options: { emailRedirectTo: authCallback() },
+  options: { emailRedirectTo: signupCallback() },
 })).catch((error) => { throw emailDeliveryError(error); });
 
 export const signOut = (options) => result(supabase.auth.signOut(options));

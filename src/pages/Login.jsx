@@ -18,6 +18,11 @@ const copy = {
 
 const rememberEmailKey = 'kkc-bazaar-remembered-email';
 const verificationDeadlines = new Map();
+const signupMessages = {
+  existing: 'If your email is already verified, you can sign in. Otherwise request a new verification link below.',
+  'verification-requested': 'Verification email requested. Check your inbox and spam folder. Open the link to verify your email and continue to sign in.',
+  'check-email': 'Check your inbox and spam folder for a verification link. You can request a new link below.',
+};
 
 function startVerificationCooldown(email, seconds) {
   const deadline = Date.now() + seconds * 1000;
@@ -60,8 +65,9 @@ export default function Login({ mode = 'login' }) {
   const [rememberMe, setRememberMe] = useState(rememberedEmail !== null);
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
+  const [pendingSignup, setPendingSignup] = useState(null);
   const [visible, setVisible] = useState(false);
-  const [error, setError] = useState(mode === 'login' ? location.state?.signupError ?? '' : '');
+  const [error, setError] = useState(() => location.state?.signupError ?? '');
   const [message, setMessage] = useState(mode === 'login' ? location.state?.signupMessage ?? '' : '');
   const [loginEmail, setLoginEmail] = useState(() => mode === 'login' ? location.state?.verificationEmail ?? rememberedEmail ?? '' : '');
   const [now, setNow] = useState(() => Date.now());
@@ -71,7 +77,7 @@ export default function Login({ mode = 'login' }) {
   const reset = mode === 'reset';
   const expired = reset && !auth.loading && !auth.user;
   const from = location.state?.from;
-  const verificationEmail = loginEmail.trim().toLowerCase();
+  const verificationEmail = pendingSignup?.email ?? loginEmail.trim().toLowerCase();
   const deadline = verificationDeadlines.get(verificationEmail) ?? 0;
   const resendSeconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   const resendCoolingDown = resendSeconds > 0;
@@ -129,18 +135,9 @@ export default function Login({ mode = 'login' }) {
         if (password !== form.get('signup_confirm')) throw new Error('The passwords must match.');
         const { status } = await register(name, email, password);
         if (status === 'verification-requested') startVerificationCooldown(email, verificationCooldownSeconds);
-        navigate('/login', {
-          replace: true,
-          state: {
-            from,
-            verificationEmail: email,
-            signupMessage: {
-              existing: 'If your email is already verified, sign in or reset your password. If you still need to verify it, request a new link below.',
-              'verification-requested': 'Verification email requested. Check your inbox and spam folder for the link.',
-              'check-email': 'If a verification link was sent, check your inbox and spam folder. You can request a new link below.',
-            }[status],
-          },
-        });
+        setNow(Date.now());
+        setPendingSignup({ email, status });
+        setMessage(signupMessages[status] ?? signupMessages['check-email']);
       } else if (forgot) {
         await requestReset(String(form.get('email')).trim());
         setMessage('If this account exists, a password reset link will arrive by email.');
@@ -170,8 +167,8 @@ export default function Login({ mode = 'login' }) {
 
   async function resendVerification() {
     if (lock.current) return;
-    if (!emailInput.current?.reportValidity()) return;
-    const email = emailInput.current.value.trim().toLowerCase();
+    if (!pendingSignup && !emailInput.current?.reportValidity()) return;
+    const email = pendingSignup?.email ?? emailInput.current.value.trim().toLowerCase();
     if ((verificationDeadlines.get(email) ?? 0) > Date.now()) return;
     setLoginEmail(email);
     lock.current = true;
@@ -181,7 +178,10 @@ export default function Login({ mode = 'login' }) {
     try {
       await resendSignupVerification(email);
       startVerificationCooldown(email, verificationCooldownSeconds);
-      setMessage('Request accepted. If this email still needs verification, check your inbox and spam folder. If it is already verified, sign in.');
+      if (signUp && !pendingSignup) setPendingSignup({ email, status: 'check-email' });
+      setMessage(signUp
+        ? 'Request accepted. Check your inbox and spam folder for the verification link.'
+        : 'Request accepted. If this email still needs verification, check your inbox and spam folder. If it is already verified, sign in.');
     } catch (problem) {
       const retryAfter = verificationRetryAfter(problem);
       if (retryAfter) startVerificationCooldown(email, retryAfter);
@@ -193,17 +193,34 @@ export default function Login({ mode = 'login' }) {
     }
   }
 
+  const feedback = <>
+    {message && <p className="notice success" role="status">{message}</p>}
+    {error && <p className="notice error" role="alert">{error}</p>}
+  </>;
+  const resendButton = <button type="button" className="text-button auth-resend" disabled={busy || resending || resendCoolingDown} aria-busy={resending} onClick={resendVerification}>
+    {resending ? 'Requesting verification email…' : resendSeconds ? `Resend verification email in ${resendSeconds}s` : 'Resend verification email'}
+  </button>;
+
   return <main className="auth-page" style={{ '--login-art': `url("${loginArtwork}")` }}>
     <section className="auth-form-side"><div className="auth-content">
       <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
-      <h1>{copy[mode].title}</h1>
-      <p className="auth-description">{copy[mode].description}</p>
-      {reset && auth.loading ? <LoadingSpinner /> : expired ? <p className="notice error">This link is invalid or expired. Request a new link to set your password.</p> : <form className="auth-form" id={mode + '-form'} name={mode + '-form'} onSubmit={submit} autoComplete="off">
+      <h1>{pendingSignup ? 'Check your email' : copy[mode].title}</h1>
+      <p className="auth-description">{pendingSignup?.email ?? copy[mode].description}</p>
+      {pendingSignup ? <div className="auth-form">
+        {feedback}
+        {resendButton}
+        <button type="button" className="text-button auth-resend" disabled={resending} onClick={() => {
+          setPendingSignup(null);
+          setMessage('');
+          setError('');
+        }}>Use a different email</button>
+        {pendingSignup.status === 'existing' && <p className="auth-switch">Already verified? <Link to="/login" state={{ from, verificationEmail: pendingSignup.email }}>Sign in</Link></p>}
+      </div> : reset && auth.loading ? <LoadingSpinner /> : expired ? <p className="notice error">This link is invalid or expired. Request a new link to set your password.</p> : <form className="auth-form" id={mode + '-form'} name={mode + '-form'} onSubmit={submit} autoComplete="off">
         {signUp && <Field label="Full Name"><div className="input-icon"><UserRound size={18} /><input name="name" placeholder="Enter your full name" maxLength={120} required /></div></Field>}
-        {(login || signUp || forgot) && <Field label="Email address"><div className="input-icon"><Mail size={18} /><input ref={login ? emailInput : undefined} id={mode + '-email'} type="email" name={signUp ? 'signup_email' : 'email'} value={login ? loginEmail : undefined} onChange={login ? (event) => {
+        {(login || signUp || forgot) && <Field label="Email address"><div className="input-icon"><Mail size={18} /><input ref={login || signUp ? emailInput : undefined} id={mode + '-email'} type="email" name={signUp ? 'signup_email' : 'email'} value={login ? loginEmail : undefined} onChange={login || (signUp && location.state?.signupError) ? (event) => {
           setLoginEmail(event.target.value);
           setNow(Date.now());
-          if (rememberMe) saveRememberedEmail(event.target.value);
+          if (login && rememberMe) saveRememberedEmail(event.target.value);
         } : undefined} disabled={resending} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Enter your email address" required /></div></Field>}
         {!forgot && <Field label="Password"><div className="input-icon"><LockKeyhole size={18} /><input ref={login ? passwordInput : undefined} id={mode + '-password'} type={visible ? 'text' : 'password'} name={signUp ? 'signup_password' : 'password'} autoComplete={signUp ? 'new-password' : 'off'} placeholder="Enter your password" minLength={signUp || reset ? 8 : undefined} required /><button type="button" className="icon-button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
         {signUp && <Field label="Confirm Password"><div className="input-icon"><LockKeyhole size={18} /><input id="signup-confirm-password" type={visible ? 'text' : 'password'} name="signup_confirm" autoComplete="new-password" placeholder="Re-enter your password" minLength={8} required /></div></Field>}
@@ -212,15 +229,12 @@ export default function Login({ mode = 'login' }) {
           <label className="remember-me"><input type="checkbox" name="remember_me" checked={rememberMe} onChange={toggleRememberMe} disabled={busy} /> Remember me</label>
           <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>
         </div>}
-        {message && <p className="notice success" role="status">{message}</p>}
-        {error && <p className="notice error" role="alert">{error}</p>}
-        {login && <button type="button" className="text-button auth-resend" disabled={busy || resending || resendCoolingDown} aria-busy={resending} onClick={resendVerification}>
-          {resending ? 'Requesting verification email…' : resendSeconds ? `Resend verification email in ${resendSeconds}s` : 'Resend verification email'}
-        </button>}
+        {feedback}
+        {(login || (signUp && location.state?.signupError)) && resendButton}
         <button className="button primary" disabled={busy || resending}>{busy ? 'Please wait…' : copy[mode].submit}</button>
       </form>}
       {login && <p className="auth-switch">Need an account? <Link to="/sign-up" state={location.state}>Sign up</Link></p>}
-      {!login && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? 'Request a new link' : 'Back to sign in'}</Link>}
+      {!login && !pendingSignup && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? 'Request a new link' : 'Back to sign in'}</Link>}
     </div></section>
     <div className="auth-art" aria-hidden="true" />
   </main>;

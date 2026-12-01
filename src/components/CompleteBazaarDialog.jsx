@@ -60,6 +60,6 @@ function CompletionReview({ event, events, data, onClose, onSaved }) {
         </div>
       </fieldset>;
     })}
-    <label className="full"><input type="checkbox" name="reviewed" required /> I reviewed the remaining stock and financial summary.</label>
+    <label className="full configuration-choice"><input type="checkbox" name="reviewed" required /> I reviewed the remaining stock and financial summary.</label>
   </FormDialog>;
 }

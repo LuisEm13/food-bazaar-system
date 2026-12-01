@@ -252,7 +252,10 @@ try {
   await page.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
   modal = page.getByRole('dialog');
   await visible(modal.getByText('Actual product purchases',{exact:true}));
-  await modal.getByRole('checkbox',{name:/reviewed the remaining stock/}).check();
+  const reviewedCheckbox = modal.getByRole('checkbox',{name:/reviewed the remaining stock/});
+  await assertCompactControl(reviewedCheckbox);
+  await modal.getByText('I reviewed the remaining stock and financial summary.',{exact:true}).click();
+  assert.equal(await reviewedCheckbox.isChecked(),true);
   await modal.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
   await modal.waitFor({state:'hidden'});
   const reviewed = calls.find((call) => call.action === 'complete_date_bazaar').input;

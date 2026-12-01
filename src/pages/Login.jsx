@@ -65,10 +65,17 @@ export default function Login({ mode = 'login' }) {
   const [rememberMe, setRememberMe] = useState(rememberedEmail !== null);
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
-  const [pendingSignup, setPendingSignup] = useState(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [pendingSignup, setPendingSignup] = useState(() => {
+    const email = mode === 'signup' ? location.state?.pendingVerificationEmail : '';
+    return email ? { email, status: 'check-email' } : null;
+  });
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState(() => location.state?.signupError ?? '');
-  const [message, setMessage] = useState(mode === 'login' ? location.state?.signupMessage ?? '' : '');
+  const [message, setMessage] = useState(() => {
+    if (mode === 'login') return location.state?.signupMessage ?? '';
+    return pendingSignup ? signupMessages['check-email'] : '';
+  });
   const [loginEmail, setLoginEmail] = useState(() => mode === 'login' ? location.state?.verificationEmail ?? rememberedEmail ?? '' : '');
   const [now, setNow] = useState(() => Date.now());
   const login = mode === 'login';
@@ -126,6 +133,7 @@ export default function Login({ mode = 'login' }) {
     setBusy(true);
     setError('');
     setMessage('');
+    setUnverifiedEmail('');
     try {
       if (signUp) {
         const name = String(form.get('name')).trim();
@@ -160,7 +168,8 @@ export default function Login({ mode = 'login' }) {
     } catch (problem) {
       setError(problem.message);
       if (login && (problem.cause?.code === 'email_not_confirmed' || /email not confirmed/i.test(problem.message))) {
-        setError('Verify your email before signing in. You can request a new link below.');
+        setUnverifiedEmail(String(form.get('email')).trim().toLowerCase());
+        setError('Verify your email before signing in. To request a new link, open Sign up.');
       }
     } finally { lock.current = false; setBusy(false); }
   }
@@ -178,10 +187,8 @@ export default function Login({ mode = 'login' }) {
     try {
       await resendSignupVerification(email);
       startVerificationCooldown(email, verificationCooldownSeconds);
-      if (signUp && !pendingSignup) setPendingSignup({ email, status: 'check-email' });
-      setMessage(signUp
-        ? 'Request accepted. Check your inbox and spam folder for the verification link.'
-        : 'Request accepted. If this email still needs verification, check your inbox and spam folder. If it is already verified, sign in.');
+      if (!pendingSignup) setPendingSignup({ email, status: 'check-email' });
+      setMessage('Request accepted. If this email still needs verification, check your inbox and spam folder.');
     } catch (problem) {
       const retryAfter = verificationRetryAfter(problem);
       if (retryAfter) startVerificationCooldown(email, retryAfter);
@@ -230,10 +237,10 @@ export default function Login({ mode = 'login' }) {
           <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>
         </div>}
         {feedback}
-        {(login || (signUp && location.state?.signupError)) && resendButton}
+        {signUp && location.state?.signupError && resendButton}
         <button className="button primary" disabled={busy || resending}>{busy ? 'Please wait…' : copy[mode].submit}</button>
       </form>}
-      {login && <p className="auth-switch">Need an account? <Link to="/sign-up" state={location.state}>Sign up</Link></p>}
+      {login && <p className="auth-switch">Need an account? <Link to="/sign-up" state={{ ...location.state, pendingVerificationEmail: verificationEmail === unverifiedEmail ? unverifiedEmail : '' }}>Sign up</Link></p>}
       {!login && !pendingSignup && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? 'Request a new link' : 'Back to sign in'}</Link>}
     </div></section>
     <div className="auth-art" aria-hidden="true" />

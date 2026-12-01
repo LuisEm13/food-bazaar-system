@@ -14,7 +14,7 @@ export default function AuthCallback() {
     if (signupConfirmation) {
       return <Navigate replace to="/sign-up" state={{ signupError: 'This verification link is invalid or expired. Request a new link to continue.' }} />;
     }
-    return <Navigate replace to="/login" state={{ signupError: 'This verification link is invalid or expired. Request a new link from the sign-in page.' }} />;
+    return <Navigate replace to="/login" state={{ signupError: 'This verification link is invalid or expired. Open Sign up for a new link.' }} />;
   }
   if (signupConfirmation) {
     return query.get('code')
@@ -24,5 +24,5 @@ export default function AuthCallback() {
   if (auth.recovery) return <Navigate replace to="/reset-password" />;
   if (auth.user && auth.profile?.active) return <Navigate replace to="/" />;
   if (auth.user) return <Navigate replace to="/unauthorized" />;
-  return <Navigate replace to="/login" state={{ signupMessage: 'Sign in to continue. If your email still needs verification, request a new link below.' }} />;
+  return <Navigate replace to="/login" state={{ signupMessage: 'Sign in to continue. If you still need to verify your email, open the link in your inbox.' }} />;
 }

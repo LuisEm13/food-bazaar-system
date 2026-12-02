@@ -62,11 +62,10 @@ export default function BazaarHistory() {
           ['Outstanding Abono',money(summary.outstanding_reimbursements ?? 0)],
         ]} />}
         <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'view', id:event.id })}>View Bazaar Details</button>
-          {admin && <Link className="button secondary" to={'/reports?tab=profit&event=' + event.id}>View financial report</Link>}
           {admin && event.status === 'completed' && <button className="button secondary" onClick={() => create(event.id)}>Use Products for New Bazaar</button>}
           {admin && event.status === 'upcoming' && <button className="button primary" disabled={Boolean(active)} title={active ? 'Complete the current bazaar first' : undefined} onClick={() => setDialog({ mode:'start', id:event.id })}>Start Bazaar</button>}
           {admin && event.status === 'active' && <button className="button primary" onClick={() => setDialog({ mode:'complete', id:event.id })}>Complete Bazaar</button>}
-          {admin && event.inventory_isolated && <button className="text-button" onClick={() => setDialog({ mode:'delete', id:event.id })}>Delete Bazaar</button>}
+          {admin && event.inventory_isolated && <button className="button danger" onClick={() => setDialog({ mode:'delete', id:event.id })}>Delete Bazaar</button>}
         </div>
       </article>;
     })}</div>;
@@ -81,7 +80,7 @@ export default function BazaarHistory() {
         ...(event.profit_deposits?.length ? [['Available Funds','Net profit added']] : [])]}/>
       <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button>
         {Number(event.net_profit)>0 && event.event_date<=day() && !event.profit_deposits?.length && <button className="button secondary" onClick={() => setDialog({ mode:'previous-deposit', id:event.id })}>Add to Available Funds</button>}
-        <button className="text-button" onClick={() => setDialog({ mode:'previous-delete', id:event.id })}>Delete</button>
+        <button className="button danger" onClick={() => setDialog({ mode:'previous-delete', id:event.id })}>Delete</button>
       </div>
     </article>)}</div></section>;
   }}</Load>}

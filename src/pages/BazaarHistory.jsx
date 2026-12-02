@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { deleteEvent, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
+import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
 import { depositPreviousProfit } from '../services/fundsService';
 import { closingValues, inventoryValues } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
@@ -81,6 +81,7 @@ export default function BazaarHistory() {
         ...(event.profit_deposits?.length ? [['Available Funds','Net profit added']] : [])]}/>
       <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button>
         {Number(event.net_profit)>0 && event.event_date<=day() && !event.profit_deposits?.length && <button className="button secondary" onClick={() => setDialog({ mode:'previous-deposit', id:event.id })}>Add to Available Funds</button>}
+        <button className="text-button" onClick={() => setDialog({ mode:'previous-delete', id:event.id })}>Delete</button>
       </div>
     </article>)}</div></section>;
   }}</Load>}
@@ -94,6 +95,13 @@ export default function BazaarHistory() {
     await depositPreviousProfit(previousRecord.id,cash,gcash);
     notify('Net profit added to Available Funds.'); close(); previous.reload();
   }} />}
+  {admin && dialog?.mode === 'previous-delete' && previousRecord && <FormDialog title="Delete Previous Bazaar" submit="Delete Previous Bazaar" danger onClose={close} onSubmit={async () => {
+    await deletePreviousBazaar(previousRecord.id);
+    notify('Previous bazaar deleted.'); close(); previous.reload(); totals.reload();
+  }}>
+    <p className="full"><strong>{previousRecord.name}</strong></p>
+    <p className="notice danger-note full">This permanently deletes this recorded previous bazaar. It can only be deleted if its profit has not been added to Available Funds and it has no capital transfer.</p>
+  </FormDialog>}
   {dialog?.mode === 'create' && <CreateBazaarDialog events={events} requestId={dialog.requestId} sourceEventId={dialog.sourceEventId} onClose={close} onSaved={() => {
     notify('Bazaar created.'); close(); eventsQuery.reload();
   }} />}

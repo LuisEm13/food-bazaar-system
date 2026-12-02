@@ -26,3 +26,4 @@ export const setEventStatus = (id, status) => rpc('transition_bazaar', { p_id: i
 export const listPreviousBazaars = ({ includeDeposits = false } = {}) => rows('previous_bazaar_summaries',
   includeDeposits ? '*,profit_deposits:bazaar_available_funds_ledger(amount,payment_method,movement_date)' : '*', 'event_date');
 export const savePreviousBazaar = (values) => result(supabase.from('previous_bazaar_summaries').upsert(values).select().single());
+export const deletePreviousBazaar = (id) => rpc('delete_previous_bazaar', { p_previous:id });

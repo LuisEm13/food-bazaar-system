@@ -60,7 +60,7 @@ export function trends(data, mode = 'daily') {
   function add(rows, dateKey, key, valueKey) {
     for (const row of rows) {
       const time = timeBucket(row[dateKey],mode);
-      if (!timeline.has(time)) timeline.set(time,{ id:time, label:time, sales:0, expenses:0, cash_expenses:0, reimbursements:0, collected:0, historical_collections:0, capital:0, capital_out:0, orders:0 });
+      if (!timeline.has(time)) timeline.set(time,{ id:time, label:time, sales:0, expenses:0, cash_expenses:0, collected:0, historical_collections:0, capital:0, capital_out:0, orders:0 });
       const point = timeline.get(time);
       point[key] += valueKey ? cents(row[valueKey]) : 1;
     }
@@ -69,7 +69,6 @@ export function trends(data, mode = 'daily') {
   add(data.expenses,'record_date','expenses','amount'); add(data.payments,'paid_at','collected','amount'); add(data.capital,'record_date','capital','amount');
   add(data.previousCollections ?? [],'paid_at','historical_collections','amount');
   add(data.expenses.filter((row) => row.funding_source !== 'personal'),'record_date','cash_expenses','amount');
-  add(data.reimbursements,'payment_date','reimbursements','amount');
   add([...data.transfersOut,...data.returns],'record_date','capital_out','amount');
-  return [...timeline.values()].sort((a,b) => a.id.localeCompare(b.id)).map((row) => ({ ...row, sales:amount(row.sales), expenses:amount(row.expenses), cash_expenses:amount(row.cash_expenses), reimbursements:amount(row.reimbursements), collected:amount(row.collected), historical_collections:amount(row.historical_collections), capital:amount(row.capital), capital_out:amount(row.capital_out) }));
+  return [...timeline.values()].sort((a,b) => a.id.localeCompare(b.id)).map((row) => ({ ...row, sales:amount(row.sales), expenses:amount(row.expenses), cash_expenses:amount(row.cash_expenses), collected:amount(row.collected), historical_collections:amount(row.historical_collections), capital:amount(row.capital), capital_out:amount(row.capital_out) }));
 }

@@ -132,12 +132,16 @@ try {
   ])).id;
   assertStock(await row(drinkId),10,86.4);
   assert.equal((await summary(first)).outstanding_reimbursements,86.4);
-  const beforeRepayment = (await funds()).cash;
-  assert.equal(beforeRepayment,500);
+  const beforeRepayment = await funds();
+  const bazaarBeforeRepayment = await summary(first);
+  assert.equal(beforeRepayment.cash,500);
   const expense = (await one('select id from public.expenses where purchase_product_id::text=$1',[drinkId])).id;
   await query("select public.record_bazaar_reimbursement($1,$2,30,'Cash','2026-11-30','','')",[randomUUID(),expense]);
-  assert.equal((await summary(first)).outstanding_reimbursements,56.4);
-  assert.equal((await funds()).cash,beforeRepayment-30);
+  const afterCashRepayment = await funds();
+  assert.deepEqual([afterCashRepayment.cash,afterCashRepayment.gcash],[beforeRepayment.cash-30,beforeRepayment.gcash]);
+  assert.deepEqual(await summary(first),{ ...bazaarBeforeRepayment, reimbursement_outflows:30, outstanding_reimbursements:56.4 });
+  assert.equal(afterCashRepayment.movements.expenses?.total,beforeRepayment.movements.expenses?.total);
+  assert.deepEqual(afterCashRepayment.movements.reimbursements,{ cash:-30,gcash:0,total:-30 });
 
   await query("select public.transition_bazaar($1,'active')",[first]);
   assert.ok((await state(first)).started_at);
@@ -194,8 +198,14 @@ try {
   await assert.rejects(catalog({ product_name:'Changed',price:30,low_stock_threshold:5,is_active:true },product),/closed to catalog changes/);
   await query("select public.record_bazaar_payment($1,$2,30,'Cash','',now(),false)",[unpaid,randomUUID()]);
   assert.equal((await summary(first)).unpaid,30);
+  const beforeGCashRepayment = await funds();
+  const bazaarBeforeGCashRepayment = await summary(first);
   await query("select public.record_bazaar_reimbursement($1,$2,56.40,'GCash','2026-11-30','','')",[randomUUID(),expense]);
-  assert.equal((await summary(first)).outstanding_reimbursements,0);
+  const afterGCashRepayment = await funds();
+  assert.deepEqual([afterGCashRepayment.cash,afterGCashRepayment.gcash],[beforeGCashRepayment.cash,beforeGCashRepayment.gcash-56.4]);
+  assert.deepEqual(afterGCashRepayment.movements.expenses,beforeGCashRepayment.movements.expenses);
+  assert.deepEqual(afterGCashRepayment.movements.reimbursements,{ cash:-30,gcash:-56.4,total:-86.4 });
+  assert.deepEqual(await summary(first),{ ...bazaarBeforeGCashRepayment, reimbursement_outflows:86.4, outstanding_reimbursements:0 });
   assert.equal((await summary(first)).purchases,currentSummary.purchases+10);
   const previous = (await one('select public.bazaar_reusable_lineup($1) as products',[first])).products;
   assert.equal(previous.length,2);
@@ -238,6 +248,7 @@ try {
   }
   await close(disposable,{ [disposableProduct]:{ expected:1,action:'keep' } });
   const openingReturn = (await one("select id from public.bazaar_available_funds_ledger where event_id=$1 and kind='opening_return'",[disposable])).id;
+  assert.equal(money((await one('select amount from public.bazaar_available_funds_ledger where id=$1',[openingReturn])).amount),80);
   await db.exec('reset role');
   await assert.rejects(query('delete from public.capital_contributions where opening_return_ledger_id=$1',[openingReturn]),/cannot be edited or voided/);
   await db.exec('set role authenticated');

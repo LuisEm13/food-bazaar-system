@@ -108,7 +108,6 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
     { id:'payments', label:'Collections after refunds', records:scoped.payments, total:summary.collected },
     { id:'historical-payments', label:'Historical balance collections to shared funds', records:scoped.previousCollections, total:sumMoney(scoped.previousCollections,'amount') },
     { id:'expenses', label:'Bazaar-funded expense outflows', records:scoped.expenses.filter((row) => row.funding_source !== 'personal'), total:-sumMoney(scoped.expenses.filter((row) => row.funding_source !== 'personal'),'amount'), outflow:true },
-    { id:'reimbursements', label:'Reimbursements paid', records:scoped.reimbursements, total:-summary.reimbursement_outflows, outflow:true },
   ].map(({ records, outflow, ...row }) => ({
     ...row, cash:(outflow ? -1 : 1)*sumMoney(records.filter((record) => record.method === 'Cash'),'amount'),
     gcash:(outflow ? -1 : 1)*sumMoney(records.filter((record) => record.method === 'GCash'),'amount'),
@@ -140,7 +139,7 @@ function ReportChart({ tab, scoped, timeline, comparison, categories, funds }) {
     const rows = centralizedCashReport(funds).rows.slice(1,-1);
     return <Panel title="Cash and GCash movements"><SeriesChart data={rows} series={[series('cash','Cash'),series('gcash','GCash')]} /></Panel>;
   }
-  if (tab === 'cash') return <Panel title="Inflows and outflows"><SeriesChart data={timeline} series={[series('capital','Capital received'),series('collected','Order collections'),series('historical_collections','Historical balance collections'),series('cash_expenses','Bazaar-funded expenses'),series('reimbursements','Reimbursements paid'),series('capital_out','Capital outflows')]} /></Panel>;
+  if (tab === 'cash') return <Panel title="Inflows and outflows"><SeriesChart data={timeline} series={[series('capital','Capital received'),series('collected','Order collections'),series('historical_collections','Historical balance collections'),series('cash_expenses','Bazaar-funded expenses'),series('capital_out','Capital outflows')]} /></Panel>;
   if (tab === 'compare') return <Panel title="Bazaar performance"><SeriesChart data={comparison} nameKey="name" series={[series('sales','Sales revenue'),series('expenses','Expense/Capital')]} /></Panel>;
   return null;
 }
@@ -234,7 +233,7 @@ export default function Reports() {
           <div className="section-heading"><div><h2>{title}</h2><p>{scope}</p></div></div>
           {tab !== 'compare' && <ReportMetrics summary={metrics} />}
           {tab === 'cash' && summary.funds?.configured && <p className="notice">{summary.funds.before_cutoff ? 'The selected dates end before the opening balance.' : `Business-wide movements use the end-of-day opening balance on ${dateOnly(summary.funds.effective_date)}.`}</p>}
-          {tab === 'cash' && eventScope && <p className="muted">Historical balance payments go to shared funds. Choose All bazaars to see their effect on available Cash and GCash.</p>}
+          {tab === 'cash' && eventScope && <p className="muted">Choose All bazaars to see how reimbursements and historical balance collections affect shared Cash and GCash.</p>}
           {!summary.complete_cost && (tab === 'profit' || tab === 'sales') && <p className="notice">Profit is unavailable because one or more sales have no cost-per-serving snapshot.</p>}
           <ReportChart tab={tab} scoped={scoped} timeline={timeline} comparison={comparison} categories={data.categories} funds={summary.funds} />
           {tab === 'inventory' && !eventScope && !from && !to && <Panel title="Current stock"><DataTable rows={data.products} pageSize={printing ? Math.max(1,data.products.length) : 15} columns={[{ key:'product_name',label:'Product' },{ key:'stock',label:'Available servings' }]} /></Panel>}

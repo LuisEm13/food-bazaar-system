@@ -30,6 +30,7 @@ function PayForm({ payable, onClose, onSaved }) {
     });
     onSaved();
   }}>
+    <p className="notice full">This payment comes from Overall Cash or Overall GCash based on the selected payment method.</p>
     <Field label="Contributor name"><input value={payable.contributor} readOnly /></Field>
     <Field label="Outstanding amount"><input value={money(payable.remaining)} readOnly /></Field>
     <Field label="Amount to reimburse (₱)"><input name="amount" type="number" min="0.01" max={payable.remaining} step="0.01" defaultValue={payable.remaining} required /></Field>

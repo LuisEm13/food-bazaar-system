@@ -31,6 +31,7 @@ const capital = [
 const expenses = [70,60,200,80,78].map((amount) => ({
   id:randomUUID(), event_id:event.id, record_date:event.event_date, accounting_type:'stock_purchase', funding_source:'capital', method:'Cash', amount,
 }));
+const reimbursement = { id:randomUUID(), expense_id:expenses[0].id, payment_date:event.event_date, method:'GCash', amount:30 };
 const previous = { id:randomUUID(), customer_id:customer.id, bazaar_date:'2022-10-01', created_at:stamp,
   opening_balance:50,collected:0,balance:50,status:'unpaid' };
 const balances = [previous];
@@ -65,13 +66,17 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'bazaar_opening_funds') return respond([opening]);
   if (key === 'capital_contributions') return respond(capital);
   if (key === 'expenses') return respond(expenses);
+  if (key === 'bazaar_reimbursement_payments') return respond([reimbursement]);
   if (key === 'bazaar_previous_receivables') return respond(balances);
   if (key === 'bazaar_previous_collections') return respond(collections);
   if (key === 'bazaar_financial_summary') return respond(request.postDataJSON().p_event === event.id
     ? { ...report, capital:1000, expenses:488, profit:113.20,
       cash:event.status === 'completed' ? 100 : 612, available:event.status === 'completed' ? 100 : 612,
       capital_returns:event.status === 'completed' ? 512 : 0 } : report);
-  if (key === 'bazaar_available_funds') return respond({ cash:0,gcash:70,available:70,movements:{ 'historical collections':{ cash:0,gcash:70,total:70 } } });
+  if (key === 'bazaar_available_funds') return respond({ cash:0,gcash:40,available:40,movements:{
+    'historical collections':{ cash:0,gcash:70,total:70 },
+    reimbursements:{ cash:0,gcash:-30,total:-30 },
+  } });
   if (key === 'save_previous_history_balance') {
     const data = request.postDataJSON();
     calls.push({ key,data });
@@ -215,6 +220,11 @@ try {
   await page.getByRole('cell',{ name:'Historical balance collection',exact:true }).first().waitFor();
   await page.getByRole('button',{ name:'Cash Flow Report',exact:true }).click();
   await page.getByRole('cell',{ name:'Historical balance collections',exact:true }).waitFor();
+  const reimbursementRow = page.getByRole('row').filter({ hasText:'Reimbursements paid' });
+  await reimbursementRow.getByRole('cell',{ name:/30\.00/ }).first().waitFor();
+  await page.getByLabel('Bazaar date').selectOption(event.id);
+  await page.getByRole('cell',{ name:'Bazaar-funded expense outflows',exact:true }).waitFor();
+  assert.equal(await reimbursementRow.count(),0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   assert.deepEqual(errors,[]);
   console.log('Passed: floating Payments actions, receipt, balance entry, allocation, history, Customers, and reports at width ' + width + '.');

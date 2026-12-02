@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
+import { listPreviousBazaars } from '../services/bazaarService';
 import { savePreviousBalance, recordPreviousPayment, voidPreviousBalance } from '../services/previousBalanceService';
 import { amount, cents, indexBy, labelFor, sumMoney } from '../utils/calculations';
-import { day, dateOnly, dateTime, fromLocal, localTime } from '../utils/formatDate';
+import { dateOnly, dateTime, fromLocal, localTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { Dialog } from './ConfirmDialog';
 import CustomerName from './CustomerName';
 import DataTable from './DataTable';
 import { PaymentDetailsFields } from './PaymentDialog';
 import RowActions from './RowActions';
-import { Details, Field, FormDialog, Select, Status } from './Ui';
+import { Details, Field, FormDialog, Load, Select, Status } from './Ui';
 
 const maxMoney = 999999999999.99;
 const moneyInput = { type:'number', min:0, max:maxMoney, step:'0.01', required:true };
@@ -28,27 +30,27 @@ function paymentPreview(targets, paidAmount) {
   return preview;
 }
 
-function BalanceForm({ row, customers, events, onClose, onSave }) {
+function BalanceForm({ row, customers, onClose, onSave }) {
+  const previous = useData(listPreviousBazaars);
   const [id] = useState(() => row?.id ?? crypto.randomUUID());
   const [customer, setCustomer] = useState(() => customers.find((person) => person.id === row?.customer_id));
   const [name, setName] = useState('');
   const [customerMode, setCustomerMode] = useState('existing');
-  const [eventId, setEventId] = useState(row?.event_id ?? '');
+  const [previousId, setPreviousId] = useState(row?.previous_bazaar_id ?? '');
   const [detailed, setDetailed] = useState(row?.original_amount != null);
   const [original, setOriginal] = useState(row?.original_amount ?? '');
   const [previouslyPaid, setPreviouslyPaid] = useState(row?.previously_paid ?? '0');
   const [opening, setOpening] = useState(row?.opening_balance ?? '');
-  const completed = events.filter((event) => event.status === 'completed');
-  const eventDate = completed.find((event) => event.id === eventId)?.event_date;
   const calculated = amount(cents(original) - cents(previouslyPaid));
 
   async function submit(form) {
     if (!customer && customerMode !== 'new') throw new Error('Select an existing customer or choose to create one.');
+    if (!row && !previous.data?.some((bazaar) => bazaar.id === previousId)) throw new Error('Choose a record from Previous Bazaars.');
     const remaining = detailed ? calculated : Number(opening);
     if (remaining <= 0) throw new Error('The outstanding balance must be greater than zero.');
     await savePreviousBalance({
       p_id:id, p_customer:customer?.id ?? null, p_customer_name:customer ? null : name,
-      p_event:eventId || null, p_date:eventDate || form.get('date'), p_original:detailed ? original : null,
+      p_previous:previousId || null, p_original:detailed ? original : null,
       p_previously_paid:detailed ? previouslyPaid : 0, p_opening:remaining,
       p_notes:String(form.get('notes')).trim(), p_items:String(form.get('items')).trim(),
       p_reason:row ? String(form.get('reason')).trim() : null,
@@ -65,10 +67,14 @@ function BalanceForm({ row, customers, events, onClose, onSave }) {
         <CustomerName customers={customers} value={name} onType={(value) => { setName(value); setCustomer(undefined); }}
           onSelect={(person) => { setCustomer(person); setName(person.name); }} />}
     </>}
-    <Select label="Completed bazaar" empty="Enter a historical date" options={completed.map((event) => [event.id,event.name])}
-      value={eventId} disabled={Number(row?.collected) > 0} onChange={(event) => setEventId(event.target.value)} />
-    <Field label="Original bazaar date"><input key={eventId} type="date" name="date" defaultValue={eventDate ?? row?.bazaar_date}
-      max={day()} readOnly={Boolean(eventDate) || Number(row?.collected) > 0} required /></Field>
+    <div className="full">
+      <Load query={previous}>{(bazaars) => <>
+        <Select label="Previous Bazaar" empty={row ? 'Keep original bazaar · ' + dateOnly(row.bazaar_date) : 'Select a previous bazaar'}
+          options={bazaars.map((bazaar) => [bazaar.id,bazaar.name + ' · ' + dateOnly(bazaar.id === row?.previous_bazaar_id ? row.bazaar_date : bazaar.event_date)])}
+          value={previousId} disabled={Number(row?.collected) > 0} required={!row} onChange={(event) => setPreviousId(event.target.value)} />
+        {!row && !bazaars.length && <p className="muted">Add a Previous Bazaar in Bazaar History first.</p>}
+      </>}</Load>
+    </div>
     <Select label="Amount details" value={detailed ? 'detailed' : 'opening'}
       options={[[ 'opening','Outstanding balance only' ],['detailed','Original amount and previously paid']]}
       onChange={(event) => setDetailed(event.target.value === 'detailed')} />
@@ -127,7 +133,7 @@ export function PreviousBalanceTable({ rows, customers, events, onAction, action
   return <DataTable rows={rows} empty="No matching imported previous balances" columns={[
     { key:'customer', label:'Customer', render:(row) => names.get(row.customer_id)?.name },
     { key:'bazaar_date', label:'Original bazaar date', render:(row) => dateOnly(row.bazaar_date) },
-    { key:'event', label:'Recorded bazaar', render:(row) => events.find((event) => event.id === row.event_id)?.name || 'Historical date' },
+    { key:'event', label:'Recorded bazaar', render:(row) => row.previous_bazaar_name || events.find((event) => event.id === row.event_id)?.name || 'Historical date' },
     { key:'created_at', label:'Entered at', render:(row) => dateTime(row.created_at) },
     { key:'opening_balance', label:'Opening receivable', render:(row) => money(row.opening_balance) },
     { key:'collected', label:'Collected since entry', render:(row) => money(row.collected) },
@@ -149,14 +155,14 @@ export function PreviousBalanceTable({ rows, customers, events, onAction, action
   ]} />;
 }
 
-export function PreviousBalanceDialog({ action, data, events, onClose, onChanged }) {
+export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
   const admin = useAuth().profile.role === 'admin';
   const notify = useToast();
   const row = data.previousBalances.find((entry) => entry.id === action.id);
   const name = data.customers.find((entry) => entry.id === row?.customer_id)?.name;
   const saved = (message) => { notify(message); onClose(); onChanged(); };
   if (admin && (action.mode === 'add' || (action.mode === 'edit' && row))) {
-    return <BalanceForm key={row?.id || 'new'} row={row} customers={data.customers} events={events} onClose={onClose} onSave={saved} />;
+    return <BalanceForm key={row?.id || 'new'} row={row} customers={data.customers} onClose={onClose} onSave={saved} />;
   }
   if (!row) return null;
   if (admin && action.mode === 'pay') return <PreviousPayment row={row} balances={data.previousBalances} name={name} onClose={onClose} onSave={saved} />;
@@ -168,7 +174,8 @@ export function PreviousBalanceDialog({ action, data, events, onClose, onChanged
   if (action.mode !== 'history') return null;
   return <Dialog title="Previous Balance Payment History" onClose={onClose} wide>
     <Details entries={[
-      ['Customer',name], ['Original bazaar date',dateOnly(row.bazaar_date)], ['Entered at',dateTime(row.created_at)],
+      ['Customer',name], ...(row.previous_bazaar_name ? [['Previous Bazaar',row.previous_bazaar_name]] : []),
+      ['Original bazaar date',dateOnly(row.bazaar_date)], ['Entered at',dateTime(row.created_at)],
       ['Original amount',row.original_amount == null ? 'Unknown' : money(row.original_amount)],
       ['Previously paid',row.original_amount == null ? 'Unknown' : money(row.previously_paid)],
       ['Opening receivable',money(row.opening_balance)], ['Collected since entry',money(row.collected)],

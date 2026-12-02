@@ -103,7 +103,7 @@ export default function Payments() {
           {filter.source !== 'current' && <><h2 className="section-label">Imported Previous Balances</h2>
             <PreviousBalanceTable actionMenu rows={imports.filter(matchesTab)} customers={data.customers} events={events} onAction={setPrevious} /></>}
         </>}
-        {previous && <PreviousBalanceDialog action={previous} data={data} events={events} onClose={() => setPrevious(null)} onChanged={query.reload} />}
+        {previous && <PreviousBalanceDialog action={previous} data={data} onClose={() => setPrevious(null)} onChanged={query.reload} />}
         {selected && (detail.payment ? <Dialog title="Payment receipt" onClose={() => setDetail(null)}><Receipt sale={selected} payment={detail.payment} /><div className="form-actions"><button className="button primary" onClick={() => window.print()}>Print receipt</button></div></Dialog> :
           <OrderDetails key={selected.id + detail.mode} sale={selected} payments={data.payments} customers={data.customers} recorders={data.recorders} initial={detail.mode} onClose={() => setDetail(null)} onSaved={query.reload} />)}
       </>;

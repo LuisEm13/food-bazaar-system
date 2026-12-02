@@ -19,6 +19,7 @@ const session = {
 };
 const customer = { id:randomUUID(), name:'Alex Fixture', archived:false, created_at:stamp };
 const event = { id:randomUUID(), name:'Bazaar · Nov 1, 2022', event_date:'2022-11-01', status:'completed', created_at:stamp };
+const summary = { id:randomUUID(), name:'November 29', event_date:'2022-11-01', recording_method:'profit_only', net_profit:4000 };
 const sale = { id:randomUUID(), order_no:15, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
   total:50, amount_paid:15, balance:35, status:'partial', sale_items:[] };
 const payment = { id:randomUUID(), sale_id:sale.id, event_id:event.id, paid_at:stamp, amount:15, method:'Cash' };
@@ -43,16 +44,17 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'system_settings') return respond({ id:true,system_name:'KKC Food Bazaar' });
   if (key === 'customers') return respond([customer]);
   if (key === 'bazaar_events') return respond([event]);
+  if (key === 'previous_bazaar_summaries') return respond([summary]);
   if (key === 'sales') return respond([sale]);
   if (key === 'payments') return respond([payment]);
   if (key === 'bazaar_previous_receivables') return respond(balances);
   if (key === 'bazaar_previous_collections') return respond(collections);
   if (key === 'bazaar_financial_summary') return respond(report);
   if (key === 'bazaar_available_funds') return respond({ cash:0,gcash:70,available:70,movements:{ 'historical collections':{ cash:0,gcash:70,total:70 } } });
-  if (key === 'save_previous_bazaar_balance') {
+  if (key === 'save_previous_history_balance') {
     const data = request.postDataJSON();
     calls.push({ key,data });
-    balances.push({ id:data.p_id,customer_id:data.p_customer,event_id:data.p_event,bazaar_date:data.p_date,
+    balances.push({ id:data.p_id,customer_id:data.p_customer,previous_bazaar_id:summary.id,previous_bazaar_name:summary.name,bazaar_date:summary.event_date,
       original_amount:Number(data.p_original),previously_paid:Number(data.p_previously_paid),opening_balance:data.p_opening,
       notes:data.p_notes,purchased_items:data.p_items,collected:0,balance:data.p_opening,status:'partial',created_at:stamp });
     return respond(data.p_id);
@@ -97,7 +99,10 @@ try {
   const add = page.getByRole('dialog',{ name:'Add Previous Balance' });
   await add.getByRole('combobox',{ name:'Customer name' }).fill('Al');
   await add.getByRole('option',{ name:'Alex Fixture' }).click();
-  await add.getByLabel('Completed bazaar').selectOption(event.id);
+  const bazaar = add.getByRole('combobox',{ name:'Previous Bazaar',exact:true });
+  await bazaar.selectOption(summary.id);
+  assert.deepEqual(await bazaar.locator('option').allTextContents(),['Select a previous bazaar','November 29 · Nov 1, 2022']);
+  assert.equal(await add.locator('input[type=date]').count(),0);
   await add.getByLabel('Amount details').selectOption('detailed');
   await add.getByLabel('Original amount (PHP)').fill('100');
   await add.getByLabel('Previously paid (PHP)').fill('20');
@@ -106,7 +111,8 @@ try {
   await add.getByRole('button',{ name:'Save Previous Balance' }).click();
   await add.waitFor({ state:'hidden' });
   const created = calls[0].data;
-  assert.deepEqual([created.p_customer,created.p_event,created.p_date,created.p_opening],[customer.id,event.id,event.event_date,80]);
+  assert.deepEqual([created.p_customer,created.p_previous,created.p_opening],[customer.id,summary.id,80]);
+  assert.ok(!('p_date' in created) && !('p_event' in created));
   await page.getByRole('cell',{ name:'₱80.00',exact:true }).first().waitFor();
   await page.getByLabel('Balance source').selectOption('imported');
   assert.equal(await page.getByText('Recorded Bazaar Orders',{ exact:true }).count(),0);
@@ -147,8 +153,9 @@ try {
   await details.getByText('Previous bazaar outstanding',{ exact:true }).waitFor();
   await details.getByRole('cell',{ name:'₱60.00',exact:true }).waitFor();
   await page.goto(app + '/bazaars');
-  await page.getByRole('heading',{ name:'Imported Previous Balances' }).waitFor();
-  await page.getByRole('heading',{ name:'Nov 1, 2022',exact:true }).waitFor();
+  await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
+  await page.getByRole('heading',{ name:summary.name,exact:true }).waitFor();
+  assert.equal(await page.getByRole('heading',{ name:'Imported Previous Balances' }).count(),0);
   await page.goto(app + '/reports?tab=payments');
   await page.getByRole('cell',{ name:'Historical balance collection',exact:true }).first().waitFor();
   await page.getByRole('button',{ name:'Cash Flow Report',exact:true }).click();

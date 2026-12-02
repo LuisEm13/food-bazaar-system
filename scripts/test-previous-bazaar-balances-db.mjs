@@ -122,6 +122,31 @@ export async function testPreviousBazaarBalances(db, admin, staff) {
   assert.equal(result.payments.filter((row) => row.historical).length,4);
   assert.doesNotMatch(JSON.stringify(result),/private|customer_id|recorded_by|receipt_id/i);
   assert.deepEqual((await statement(await selection('New previous balance customer'))).previous_balances,[]);
+
+  await caller(admin);
+  const snapshot = await run("insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit) values('Named historical summary',(now() at time zone 'Asia/Manila')::date,'profit_only',90) returning id as value");
+  const another = await run("insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit) values('Other summary',(now() at time zone 'Asia/Manila')::date,'profit_only',40) returning id as value");
+  const originalDate = await run('select event_date::text as value from public.previous_bazaar_summaries where id=$1',[snapshot]);
+  const saveFromHistory = (id, source, reason = null) => run("select public.save_previous_history_balance($1,$2,null,$3,null,0,20,'','',$4) as value",[id,customer,source,reason]);
+  await assert.rejects(saveFromHistory(randomUUID(),null),/Choose a record/);
+  await assert.rejects(saveFromHistory(randomUUID(),completed),/Choose an available record/);
+  const imported = randomUUID();
+  assert.equal(await saveFromHistory(imported,snapshot),imported);
+  assert.equal(await saveFromHistory(imported,snapshot),imported);
+  assert.deepEqual(await one('select previous_bazaar_id,previous_bazaar_name,bazaar_date::text,event_id from public.bazaar_previous_receivables where id=$1',[imported]),
+    { previous_bazaar_id:snapshot,previous_bazaar_name:'Named historical summary',bazaar_date:originalDate,event_id:null });
+  await assert.rejects(saveFromHistory(randomUUID(),another),/already exists/);
+  await query("update public.previous_bazaar_summaries set name='Corrected title',event_date=event_date-1 where id=$1",[snapshot]);
+  await saveFromHistory(imported,snapshot,'Corrected balance details');
+  assert.equal((await read(imported)).previous_bazaar_name,'Named historical summary');
+  await settle({ id:imported,amount:10 });
+  await assert.rejects(saveFromHistory(imported,another,'Change previous bazaar'),/cannot be changed after a payment/);
+  await query('select public.delete_previous_bazaar($1)',[snapshot]);
+  await saveFromHistory(imported,null,'Keep historical source after deletion');
+  assert.deepEqual(await one('select previous_bazaar_id,previous_bazaar_name,bazaar_date::text,balance::int from public.bazaar_previous_receivables where id=$1',[imported]),
+    { previous_bazaar_id:null,previous_bazaar_name:'Named historical summary',bazaar_date:originalDate,balance:10 });
+  await saveFromHistory(later,null,'Keep date on a legacy balance');
+  assert.equal((await read(later)).previous_bazaar_id,null);
   await db.exec('reset role');
-  console.log('Passed: previous balance imports, duplicate guards, RLS, audit trail, allocation, Cash and GCash cutoff, reporting isolation, and public statements.');
+  console.log('Passed: previous balance imports, Previous Bazaar selection and retained dates, duplicate guards, RLS, audit trail, allocation, funds cutoff, and public statements.');
 }

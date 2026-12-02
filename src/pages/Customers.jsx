@@ -76,7 +76,7 @@ export default function Customers() {
         ]} />{admin && <div className="form-actions"><button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? 'Restore customer' : 'Archive customer'}</button></div>}
       </Dialog>}
       {activeOrder && <OrderDetails sale={activeOrder} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={order.mode} onClose={() => setOrder(null)} onSaved={query.reload} />}
-      {previous && <PreviousBalanceDialog action={previous} data={data} events={events} onClose={() => setPrevious(null)} onChanged={query.reload} />}
+      {previous && <PreviousBalanceDialog action={previous} data={data} onClose={() => setPrevious(null)} onChanged={query.reload} />}
       </>;
     }}</Load>
   </>;

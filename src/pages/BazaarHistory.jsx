@@ -9,7 +9,6 @@ import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBaz
 import { depositPreviousProfit } from '../services/fundsService';
 import { closingValues, inventoryValues } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
-import { previousBalanceHistory } from '../services/previousBalanceService';
 import { Dialog } from '../components/ConfirmDialog';
 import { Details, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from '../components/Ui';
 import { CreateBazaarDialog } from '../components/ProductSetup';
@@ -19,7 +18,6 @@ import DataTable from '../components/DataTable';
 import SalesTable from '../components/SalesTable';
 import ReportMetrics from '../components/ReportMetrics';
 import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '../components/PreviousBazaar';
-import { PreviousBalanceDialog, PreviousBalanceTable } from '../components/PreviousBalance';
 import { OrderDetails } from '../components/OrderDetails';
 import { day, dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
@@ -34,16 +32,13 @@ export default function BazaarHistory() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [dialog, setDialog] = useState(null);
-  const [receivableAction, setReceivableAction] = useState(null);
   const close = () => setDialog(null);
   const loadSummaries = useCallback(() => admin ? compareEvents(events) : Promise.resolve([]),[admin,events]);
   const totals = useData(loadSummaries);
   const loadPrevious = useCallback(() => admin ? listPreviousBazaars({ includeDeposits:true }) : Promise.resolve([]),[admin]);
   const previous = useData(loadPrevious);
-  const receivables = useData(previousBalanceHistory);
   const previousRecord = previous.data?.find((item) => item.id === dialog?.id);
   const showPrevious = admin && (!status || status === 'completed');
-  const showReceivables = !status || status === 'completed';
   const selected = events.find((item) => item.id === dialog?.id);
   const create = (sourceEventId) => setDialog({ mode:'create', requestId:crypto.randomUUID(), sourceEventId });
   return <><Header title="Bazaar History" subtitle="Start a bazaar, review past events, and trace their sales and collections.">
@@ -54,7 +49,6 @@ export default function BazaarHistory() {
     const visible = events.filter((event) => matches(search,event.name,event.event_date,event.legacy_name) && (!status || status === event.status));
     if (!visible.length) {
       if (showPrevious && (previous.loading || previous.data?.some((event) => matches(search,event.name)))) return null;
-      if (showReceivables && (receivables.loading || receivables.data?.previousBalances.some((row) => matches(search,row.bazaar_date,dateOnly(row.bazaar_date))))) return null;
       return <EmptyState title="No matching bazaars">{admin ? 'Add a bazaar or record a previous one.' : 'Events will appear when an administrator creates them.'}</EmptyState>;
     }
     return <div className="event-grid">{visible.map((event) => {
@@ -89,20 +83,6 @@ export default function BazaarHistory() {
         <button className="button danger" onClick={() => setDialog({ mode:'previous-delete', id:event.id })}>Delete</button>
       </div>
     </article>)}</div></section>;
-  }}</Load>}
-  {showReceivables && <Load query={receivables}>{(data) => {
-    const groups = groupBy(data.previousBalances.filter((row) =>
-      matches(search,row.bazaar_date,dateOnly(row.bazaar_date),events.find((event) => event.id === row.event_id)?.name)),'bazaar_date');
-    if (!groups.size) return null;
-    return <section>
-      <div className="section-heading"><h2>Imported Previous Balances</h2></div>
-      {[...groups].map(([date,rows]) => <section key={date}>
-        <h3 className="section-label">{dateOnly(date)}</h3>
-        <PreviousBalanceTable rows={rows} customers={data.customers} events={events} onAction={setReceivableAction} />
-      </section>)}
-      {receivableAction && <PreviousBalanceDialog action={receivableAction} data={data} events={events}
-        onClose={() => setReceivableAction(null)} onChanged={receivables.reload} />}
-    </section>;
   }}</Load>}
   {dialog?.mode === 'previous-edit' && <PreviousBazaarForm record={previousRecord} onClose={close} onSave={async (values) => {
     await savePreviousBazaar({ ...values, id:previousRecord?.id ?? dialog.requestId });

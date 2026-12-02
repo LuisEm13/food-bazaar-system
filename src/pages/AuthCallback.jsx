@@ -18,10 +18,11 @@ export default function AuthCallback() {
   }
   if (signupConfirmation) {
     return query.get('code')
-      ? <Navigate replace to="/login" state={{ signupMessage: 'Email verified. Sign in to continue.' }} />
+      ? <Navigate replace to="/login" state={{ signupMessage: 'Email verified. You can access the system after an administrator approves your registration.' }} />
       : <Navigate replace to="/sign-up" state={{ signupError: 'Open the verification link from your email to continue.' }} />;
   }
   if (auth.recovery) return <Navigate replace to="/reset-password" />;
+  if (auth.profile?.approval_status === 'pending') return <Navigate replace to="/account-pending" />;
   if (auth.user && auth.profile?.active) return <Navigate replace to="/" />;
   if (auth.user) return <Navigate replace to="/unauthorized" />;
   return <Navigate replace to="/login" state={{ signupMessage: 'Sign in to continue. If you still need to verify your email, open the link in your inbox.' }} />;

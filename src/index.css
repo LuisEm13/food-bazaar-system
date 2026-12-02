@@ -61,6 +61,9 @@ legend { font-family: var(--font-display); font-size: .96rem; font-weight: 600; 
 .sidebar.collapsed .brand { justify-content: center; }
 .sidebar.collapsed .sidebar-toggle { position: absolute; right: -26px; bottom: -13px; background: var(--red-deep); transform: rotate(180deg); z-index: 2; }
 .sidebar.collapsed nav a,.sidebar.collapsed .sidebar-footer button { justify-content: center; padding-inline: 0; }
+.sidebar nav a:has(.sidebar-pending) { position: relative; }
+.sidebar nav .sidebar-pending { margin-left: auto; padding: 2px 6px; border-radius: 10px; color: #4f160b; background: #fff0cc; font-size: .7rem; font-weight: 800; }
+.sidebar.collapsed nav .sidebar-pending { display: block; position: absolute; top: 2px; right: 1px; padding: 1px 4px; }
 .mobile-menu,.mobile-close,.mobile-backdrop { display: none !important; }
 .workspace { min-width: 0; }
 .topbar { z-index: 10; position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--line); height: var(--topbar); padding: 0 clamp(14px, 3vw, 36px); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -366,6 +369,15 @@ form > .notice { margin-top: 11px; }
 .remember-me input { flex: none; width: 17px; height: 17px; min-height: 0; padding: 0; accent-color: var(--red-deep); }
 .back-link { display: inline-flex; gap: 6px; align-items: center; margin-top: 15px; }
 .auth-art { display: none; }
+.registration-card .button { width: 100%; margin-top: 8px; }
+.registration-card-icon { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; margin-bottom: 9px; border-radius: 10px; background: var(--color-cream); color: var(--red-deep); }
+.registration-card .details { margin-top: 14px; }
+.registration-card .notice { margin-top: 10px; text-align: left; }
+.registration-account-email { margin: 0 0 10px; overflow-wrap: anywhere; font-weight: 650; }
+.user-actions { min-width: 130px; max-width: 235px; gap: 0 10px; }
+.status.status-approved,.status.status-sent { background: #e1f4e4; color: #18552e; }
+.status.status-pending,.status.status-queued,.status.status-sending { background: #ffebba; color: #774400; }
+.status.status-rejected,.status.status-suspended,.status.status-failed { background: #fce3e3; color: var(--red-deep); }
 .customer-login-access { display: grid; gap: 8px; margin-top: 16px; }
 .customer-login-divider { display: flex; align-items: center; gap: 10px; color: var(--ink-muted); font-size: .78rem; font-weight: 650; }
 .customer-login-divider::before,.customer-login-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }

@@ -21,6 +21,9 @@ const BazaarHistory = lazy(() => import('./pages/BazaarHistory'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Settings = lazy(() => import('./pages/Settings'));
 const CustomerBalance = lazy(() => import('./pages/CustomerBalance'));
+const AccountApproval = lazy(() => import('./pages/AccountApproval'));
+const AccountPending = lazy(() => import('./pages/AccountPending'));
+const UserManagement = lazy(() => import('./pages/UserManagement'));
 
 function FinanceRedirect({ tab }) {
   const { search } = useLocation();
@@ -42,6 +45,8 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<Login key="login" />} />
               <Route path="/check-balance" element={<CustomerBalance />} />
+              <Route path="/account-pending" element={<AccountPending />} />
+              <Route path="/account-approval" element={<AccountApproval />} />
               <Route path="/auth/callback" element={<AuthCallback />} />
               <Route path="/sign-up" element={<Login key="signup" mode="signup" />} />
               <Route path="/forgot-password" element={<Login key="forgot" mode="forgot" />} />
@@ -58,6 +63,9 @@ export default function App() {
                   <Route path="payments" element={<Payments />} />
                   <Route path="bazaars" element={<BazaarHistory />} />
                   <Route path="settings" element={<Settings />} />
+                  <Route element={<ProtectedRoute superAdmin />}>
+                    <Route path="users" element={<UserManagement />} />
+                  </Route>
 
                   <Route element={<ProtectedRoute admin />}>
                     <Route path="finance" element={<Finance />} />

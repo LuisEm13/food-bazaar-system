@@ -17,15 +17,20 @@ On Windows PowerShell with script execution disabled, use `npm.cmd` for these co
 
 ## Supabase authentication
 
-The app uses native Supabase email/password authentication. Signup asks for full name, email, password, and password confirmation. Login uses email and password. Email confirmation returns to `/auth/callback`; password recovery returns to `/reset-password`. **Remember me** keeps the session across browser visits. With the box unchecked, the session stays in the current tab. Protected routes require an active administrator profile.
+The app uses native Supabase email/password authentication. Signup asks for full name, email, password, and password confirmation. Email confirmation returns to `/auth/callback` and password recovery returns to `/reset-password`. **Remember me** keeps the session across visits. A management account needs both a verified email and administrator approval. Approved Staff can use staff features. Administrators retain finance and settings permissions.
 
 1. In **Authentication → Sign In / Providers**, enable Email and require email confirmation. Use your configured Custom SMTP for verification and password recovery messages.
 2. In **Authentication → URL Configuration**, allow `http://localhost:5173/auth/callback` and `http://localhost:5173/reset-password`. Add the equivalent paths for the deployed app origin, such as `https://your-app.vercel.app/auth/callback` and `https://your-app.vercel.app/reset-password`.
-3. Apply the [verified administrator registration migration](database/migrations/20261130063000_verified_admin_registration.sql) before enabling signups in Supabase Auth. It restricts new accounts to approved email addresses and requires verification before granting access to business records.
-4. In **Settings → Users**, approve each new administrator's email address. They can then use **Sign up** and verify their email. For a fresh database with no administrator, the database owner can add the first owner's exact, lowercase email to `public.bazaar_signup_emails` before signup.
-5. For a first database install, run [database/preflight.sql](database/preflight.sql), then [database/schema.sql](database/schema.sql) as the database owner, followed by [the profile/auth migration](database/migrations/20261130010000_username_auth.sql) and the verified administrator registration migration above.
+3. Keep **Confirm email** on and set suitable signup and mail quotas in **Authentication → Rate Limits**. The app uses the native signup, verification, and recovery limits. [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits)
+4. For an upgrade, follow the account registration approval rollout below. For a fresh database, apply the canonical migrations in chronological order with `20261130_bazaar_system.sql` first, and appoint the first verified owner through the SQL in the rollout guide.
 
 Verified administrators can add and edit business records. Removal uses each module's existing archive, cancellation, or void workflow to preserve inventory and financial history.
+
+## Account registration approval
+
+New registrations appear at **User Management** and receive a native verification email. A separate mail worker sends the review request to the configured super administrator. The administrator can open either link to preview the request, sign in when necessary, and confirm the decision. Approving an account assigns Staff access. Approval and email verification are independent. User Management also supports suspension, reactivation, role changes, email retries, and removal.
+
+The [registration approval rollout guide](database/REGISTRATION_APPROVAL_ROLLOUT.md) covers the schema migration, first super administrator, SMTP secrets, worker schedule, API routes, and verification steps.
 
 ## Operations and reporting
 

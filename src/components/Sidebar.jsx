@@ -1,17 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { BookOpen, Boxes, ChartNoAxesColumnIncreasing, ChevronLeft, CreditCard, Wallet, LayoutDashboard, LogOut, ReceiptText, Settings, ShoppingBag, Users, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
+import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { signOut } from '../services/authService';
+import { pendingRegistrationCount, registrationChanged } from '../services/registrationService';
 import logo from '../assets/LOGO.png';
 
 const links = [
   ['/', 'Dashboard', LayoutDashboard], ['/orders/new', 'New Order', ShoppingBag], ['/transactions', 'Transactions', ReceiptText],
   ['/customers', 'Customers', Users], ['/products', 'Products & Inventory', Boxes], ['/finance', 'Capital & Expenses', Wallet, true],
   ['/payments', 'Payments & Unpaid Orders', CreditCard],
-  ['/bazaars', 'Bazaar History', BookOpen], ['/reports', 'Sales & Financial Reports', ChartNoAxesColumnIncreasing, true], ['/settings', 'Settings', Settings],
+  ['/bazaars', 'Bazaar History', BookOpen], ['/reports', 'Sales & Financial Reports', ChartNoAxesColumnIncreasing, true],
+  ['/users', 'User Management', Users, 'super'], ['/settings', 'Settings', Settings],
 ];
 
 export default function Sidebar({ collapsed, toggle, mobileOpen, close }) {
@@ -25,6 +28,15 @@ export default function Sidebar({ collapsed, toggle, mobileOpen, close }) {
   }, [mobileOpen, close]);
   const { settings } = useBazaar();
   const { profile } = useAuth();
+  const superAdmin = profile.is_super_admin === true;
+  const loadPending = useCallback(() => superAdmin ? pendingRegistrationCount() : Promise.resolve(0),[superAdmin]);
+  const { data:pending, reload:reloadPending } = useData(loadPending);
+  useEffect(() => {
+    if (!superAdmin) return;
+    const timer = window.setInterval(reloadPending,60_000);
+    window.addEventListener(registrationChanged,reloadPending);
+    return () => { window.clearInterval(timer); window.removeEventListener(registrationChanged,reloadPending); };
+  },[superAdmin,reloadPending]);
   const notify = useToast();
   const navigate = useNavigate();
   async function logout() {
@@ -38,9 +50,13 @@ export default function Sidebar({ collapsed, toggle, mobileOpen, close }) {
         <button className="sidebar-toggle" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><ChevronLeft size={16} /></button>
         <button ref={closeButton} className="mobile-close icon-button" onClick={close} aria-label="Close navigation"><X size={20} /></button>
       </div>
-      <nav aria-label="Main navigation">{links.filter(([, , , restricted]) => !restricted || profile.role === 'admin').map(([to, label, Icon]) => (
-        <NavLink end={to === '/'} to={to} key={to} onClick={close} title={label}><Icon size={19} /><span>{label}</span></NavLink>
-      ))}</nav>
+      <nav aria-label="Main navigation">{links.filter(([, , , restricted]) => restricted === 'super' ? superAdmin : !restricted || profile.role === 'admin').map(([to, label, Icon]) => {
+        const showCount = to === '/users' && pending > 0;
+        const title = label + (showCount ? ' (' + pending + ' pending)' : '');
+        return <NavLink end={to === '/'} to={to} key={to} onClick={close} title={title} aria-label={title}>
+          <Icon size={19} /><span>{label}</span>{showCount && <span className="sidebar-pending">{pending}</span>}
+        </NavLink>;
+      })}</nav>
       <div className="sidebar-footer"><button onClick={logout} title="Logout"><LogOut size={19} /><span>Logout</span></button></div>
     </aside></>;
 }

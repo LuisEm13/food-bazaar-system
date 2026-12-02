@@ -1,7 +1,7 @@
-import { signInWithPersistence, signupConfirmationFragment, supabase } from '../lib/supabase';
+import { appUrl, signInWithPersistence, signupConfirmationFragment, supabase } from '../lib/supabase';
 import { result, rpc, rows } from './api';
 
-const authCallback = () => `${window.location.origin}/auth/callback`;
+const authCallback = () => appUrl('auth/callback');
 const signupCallback = () => authCallback() + signupConfirmationFragment;
 export const verificationCooldownSeconds = 60; // Hosted Supabase Auth smtp_max_frequency.
 
@@ -55,7 +55,7 @@ export const resendSignupVerification = (email) => result(supabase.auth.resend({
 export const signOut = (options) => result(supabase.auth.signOut(options));
 export const requestReset = (email) => result(supabase.auth.resetPasswordForEmail(
   email.trim().toLowerCase(),
-  { redirectTo: `${window.location.origin}/reset-password` },
+  { redirectTo: appUrl('reset-password') },
 )).catch((error) => { throw emailDeliveryError(error); });
 export const updateAccount = (values) => result(supabase.auth.updateUser(values, { emailRedirectTo: authCallback() }));
 export const profileFor = (id) => result(supabase.from('profiles').select('*').eq('id', id).maybeSingle());

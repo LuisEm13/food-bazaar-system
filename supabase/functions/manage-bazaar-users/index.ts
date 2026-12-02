@@ -28,9 +28,9 @@ Deno.serve(async (request) => {
   const caller = createClient(url, publishableKey, { auth, global: { headers: { Authorization: authHeader } } });
   const { data: { user }, error: tokenError } = await service.auth.getUser(authHeader.slice(7));
   if (tokenError || !user) return reply({ error: 'Your session has expired. Sign in again.' }, 401);
-  const { data: profile, error: profileError } = await caller.from('profiles').select('role,active').eq('id',user.id).maybeSingle();
-  if (profileError || !profile?.active || profile.role !== 'admin' || !user.email_confirmed_at) {
-    return reply({ error: 'Only verified, active administrators can manage users.' }, 403);
+  const { error: permissionError } = await caller.rpc('pending_registration_count');
+  if (permissionError) {
+    return reply({ error: 'Only verified, active super administrators can manage users.' }, 403);
   }
 
   const body = await request.json().catch(() => null);
@@ -63,13 +63,11 @@ Deno.serve(async (request) => {
   }
   const { data, error } = await service.auth.admin.inviteUserByEmail(email, {
     data: { display_name: name },
-    redirectTo: new URL('/reset-password',appUrl).href,
+    redirectTo: new URL('reset-password',appUrl.replace(/\/?$/,'/')).href,
   });
   if (error || !data.user) {
     const message = error?.code === 'email_exists' || error?.code === 'user_already_exists' ? 'That account already exists. Review its access in Settings.' : 'Supabase could not send the invitation. Check email provider settings and try again.';
     return reply({ error: message }, error?.code === 'over_email_send_rate_limit' ? 429 : 400);
   }
-  const { error: accessError } = await caller.rpc('set_user_access', { p_id:data.user.id, p_role:'admin', p_active:true });
-  if (accessError) return reply({ error: 'Supabase sent the invitation. Review the account status in Settings.' }, 409);
-  return reply({ id:data.user.id }, 201);
+  return reply({ id:data.user.id, approvalStatus:'pending' }, 201);
 });

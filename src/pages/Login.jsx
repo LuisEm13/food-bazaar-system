@@ -11,7 +11,7 @@ import logo from '../assets/LOGO.png';
 
 const copy = {
   login: { title: 'Welcome back', description: 'Sign in to manage your bazaar.', submit: 'Sign in' },
-  signup: { title: 'Sign up', description: 'Create an account and verify your email address to get started.', submit: 'Create account' },
+  signup: { title: 'Sign up', description: 'Create an account, verify your email, and wait for administrator approval.', submit: 'Create account' },
   forgot: { title: 'Forgot your password?', description: 'Enter the email address associated with your account.', submit: 'Send reset link' },
   reset: { title: 'Set your password', description: 'Choose a new password for your bazaar account.', submit: 'Save new password' },
 };
@@ -109,7 +109,13 @@ export default function Login({ mode = 'login' }) {
     return () => request.abort();
   }, [login, rememberMe, auth.loading, auth.user]);
 
-  if ((login || (signUp && !busy)) && !auth.loading && auth.user) return <Navigate replace to={auth.recovery ? '/reset-password' : auth.profile?.active ? (from?.startsWith('/') && !from.startsWith('//') ? from : '/') : '/unauthorized'} />;
+  if ((login || (signUp && !busy)) && !auth.loading && auth.user) {
+    if (auth.recovery) return <Navigate replace to="/reset-password" />;
+    if (auth.profile?.approval_status === 'pending') return <Navigate replace to="/account-pending" />;
+    if (!auth.profile?.active) return <Navigate replace to="/unauthorized" />;
+    const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.includes('\\') ? from : '/';
+    return <Navigate replace to={destination} />;
+  }
 
   function toggleRememberMe(event) {
     const checked = event.target.checked;
@@ -143,6 +149,11 @@ export default function Login({ mode = 'login' }) {
         if (password !== form.get('signup_confirm')) throw new Error('The passwords must match.');
         const { status } = await register(name, email, password);
         if (status === 'verification-requested') startVerificationCooldown(email, verificationCooldownSeconds);
+        if (status !== 'existing') {
+          if (status === 'signed-in') await signOut({ scope:'local' });
+          navigate('/account-pending',{ replace:true, state:{ registeredEmail:email } });
+          return;
+        }
         setNow(Date.now());
         setPendingSignup({ email, status });
         setMessage(signupMessages[status] ?? signupMessages['check-email']);

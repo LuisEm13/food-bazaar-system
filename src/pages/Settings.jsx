@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { deleteUser, listUsers, setProfileEmail, updateAccount, updateName } from '../services/authService';
+import { setProfileEmail, updateAccount, updateName } from '../services/authService';
 import { rows } from '../services/api';
 import { removeBrandingImage, saveSettings } from '../services/settingsService';
 import { productCosts } from '../services/productService';
 import { Dialog } from '../components/ConfirmDialog';
-import { Details, Field, FormDialog, Header, Load, Panel, SearchField, Status, Tabs } from '../components/Ui';
+import { Details, Field, FormDialog, Header, Load, Panel, SearchField, Tabs } from '../components/Ui';
 import CategoryManager from '../components/CategoryManager';
 import DataTable from '../components/DataTable';
 import { dateTime } from '../utils/formatDate';
@@ -32,9 +32,9 @@ export default function Settings() {
   const admin = profile.role === 'admin';
   const [tab,setTab] = useState(admin ? 'General' : 'Account');
   return <><Header title="Settings" subtitle="Manage your account and bazaar preferences." />
-    <Tabs items={admin ? ['General','Account','Users','Product Settings','Bazaar Settings','Data Management'] : ['Account']} value={tab} onChange={setTab} />
+    <Tabs items={admin ? ['General','Account',...(profile.is_super_admin ? ['Users'] : []),'Product Settings','Bazaar Settings','Data Management'] : ['Account']} value={tab} onChange={setTab} />
     {tab === 'Account' && <Account profile={profile} user={user} reload={reloadProfile} />}
-    {admin && tab === 'Users' && <Users self={user.id} />}
+    {profile.is_super_admin && tab === 'Users' && <Navigate replace to="/users" />}
     {admin && tab === 'Product Settings' && <><Load query={settingsQuery}>{(settings) => <Preferences type="stock" settings={settings} reload={settingsQuery.reload} />}</Load><CategoryManager kind="product" /><CategoryManager kind="expense" /></>}
     {admin && ['General','Bazaar Settings'].includes(tab) && <Load query={settingsQuery}>{(settings) => <Preferences key={tab} type={tab === 'General' ? 'general' : 'bazaar'} active={active} settings={settings} reload={settingsQuery.reload} />}</Load>}
     {admin && tab === 'Data Management' && <DataManagement />}
@@ -113,31 +113,6 @@ function Preferences({ type,settings,active,reload }) {
       reload();
       notify('Image removed.');
     }}><p className="full">The {removalName} will be removed from the bazaar. You can upload a replacement in Edit settings.</p></FormDialog>}
-  </Panel>;
-}
-
-function Users({ self }) {
-  const query = useData(listUsers);
-  const notify = useToast();
-  const [search,setSearch] = useState('');
-  const [selected,setSelected] = useState(null);
-  async function confirmDeletion() {
-    await deleteUser(selected.id);
-    setSelected(null);
-    query.reload();
-    notify('User deleted.');
-  }
-  return <Panel title="User management">
-    <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search name or email" /></div>
-    <Load query={query}>{(users) => <DataTable rows={users.filter((user) => matches(search,user.display_name,user.account_email))} columns={[
-      { key:'display_name',label:'Name' },{ key:'account_email',label:'Email' },
-      { key:'active',label:'Status',render:(row) => <Status value={row.active ? 'Active' : 'Inactive'} /> },
-      { key:'role',label:'Access',render:(row) => row.id === self ? `Your ${row.role} account` : row.active ? row.role : 'Pending verification or inactive' },
-      { key:'actions',label:'Actions',render:(row) => row.id !== self && <button type="button" className="button danger" onClick={() => setSelected(row)}>Delete user</button> },
-    ]} />}</Load>
-    {selected && <FormDialog title="Delete user" submit="Delete user" danger onClose={() => setSelected(null)} onSubmit={confirmDeletion}>
-      <p className="full"><strong>{selected.display_name}</strong>{selected.account_email && <> ({selected.account_email})</>} will lose access to this account. Their sales, payments, and audit history will be kept. This action cannot be undone.</p>
-    </FormDialog>}
   </Panel>;
 }
 

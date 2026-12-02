@@ -5,6 +5,7 @@ const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const authKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
 const tabKeyMarker = authKey + '-tab-client';
 export const signupConfirmationFragment = '#signup-confirmation';
+export const appUrl = (path) => new URL(path, new URL(import.meta.env.BASE_URL, window.location.origin)).href;
 
 function browserStorage(name) {
   try {
@@ -46,7 +47,7 @@ function createSessionClient(tabKey, detectSessionInUrl = true) {
 }
 
 let tabKey = tabStore.getItem(tabKeyMarker);
-const signupConfirmation = window.location.pathname === '/auth/callback' &&
+const signupConfirmation = window.location.pathname.replace(/\/$/,'') === new URL(appUrl('auth/callback')).pathname &&
   window.location.hash === signupConfirmationFragment;
 // Supabase verifies the address before redirecting. Leave sign-in to the user.
 export let supabase = createSessionClient(tabKey, !signupConfirmation);

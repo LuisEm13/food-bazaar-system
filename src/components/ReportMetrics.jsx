@@ -1,15 +1,16 @@
 import { Banknote, ChartNoAxesColumnIncreasing, Coins, CreditCard, Hourglass, ReceiptText, ShoppingBag, Wallet } from 'lucide-react';
 import StatCard from './StatCard';
 import { money, number } from '../utils/formatCurrency';
+import { amount, cents } from '../utils/calculations';
 const balanceValue = (value) => value == null ? 'Unavailable' : money(value);
 export default function ReportMetrics({ summary, compact = false }) {
   const metrics = [
     ['Total sales',money(summary.sales),ShoppingBag],
     ['Collected payments',money(summary.collected),CreditCard],
     ['Unpaid balance',money(summary.unpaid),Hourglass,'red'],
-    ...(compact ? [['Total capital',money(summary.capital),Coins]] : []),
     ...(!compact ? [['Remaining capital',money(summary.remaining_capital),Coins]] : []),
-    [compact ? 'Total expenses' : 'Expense/Capital',money(summary.expenses),ReceiptText,'red'],
+    [compact ? 'Total capital and expenses' : 'Expense/Capital',
+      money(compact ? amount(cents(summary.capital) + cents(summary.expenses)) : summary.expenses),ReceiptText,'red'],
     ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit),ChartNoAxesColumnIncreasing,'red'],
     [compact ? 'Orders' : 'Available funds',compact ? number(summary.orders) : balanceValue(summary.available),Wallet],
     [compact ? 'Items sold' : 'Available cash',compact ? number(summary.items) : balanceValue(summary.cash),Banknote],

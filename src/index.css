@@ -374,7 +374,7 @@ form > .notice { margin-top: 11px; }
 .registration-card .details { margin-top: 14px; }
 .registration-card .notice { margin-top: 10px; text-align: left; }
 .registration-account-email { margin: 0 0 10px; overflow-wrap: anywhere; font-weight: 650; }
-.user-action-menu {
+.row-action-menu {
   position: fixed;
   inset: auto;
   left: clamp(8px, calc(var(--action-anchor-right, 8px) - 14rem), max(8px, calc(100vw - 14rem - 8px)));
@@ -387,9 +387,9 @@ form > .notice { margin-top: 11px; }
   background: white;
   box-shadow: 0 8px 24px #55261129;
 }
-.user-action-menu button { display: block; width: 100%; min-height: 38px; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: .84rem; }
-.user-action-menu button:is(:hover,:focus-visible) { background: var(--color-cream); }
-.user-action-menu .user-action-delete { color: var(--red-deep); font-weight: 700; }
+.row-action-menu button { display: block; width: 100%; min-height: 38px; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: .84rem; }
+.row-action-menu button:is(:hover,:focus-visible) { background: var(--color-cream); }
+.row-action-menu .row-action-danger { color: var(--red-deep); font-weight: 700; }
 .status.status-approved,.status.status-sent { background: #e1f4e4; color: #18552e; }
 .status.status-pending,.status.status-queued,.status.status-sending { background: #ffebba; color: #774400; }
 .status.status-rejected,.status.status-suspended,.status.status-failed { background: #fce3e3; color: var(--red-deep); }

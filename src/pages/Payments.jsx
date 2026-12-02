@@ -3,6 +3,7 @@ import { Banknote, HandCoins, Hourglass, Plus, Users, Wallet } from 'lucide-reac
 import { useSearchParams } from 'react-router-dom';
 import { DateRange, EventSelect, Field, Header, Load, SearchField, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
+import RowActions from '../components/RowActions';
 import SalesTable from '../components/SalesTable';
 import { PreviousBalanceDialog, PreviousBalanceTable } from '../components/PreviousBalance';
 import { OrderDetails } from '../components/OrderDetails';
@@ -87,15 +88,20 @@ export default function Payments() {
           { key:'event', label:'Original bazaar', render:(row) => row.balance_id ? dateOnly(row.bazaar_date) : eventName(row.event_id) },
           { key:'collection', label:'Collection bazaar', render:(row) => eventName(row.collection_event_id) },
           { key:'actions', label:'Actions', render:(row) => row.balance_id ?
-            <button className="text-button" onClick={() => setPrevious({ mode:'history', id:row.balance_id })}>View Payment History</button> :
-            <div className="table-actions"><button className="text-button" onClick={() => setDetail({ id:row.sale_id, mode:'view' })}>View order</button><button className="text-button" onClick={() => setDetail({ id:row.sale_id, payment:row })}>Receipt</button></div> },
+            <RowActions label={'Actions for payment from ' + (customerName(row) ?? 'previous balance')} actions={[
+              { label:'View Payment History', onSelect:() => setPrevious({ mode:'history', id:row.balance_id }) },
+            ]} /> :
+            <RowActions label={'Actions for payment on ' + orderNumber(bySale.get(row.sale_id))} actions={[
+              { label:'View order', onSelect:() => setDetail({ id:row.sale_id, mode:'view' }) },
+              { label:'Receipt', onSelect:() => setDetail({ id:row.sale_id, payment:row }) },
+            ]} /> },
         ]} /> : <>
           {filter.source !== 'imported' && <><h2 className="section-label">Recorded Bazaar Orders</h2>
-            <SalesTable compact orders={sales.filter(matchesTab)} empty="No matching orders" events={events} paymentsByOrder={paysBySale}
+            <SalesTable compact actionMenu orders={sales.filter(matchesTab)} empty="No matching orders" events={events} paymentsByOrder={paysBySale}
               source={(sale) => isCurrent(sale) ? 'Current bazaar order' : 'Previous bazaar order'}
               onView={(sale) => setDetail({ id:sale.id, mode:'view' })} onPay={(sale) => setDetail({ id:sale.id, mode:'pay' })} /></>}
           {filter.source !== 'current' && <><h2 className="section-label">Imported Previous Balances</h2>
-            <PreviousBalanceTable rows={imports.filter(matchesTab)} customers={data.customers} events={events} onAction={setPrevious} /></>}
+            <PreviousBalanceTable actionMenu rows={imports.filter(matchesTab)} customers={data.customers} events={events} onAction={setPrevious} /></>}
         </>}
         {previous && <PreviousBalanceDialog action={previous} data={data} events={events} onClose={() => setPrevious(null)} onChanged={query.reload} />}
         {selected && (detail.payment ? <Dialog title="Payment receipt" onClose={() => setDetail(null)}><Receipt sale={selected} payment={detail.payment} /><div className="form-actions"><button className="button primary" onClick={() => window.print()}>Print receipt</button></div></Dialog> :

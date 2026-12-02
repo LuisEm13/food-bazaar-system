@@ -19,6 +19,9 @@ const session = {
 };
 const customer = { id:randomUUID(), name:'Alex Fixture', archived:false, created_at:stamp };
 const event = { id:randomUUID(), name:'Bazaar · Nov 1, 2022', event_date:'2022-11-01', status:'completed', created_at:stamp };
+const sale = { id:randomUUID(), order_no:15, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
+  total:50, amount_paid:15, balance:35, status:'partial', sale_items:[] };
+const payment = { id:randomUUID(), sale_id:sale.id, event_id:event.id, paid_at:stamp, amount:15, method:'Cash' };
 const previous = { id:randomUUID(), customer_id:customer.id, bazaar_date:'2022-10-01', created_at:stamp,
   opening_balance:50,collected:0,balance:50,status:'unpaid' };
 const balances = [previous];
@@ -40,6 +43,8 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'system_settings') return respond({ id:true,system_name:'KKC Food Bazaar' });
   if (key === 'customers') return respond([customer]);
   if (key === 'bazaar_events') return respond([event]);
+  if (key === 'sales') return respond([sale]);
+  if (key === 'payments') return respond([payment]);
   if (key === 'bazaar_previous_receivables') return respond(balances);
   if (key === 'bazaar_previous_collections') return respond(collections);
   if (key === 'bazaar_financial_summary') return respond(report);
@@ -68,8 +73,26 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   return respond([]);
 });
 
+async function openActions(row) {
+  const trigger = row.getByRole('button',{ name:/^Actions for/ });
+  await trigger.evaluate((button) => button.scrollIntoView({ behavior:'instant', block:'center', inline:'nearest' }));
+  const rowLayout = () => row.evaluate((node) => [node.offsetTop,node.offsetHeight,node.closest('.table-card').offsetHeight]);
+  const bounds = await rowLayout();
+  await trigger.click();
+  const menu = row.locator('[popover]:popover-open');
+  await menu.waitFor();
+  assert.deepEqual(await rowLayout(),bounds,'opening Actions should not move the row or resize the card');
+  const overlay = await menu.boundingBox();
+  assert.ok(overlay.x >= 0 && overlay.x + overlay.width <= width,'menu should fit inside the viewport');
+  return menu;
+}
+
 try {
   await page.goto(app + '/payments');
+  const orderMenu = await openActions(page.getByRole('row').filter({ hasText:'KKC-00015' }));
+  await orderMenu.getByRole('button',{ name:'Record payment',exact:true }).waitFor();
+  await page.keyboard.press('Escape');
+  await orderMenu.waitFor({ state:'hidden' });
   await page.getByRole('button',{ name:'Add Previous Balance' }).click();
   const add = page.getByRole('dialog',{ name:'Add Previous Balance' });
   await add.getByRole('combobox',{ name:'Customer name' }).fill('Al');
@@ -87,7 +110,10 @@ try {
   await page.getByRole('cell',{ name:'₱80.00',exact:true }).first().waitFor();
   await page.getByLabel('Balance source').selectOption('imported');
   assert.equal(await page.getByText('Recorded Bazaar Orders',{ exact:true }).count(),0);
-  await page.getByRole('row').filter({ hasText:'Nov 1, 2022' }).getByRole('button',{ name:'Record Payment' }).click();
+  const imported = page.getByRole('row').filter({ hasText:'Nov 1, 2022' });
+  const importedMenu = await openActions(imported);
+  await importedMenu.getByRole('button',{ name:'Void',exact:true }).waitFor();
+  await importedMenu.getByRole('button',{ name:'Record Payment',exact:true }).click();
   const pay = page.getByRole('dialog',{ name:'Record Previous Balance Payment' });
   await pay.getByLabel('Apply payment to').selectOption('oldest');
   await pay.getByLabel('Amount (PHP)').fill('70');
@@ -98,10 +124,23 @@ try {
   await pay.waitFor({ state:'hidden' });
   assert.equal(calls[1].data.p_method,'GCash');
   assert.deepEqual(calls[1].data.p_expected,[{ id:previous.id,amount:50 },{ id:created.p_id,amount:20 }]);
-  await page.getByRole('row').filter({ hasText:'Nov 1, 2022' }).getByRole('button',{ name:'View Payment History' }).click();
+  const paidMenu = await openActions(imported);
+  assert.equal(await paidMenu.getByRole('button',{ name:'Void',exact:true }).count(),0);
+  await paidMenu.getByRole('button',{ name:'View Payment History',exact:true }).click();
   const history = page.getByRole('dialog',{ name:'Previous Balance Payment History' });
   await history.getByRole('cell',{ name:'GCash',exact:true }).waitFor();
   await history.getByText('Private archived note',{ exact:true }).waitFor();
+  await history.getByRole('button',{ name:'Close dialog' }).click();
+  await page.getByLabel('Balance source').selectOption('');
+  await page.getByRole('button',{ name:'All Payments',exact:true }).click();
+  const paymentMenu = await openActions(page.getByRole('row').filter({ hasText:'KKC-00015' }));
+  await paymentMenu.getByRole('button',{ name:'Receipt',exact:true }).click();
+  const receipt = page.getByRole('dialog',{ name:'Payment receipt',exact:true });
+  await receipt.getByText('₱15.00',{ exact:true }).waitFor();
+  await receipt.getByRole('button',{ name:'Close dialog' }).click();
+  const importedPaymentMenu = await openActions(page.getByRole('row').filter({ hasText:'Imported previous balance' }).first());
+  await importedPaymentMenu.getByRole('button',{ name:'View Payment History',exact:true }).waitFor();
+  await page.keyboard.press('Escape');
   await page.goto(app + '/customers');
   await page.getByRole('row').filter({ hasText:customer.name }).getByRole('button',{ name:'View',exact:true }).click();
   const details = page.getByRole('dialog',{ name:customer.name });
@@ -116,7 +155,7 @@ try {
   await page.getByRole('cell',{ name:'Historical balance collections',exact:true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   assert.deepEqual(errors,[]);
-  console.log('Passed: private balance entry, filters, allocation preview, payment history, Customers, Bazaar History, and reports at width ' + width + '.');
+  console.log('Passed: floating Payments actions, receipt, balance entry, allocation, history, Customers, and reports at width ' + width + '.');
 } finally {
   await browser.close();
 }

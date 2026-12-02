@@ -9,6 +9,7 @@ import { Dialog } from './ConfirmDialog';
 import CustomerName from './CustomerName';
 import DataTable from './DataTable';
 import { PaymentDetailsFields } from './PaymentDialog';
+import RowActions from './RowActions';
 import { Details, Field, FormDialog, Select, Status } from './Ui';
 
 const maxMoney = 999999999999.99;
@@ -120,7 +121,7 @@ function PreviousPayment({ row, balances, name, onClose, onSave }) {
   </FormDialog>;
 }
 
-export function PreviousBalanceTable({ rows, customers, events, onAction }) {
+export function PreviousBalanceTable({ rows, customers, events, onAction, actionMenu }) {
   const admin = useAuth().profile.role === 'admin';
   const names = indexBy(customers);
   return <DataTable rows={rows} empty="No matching imported previous balances" columns={[
@@ -132,14 +133,19 @@ export function PreviousBalanceTable({ rows, customers, events, onAction }) {
     { key:'collected', label:'Collected since entry', render:(row) => money(row.collected) },
     { key:'balance', label:'Outstanding', render:(row) => row.voided_at ? '—' : money(row.balance) },
     { key:'status', label:'Status', render:(row) => <Status value={labelFor(row.status)} /> },
-    { key:'actions', label:'Actions', render:(row) => <div className="table-actions">
-      <button className="text-button" onClick={() => onAction({ mode:'history', id:row.id })}>View Payment History</button>
-      {admin && !row.voided_at && <>
-        {Number(row.balance) > 0 && <button className="text-button" onClick={() => onAction({ mode:'pay', id:row.id })}>Record Payment</button>}
-        <button className="text-button" onClick={() => onAction({ mode:'edit', id:row.id })}>Edit</button>
-        {Number(row.collected) === 0 && <button className="text-button red-text" onClick={() => onAction({ mode:'void', id:row.id })}>Void</button>}
-      </>}
-    </div> },
+    { key:'actions', label:'Actions', render:(row) => {
+      const select = (mode) => () => onAction({ mode, id:row.id });
+      const actions = [{ label:'View Payment History', onSelect:select('history') }];
+      if (admin && !row.voided_at) {
+        if (Number(row.balance) > 0) actions.push({ label:'Record Payment', onSelect:select('pay') });
+        actions.push({ label:'Edit', onSelect:select('edit') });
+        if (Number(row.collected) === 0) actions.push({ label:'Void', onSelect:select('void'), danger:true });
+      }
+      if (actionMenu) return <RowActions label={'Actions for ' + (names.get(row.customer_id)?.name ?? 'previous balance') + ' · ' + dateOnly(row.bazaar_date)} actions={actions} />;
+      return <div className="table-actions">{actions.map(({ label,onSelect,danger }) => (
+        <button key={label} className={danger ? 'text-button red-text' : 'text-button'} onClick={onSelect}>{label}</button>
+      ))}</div>;
+    } },
   ]} />;
 }
 

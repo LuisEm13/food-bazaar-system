@@ -169,7 +169,7 @@ try {
   await wait(page.getByRole('link',{ name:'User Management (1 pending)',exact:true }));
   if (mobile) await page.locator('#app-sidebar').getByRole('button',{ name:'Close navigation' }).click();
   await page.getByLabel('Account status').selectOption('pending');
-  await wait(page.getByRole('cell',{ name:other.display_name }));
+  await wait(page.getByRole('cell',{ name:other.display_name,exact:true }));
   assert.equal(await page.getByRole('cell',{ name:applicant.display_name }).count(),0);
   assert.ok(await viewportFits(page));
 

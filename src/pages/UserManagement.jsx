@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleCheck, CircleX, Clock, Ellipsis, PauseCircle, Users } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { CircleCheck, CircleX, Clock, PauseCircle, Users } from 'lucide-react';
 import { Dialog } from '../components/ConfirmDialog';
 import DataTable from '../components/DataTable';
+import RowActions from '../components/RowActions';
 import StatCard from '../components/StatCard';
 import { Details, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status } from '../components/Ui';
 import { useAuth } from '../hooks/useAuth';
@@ -34,51 +35,13 @@ const statusActions = {
 };
 
 function UserActions({ account, self, onAction }) {
-  const popover = useRef(null);
-  const [open,setOpen] = useState(false);
-  const id = 'user-actions-' + account.id;
   const actions = ['details',...(statusActions[statusValue(account)] ?? [])];
   if (account.id !== self && !account.is_super_admin) actions.push('delete');
-
-  useEffect(() => {
-    if (!open) return;
-    const menu = popover.current;
-    const close = () => menu.hidePopover();
-    const onScroll = (event) => {
-      if (!(event.target instanceof Node) || !menu.contains(event.target)) close();
-    };
-    window.addEventListener('scroll',onScroll,true);
-    window.addEventListener('resize',close);
-    return () => {
-      window.removeEventListener('scroll',onScroll,true);
-      window.removeEventListener('resize',close);
-    };
-  },[open]);
-
-  function position(event) {
-    const menu = popover.current;
-    const { right,top,bottom } = event.currentTarget.getBoundingClientRect();
-    const above = top - 14;
-    const below = window.innerHeight - bottom - 14;
-    const openBelow = below >= actions.length * 40 + 12 || below >= above;
-    menu.style.setProperty('--action-anchor-right',right + 'px');
-    menu.style.top = openBelow ? (bottom + 6) + 'px' : 'auto';
-    menu.style.bottom = openBelow ? 'auto' : (window.innerHeight - top + 6) + 'px';
-    menu.style.maxHeight = Math.max(0,openBelow ? below : above) + 'px';
-  }
-
-  return <>
-    <button type="button" className="icon-button" aria-label={'Actions for ' + account.display_name}
-      popoverTarget={id} onClick={position}><Ellipsis size={19} aria-hidden="true" /></button>
-    <div id={id} ref={popover} className="user-action-menu" popover="auto" onToggle={(event) => setOpen(event.newState === 'open')}>
-      {actions.map((action) => (
-        <button type="button" key={action} className={action === 'delete' ? 'user-action-delete' : undefined} onClick={() => {
-          popover.current.hidePopover();
-          onAction({ account,action });
-        }}>{action === 'delete' && account.deleted_at ? 'Finish deletion' : actionLabels[action]}</button>
-      ))}
-    </div>
-  </>;
+  return <RowActions label={'Actions for ' + account.display_name} actions={actions.map((action) => ({
+    label:action === 'delete' && account.deleted_at ? 'Finish deletion' : actionLabels[action],
+    danger:action === 'delete',
+    onSelect:() => onAction({ account,action }),
+  }))} />;
 }
 
 function UserDetails({ account, users, close }) {

@@ -1,10 +1,11 @@
 import DataTable from './DataTable';
+import RowActions from './RowActions';
 import { Status } from './Ui';
 import { dateTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { labelFor, orderNumber, productNames, sum } from '../utils/calculations';
 
-function orderColumns({ events, paymentsByOrder, recorders, onView, onPay, compact, source }) {
+function orderColumns({ events, paymentsByOrder, recorders, onView, onPay, compact, source, actionMenu }) {
   const columns = [
     { key: 'order_no', label: 'Order', render: (row) => <strong className="order-number">{orderNumber(row)}</strong> },
     { key: 'customer_name', label: 'Customer' },
@@ -20,7 +21,14 @@ function orderColumns({ events, paymentsByOrder, recorders, onView, onPay, compa
     { key: 'event_id', label: 'Bazaar', render: (row) => events?.find((event) => event.id === row.event_id)?.name || '—' },
     { key: 'recorded_by', label: 'Recorded by', render: (row) => recorders?.find((item) => item.id === row.recorded_by)?.display_name || '—' },
   ];
-  const actions = onView || onPay ? [{ key: 'actions', label: 'Actions', render: (row) => <div className="table-actions">{onView && <button className="text-button" onClick={() => onView(row)}>View</button>}{onPay && !row.voided_at && Number(row.balance) > 0 && <button className="text-button" onClick={() => onPay(row)}>Record payment</button>}</div> }] : [];
+  const actions = onView || onPay ? [{ key:'actions', label:'Actions', render:(row) => {
+    const options = [];
+    if (onView) options.push({ label:'View', onSelect:() => onView(row) });
+    if (onPay && !row.voided_at && Number(row.balance) > 0) options.push({ label:'Record payment', onSelect:() => onPay(row) });
+    if (actionMenu && options.length) return <RowActions label={'Actions for ' + orderNumber(row)} actions={options} />;
+    return <div className="table-actions">{options.map(({ label,onSelect }) =>
+      <button key={label} className="text-button" onClick={onSelect}>{label}</button>)}</div>;
+  } }] : [];
   return [...(compact ? columns.filter((column) => !['quantity','method','recorded_by'].includes(column.key)) : columns), ...actions];
 }
 export default function SalesTable({ orders, empty, ...options }) {

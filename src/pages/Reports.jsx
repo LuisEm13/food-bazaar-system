@@ -12,6 +12,7 @@ import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { Breakdown, SeriesChart } from '../components/Charts';
 import { DateRange, EventSelect, Header, Load, Panel, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
+import OrderProducts from '../components/OrderProducts';
 import ReportMetrics from '../components/ReportMetrics';
 import { bazaarDate, day, dateOnly, dateTime, inRange, rangeFor } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
@@ -87,7 +88,11 @@ function configureReport(tab, data, scoped, summary, comparison, timeline, event
     return spec([...scoped.sales.filter((sale) => Number(sale.balance) > 0),...receivables],[
       col('order_no','Source',undefined,(row) => row.bazaar_date ? 'Imported previous balance' : orderNumber(row)),
       col('customer_name','Customer',undefined,(row) => row.customer_name ?? customerMap.get(row.customer_id)?.name),
-      col('status','Status',labelFor),col('products','Products',undefined,(row) => row.bazaar_date ? row.purchased_items : productNames(row)),
+      col('status','Status',labelFor),
+      {
+        ...col('products','Products',undefined,(row) => row.bazaar_date ? row.purchased_items : productNames(row)),
+        render:(row) => row.bazaar_date ? row.purchased_items : <OrderProducts items={row.sale_items} />,
+      },
       col('total','Original amount',money,(row) => row.bazaar_date ? row.original_amount : row.total),
       col('amount_paid','Recorded payments',money,(row) => row.bazaar_date ? row.collected : row.amount_paid),
       moneyCol('balance','Outstanding'),col('created_at','Entered at (Manila)',dateTime),
@@ -223,10 +228,10 @@ export default function Reports() {
           historical_collections:tab === 'cash' && summary.funds ? summary.funds.movements?.['historical collections']?.total ?? 0 : sumMoney(scoped.previousCollections,'amount'),
         } : {}),
       };
-      const columns = report.columns.map((column) => ({ ...column, render:(row) => {
+      const columns = report.columns.map((column) => ({ ...column, render:column.render ?? ((row) => {
         const value = column.value(row);
         return column.format && (value != null || column.key === 'profit' || tab === 'profit') ? column.format(value) : value ?? '—';
-      } }));
+      }) }));
       const scope = [eventScope ? events.find((item) => item.id === eventScope)?.name : 'All bazaars',from && 'From ' + dateOnly(from),to && 'Through ' + dateOnly(to),collectionScope && 'By collection bazaar'].filter(Boolean).join(' · ');
       return <><div className="actions report-actions"><button className="button secondary" disabled={!report.rows.length} onClick={() => csv('bazaar-' + tab + '-report',report.rows,report.columns.map((column) => [column.value,column.label]))}><Download size={17} /> Export CSV</button><button className="button secondary" onClick={print}><Printer size={17} /> Print report</button></div>
         <section className="report-print print-area">

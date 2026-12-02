@@ -476,7 +476,7 @@ form > .notice { margin-top: 11px; }
   .main { padding-top: 18px; }
 }
 @media (max-width: 650px) {
-  .transaction-product { display: block; white-space: nowrap; }
+  .order-product-line { display: block; white-space: nowrap; }
   .main { padding-inline: 12px; }
   .page-heading { align-items: flex-start; }
   .dashboard-banner { background-position: center, 58% 48%; background-size: cover, auto 135%; min-height: 198px; }

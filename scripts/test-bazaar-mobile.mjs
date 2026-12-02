@@ -34,8 +34,9 @@ const resources = {
   system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
   capital_contributions:[{ ...financeEntry,id:'fixture-capital',contributor:'Capital fixture',kind:'initial',amount:500 }],
   expenses:[{ ...financeEntry,id:'fixture-expense',name:'Expense fixture',accounting_type:'operating',amount:150 }],
-  sales:[{ id:'fixture-sale',order_no:6,customer_name:'Order fixture',event_id:active,created_at:financeEntry.created_at,
-    total:80,amount_paid:80,balance:0,status:'paid',
+  customers:[{ id:'fixture-customer',name:'Order fixture',created_at:financeEntry.created_at }],
+  sales:[{ id:'fixture-sale',order_no:6,customer_id:'fixture-customer',customer_name:'Order fixture',event_id:active,created_at:financeEntry.created_at,
+    total:80,amount_paid:0,balance:80,status:'unpaid',
     sale_items:orderProducts.map((product_name,index) => ({ id:'line-'+index,product_id:String(index+1),product_name,quantity:1 })) }],
 };
 
@@ -113,6 +114,21 @@ async function visible(locator) {
 async function noPageOverflow() {
   const size = await page.evaluate(() => ({ viewport:window.innerWidth, document:document.documentElement.scrollWidth }));
   assert.ok(size.document <= size.viewport + 1, JSON.stringify(size));
+}
+
+async function checkProductLines(container = page) {
+  const lines = container.getByRole('row').filter({ hasText:'Order fixture' }).locator('.order-product-line');
+  await visible(lines.first());
+  assert.deepEqual((await lines.allTextContents()).map((text) => text.trim()),
+    ['Squid Ball ×1,','Penoy ×1,','Kwek-kwek ×1,','Kikiam ×1']);
+  if (width <= 650) {
+    const styles = await lines.evaluateAll((products) => products.map((line) => {
+      const style = getComputedStyle(line);
+      return [style.display,style.whiteSpace,line.offsetTop];
+    }));
+    assert.ok(styles.every(([display,whiteSpace],index) => display === 'block' && whiteSpace === 'nowrap'
+      && (index === 0 || styles[index-1][2] < styles[index][2])));
+  }
 }
 async function assertCompactControl(control) {
   const bounds = await control.evaluate((input) => {
@@ -241,19 +257,20 @@ try {
   await noPageOverflow();
 
   await page.goto(app+'/transactions');
-  const productLines = page.getByRole('row').filter({ hasText:'Order fixture' }).locator('.transaction-product');
-  await visible(productLines.first());
-  assert.deepEqual((await productLines.allTextContents()).map((text) => text.trim()),
-    ['Squid Ball ×1,','Penoy ×1,','Kwek-kwek ×1,','Kikiam ×1']);
-  if (width <= 650) {
-    const styles = await productLines.evaluateAll((lines) => lines.map((line) => {
-      const style = getComputedStyle(line);
-      return [style.display,style.whiteSpace,line.offsetTop];
-    }));
-    assert.ok(styles.every(([display,whiteSpace],index) => display === 'block' && whiteSpace === 'nowrap'
-      && (index === 0 || styles[index-1][2] < styles[index][2])));
-  }
+  await checkProductLines();
   await noPageOverflow();
+  await page.goto(app+'/payments?tab=unpaid');
+  await checkProductLines();
+  await page.goto(app+'/customers');
+  await page.getByRole('row').filter({ hasText:'Order fixture' }).getByRole('button',{ name:'View',exact:true }).click();
+  await checkProductLines(page.getByRole('dialog'));
+  await page.goto(app+'/bazaars');
+  const eventCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 6, 2026',exact:true }) });
+  await eventCard.getByRole('button',{ name:'View Bazaar Details',exact:true }).click();
+  await page.getByRole('dialog').getByRole('button',{ name:'Transactions',exact:true }).click();
+  await checkProductLines(page.getByRole('dialog'));
+  await page.goto(app+'/reports?tab=unpaid');
+  await checkProductLines();
 
   await page.goto(app+'/products?event='+complete);
   await visible(page.getByText('Archived Cup',{exact:true}));

@@ -143,7 +143,7 @@ function OrderDesk({ data, reload }) {
           <CustomerName customers={customers} value={customerName}
             onType={(name) => { setCustomerName(name); setCustomerId(null); }}
             onSelect={(customer) => { setCustomerName(customer.name); setCustomerId(customer.id); }} />
-          <Field label="Order notes (optional)"><textarea name="notes" rows="2" maxLength={500} /></Field>
+          <Field label="Order notes (optional)"><input name="notes" maxLength={500} /></Field>
         </fieldset>
         <fieldset className="pos-fieldset"><legend>Payment</legend>
           <Tabs items={[[ 'paid','Paid' ],['partial','Partially Paid'],['unpaid','Unpaid']]} value={paymentMode} onChange={(mode) => { setPaymentMode(mode); setPaidInput(null); }} />

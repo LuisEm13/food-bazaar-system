@@ -223,6 +223,17 @@ try {
   await visible(page.getByText('French Fries',{exact:true}));
   assert.equal(await page.getByText('Upcoming Hotdog',{exact:true}).count(),0);
   assert.equal(await page.getByText('Pending product',{exact:true}).count(),0);
+  const notes = page.getByRole('textbox',{ name:'Order notes (optional)',exact:true });
+  const customerName = page.getByRole('combobox',{ name:'Customer name',exact:true });
+  await notes.fill('Extra napkins');
+  assert.equal(await notes.evaluate((input) => input.tagName),'INPUT');
+  assert.equal((await notes.boundingBox()).height,(await customerName.boundingBox()).height);
+  const cart = page.locator('.cart-panel');
+  assert.deepEqual(await cart.evaluate((panel) => {
+    const style = getComputedStyle(panel);
+    return [style.overflowY,style.maxHeight];
+  }),['visible','none']);
+  await cart.getByRole('button',{ name:'Complete order',exact:true }).scrollIntoViewIfNeeded();
   await noPageOverflow();
 
   await page.goto(app+'/products?event='+complete);

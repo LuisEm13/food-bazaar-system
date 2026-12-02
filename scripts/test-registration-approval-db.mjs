@@ -43,7 +43,7 @@ export async function testRegistrationApproval(db, admin) {
   const applicant = await create('applicant@example.test','New applicant');
   assert.deepEqual([(await profile(applicant)).approval_status,(await profile(applicant)).active],['pending',false]);
   assert.equal((await mail(applicant,'request')).state,'queued');
-  await assert.rejects(query("insert into public.profiles(id,display_name,username) values($1,'Duplicate','duplicate')",[applicant]),/duplicate key/);
+  await assert.rejects(query("insert into public.profiles(id,auth_user_id,display_name,username) values($1,$1,'Duplicate','duplicate')",[applicant]),/duplicate key/);
   await query('update auth.users set confirmation_sent_at=now(),email_confirmed_at=now() where id=$1',[applicant]);
   const initialSession = await authSession(applicant);
   await caller(applicant,initialSession);
@@ -125,7 +125,7 @@ export async function testRegistrationApproval(db, admin) {
   assert.deepEqual((await query('select id from public.profiles')).map(({ id }) => id),[applicant]);
   await assert.rejects(decide('suspend',admin),/Only a super administrator/);
   await reset();
-  await assert.rejects(query('update auth.users set deleted_at=now() where id=$1',[admin]),/last active super administrator/);
+  await assert.rejects(query('update auth.users set deleted_at=now() where id=$1',[admin]),/Super administrator accounts are protected/);
 
   const rejected = await create('rejected@example.test','Another applicant');
   const original = newToken();

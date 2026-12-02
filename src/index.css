@@ -375,6 +375,9 @@ form > .notice { margin-top: 11px; }
 .registration-card .notice { margin-top: 10px; text-align: left; }
 .registration-account-email { margin: 0 0 10px; overflow-wrap: anywhere; font-weight: 650; }
 .user-actions { min-width: 130px; max-width: 235px; gap: 0 10px; }
+.user-action-menu summary { list-style: none; cursor: pointer; }
+.user-action-menu summary::-webkit-details-marker { display: none; }
+.user-action-menu div { display: grid; justify-items: start; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; }
 .status.status-approved,.status.status-sent { background: #e1f4e4; color: #18552e; }
 .status.status-pending,.status.status-queued,.status.status-sending { background: #ffebba; color: #774400; }
 .status.status-rejected,.status.status-suspended,.status.status-failed { background: #fce3e3; color: var(--red-deep); }

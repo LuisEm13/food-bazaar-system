@@ -22,6 +22,7 @@ const second = 'b'.repeat(64);
 const requests = { [first]:applicant, [second]:other };
 const calls = [];
 const errors = [];
+let deletionAttempt = 0;
 const jwt = (account) => Buffer.from('{"alg":"HS256"}').toString('base64url') + '.'
   + Buffer.from(JSON.stringify({ sub:account.id,exp:Math.floor(Date.now()/1000)+3600 })).toString('base64url') + '.dGVzdA';
 const authUser = (account, verified=true) => ({
@@ -67,6 +68,19 @@ async function newPage() {
       return respond({ access_token:jwt(person),refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:authUser(person) });
     }
     if (path === '/auth/v1/logout') return route.fulfill({ status:204,headers });
+    if (path === '/functions/v1/manage-bazaar-users') {
+      const input = request.postDataJSON();
+      calls.push({ path,method,action:input.action,id:input.id });
+      if (input.action !== 'delete' || !caller?.is_super_admin || input.id !== applicant.id) return respond({ error:'Not authorized' },403);
+      deletionAttempt++;
+      if (deletionAttempt === 1) {
+        await new Promise((resolve) => setTimeout(resolve,500));
+        return respond({ error:'Deletion could not be confirmed. Please retry.' },409);
+      }
+      if (deletionAttempt === 2) return respond({ id:applicant.id });
+      accounts.splice(accounts.indexOf(applicant),1);
+      return respond({ id:applicant.id,deleted:true,profile_retained:false });
+    }
     if (path === '/rest/v1/profiles') {
       const id = url.searchParams.get('id')?.slice(3);
       const selected = id ? accounts.filter((account) => account.id===id) : accounts;
@@ -182,8 +196,25 @@ try {
     await wait(blocked.getByText(statusText));
     await blocked.close();
   }
+  await page.goto(app + '/users');
+  const row = page.getByRole('row').filter({ hasText:applicant.account_email });
+  await wait(row);
+  await row.getByRole('button',{ name:'Delete user' }).click();
+  const deletion = page.getByRole('dialog',{ name:'Delete user' });
+  await deletion.getByRole('button',{ name:'Delete user' }).click();
+  await wait(deletion.getByRole('button',{ name:'Deleting…' }));
+  assert.equal(await deletion.getByRole('button',{ name:'Deleting…' }).isDisabled(),true);
+  await wait(deletion.getByText('Deletion could not be confirmed. Please retry.'));
+  assert.equal(await row.count(),1);
+  await deletion.getByRole('button',{ name:'Delete user' }).click();
+  await wait(deletion.getByText('Could not confirm the account was deleted. Please try again.'));
+  assert.equal(await row.count(),1);
+  await deletion.getByRole('button',{ name:'Delete user' }).click();
+  await wait(page.getByText('Account and profile deleted.',{ exact:true }));
+  await row.waitFor({ state:'detached',timeout:10000 });
+  assert.equal(calls.filter((call) => call.action === 'delete').length,3);
   assert.deepEqual(errors,[]);
-  console.log('Passed signup, approval and rejection confirmation, protected routes, role gating, pending count, and responsive layout at ' + width + 'px.');
+  console.log('Passed signup, approval, rejection, access controls, and verified deletion UI with failure and retry at ' + width + 'px.');
 } finally {
   await browser.close();
 }

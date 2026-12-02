@@ -13,6 +13,7 @@ export async function manageRegistration(action, { id, token, reason, role } = {
 }
 
 export async function removeRegistrationAccount(id) {
-  await deleteUser(id);
+  const deletion = await deleteUser(id);
   window.dispatchEvent(new Event(registrationChanged));
+  return deletion;
 }

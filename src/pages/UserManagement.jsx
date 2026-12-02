@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { CircleCheck, CircleX, Clock, PauseCircle, Users } from 'lucide-react';
+import { CircleCheck, CircleX, Clock, Ellipsis, PauseCircle, Users } from 'lucide-react';
 import { Dialog } from '../components/ConfirmDialog';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
@@ -12,10 +12,11 @@ import { manageRegistration, registrationDelivery, removeRegistrationAccount } f
 import { matches } from '../utils/calculations';
 import { dateTime } from '../utils/formatDate';
 
-const statuses = [['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['suspended','Suspended']];
+const statuses = [['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['suspended','Suspended'],['deletion_incomplete','Deletion incomplete']];
 const roles = [['staff','Staff'],['admin','Administrator'],['super_admin','Super administrator']];
 const roleValue = (user) => user.is_super_admin ? 'super_admin' : user.role;
 const roleLabel = (user) => roles.find(([role]) => role === roleValue(user))?.[1];
+const statusValue = (user) => user.deleted_at ? 'deletion_incomplete' : user.approval_status;
 const actionLabels = {
   approve:'Approve Account', reject:'Reject Account', suspend:'Suspend Account', reactivate:'Reactivate Account',
   role:'Change User Role', resend:'Resend Approval Email', details:'View Account Details', delete:'Delete user',
@@ -23,7 +24,7 @@ const actionLabels = {
 const success = {
   approve:'Account approved. The notification email was queued.', reject:'Registration rejected. The notification email was queued.',
   suspend:'Account suspended and sessions revoked.', reactivate:'Account reactivated.', role:'User role updated.',
-  resend:'Approval email queued.', delete:'User deleted.',
+  resend:'Approval email queued.',
 };
 
 function UserDetails({ account, users, close }) {
@@ -33,7 +34,7 @@ function UserDetails({ account, users, close }) {
   return <Dialog title="Account details" onClose={close} wide>
     <Details entries={[
       ['Full name',account.display_name],['Email',account.account_email],['Role',roleLabel(account)],
-      ['Account status',<Status value={account.approval_status} />],['Registered',dateTime(account.created_at)],
+      ['Account status',<Status value={statusValue(account)} />],['Registered',dateTime(account.created_at)],
       ['Approved',dateTime(account.approved_at)],['Approved by',actor(account.approved_by)],
       ['Rejected',dateTime(account.rejected_at)],['Rejected by',actor(account.rejected_by)],['Rejection reason',account.rejection_reason],
     ]} />
@@ -60,13 +61,17 @@ export default function UserManagement() {
   async function save(form) {
     const { account, action } = dialog;
     try {
-      if (action === 'delete') await removeRegistrationAccount(account.id);
-      else await manageRegistration(action,{ id:account.id, reason:form.get('reason'), role:form.get('role') });
+      if (action === 'delete') {
+        const deletion = await removeRegistrationAccount(account.id);
+        notify(deletion.profile_retained ? 'Account deleted. An anonymized record was kept for history.' : 'Account and profile deleted.');
+      } else {
+        await manageRegistration(action,{ id:account.id, reason:form.get('reason'), role:form.get('role') });
+        notify(success[action]);
+      }
     } catch (error) {
       notify(error.message,'error');
       throw error;
     }
-    notify(success[action]);
     close();
     query.reload();
     if (account.id === user.id) reloadProfile();
@@ -74,12 +79,13 @@ export default function UserManagement() {
 
   return <><Header title="User Management" subtitle="Review registrations and manage account access." />
     <Load query={query}>{(users) => {
-      const count = (value) => users.filter((account) => account.approval_status === value).length;
+      const activeAccounts = users.filter((account) => !account.deleted_at);
+      const count = (value) => activeAccounts.filter((account) => account.approval_status === value).length;
       const shown = users.filter((account) => matches(search,account.display_name,account.account_email)
-        && (!status || account.approval_status === status) && (!role || roleValue(account) === role));
+        && (!status || statusValue(account) === status) && (!role || roleValue(account) === role));
       return <>
         <div className="stat-grid">
-          <StatCard label="Total Users" value={users.length} icon={Users} />
+          <StatCard label="Total Users" value={activeAccounts.length} icon={Users} />
           <StatCard label="Pending Requests" value={count('pending')} icon={Clock} />
           <StatCard label="Approved Users" value={count('approved')} icon={CircleCheck} />
           <StatCard label="Rejected Users" value={count('rejected')} icon={CircleX} tone="red" />
@@ -95,7 +101,7 @@ export default function UserManagement() {
             { key:'display_name',label:'Full name' },{ key:'account_email',label:'Email' },
             { key:'role',label:'Role',render:roleLabel },
             { key:'created_at',label:'Registered',render:(account) => dateTime(account.created_at) },
-            { key:'approval_status',label:'Status',render:(account) => <Status value={account.approval_status} /> },
+            { key:'approval_status',label:'Status',render:(account) => <Status value={statusValue(account)} /> },
             { key:'approved_at',label:'Approved',render:(account) => dateTime(account.approved_at) },
             { key:'actions',label:'Actions',render:(account) => {
               const statusActions = {
@@ -104,16 +110,28 @@ export default function UserManagement() {
                 rejected:['resend'],
                 suspended:['reactivate'],
               };
-              const actions = ['details',...(statusActions[account.approval_status] ?? [])];
-              if (account.id !== user.id) actions.push('delete');
-              return <div className="table-actions user-actions">{actions.map((action) =>
-                <button type="button" key={action} className="text-button" onClick={() => setDialog({ account,action })}>{actionLabels[action]}</button>
-              )}</div>;
+              const actions = ['details',...(statusActions[statusValue(account)] ?? [])];
+              const canDelete = account.id !== user.id && !account.is_super_admin;
+              return <div className="table-actions user-actions">
+                <details className="user-action-menu">
+                  <summary className="icon-button" aria-label={'Actions for ' + account.display_name}><Ellipsis size={19} aria-hidden="true" /></summary>
+                  <div>{actions.map((action) =>
+                    <button type="button" key={action} className="text-button" onClick={(event) => {
+                      event.currentTarget.closest('details').open = false;
+                      setDialog({ account,action });
+                    }}>{actionLabels[action]}</button>
+                  )}</div>
+                </details>
+                {canDelete && <button type="button" className="button danger" onClick={() => setDialog({ account,action:'delete' })}>
+                  {account.deleted_at ? 'Finish deletion' : actionLabels.delete}
+                </button>}
+              </div>;
             } },
           ]} />
         </Panel>
         {dialog?.action === 'details' && <UserDetails account={dialog.account} users={users} close={close} />}
         {dialog && dialog.action !== 'details' && <FormDialog title={actionLabels[dialog.action]} submit={actionLabels[dialog.action]} onClose={close} onSubmit={save}
+          pendingLabel={dialog.action === 'delete' ? 'Deleting…' : undefined}
           danger={['reject','suspend','delete'].includes(dialog.action)}>
           <p className="full"><strong>{dialog.account.display_name}</strong>{dialog.account.account_email && <> · {dialog.account.account_email}</>}</p>
           {dialog.action === 'reject' && <Field label="Rejection reason (optional)" full><textarea name="reason" maxLength={500} rows={3} /></Field>}
@@ -123,7 +141,7 @@ export default function UserManagement() {
           {dialog.action === 'resend' && <p className="full">{dialog.account.approval_status === 'pending'
             ? 'A new request will be sent to the designated super administrator. Previous approval links will expire immediately.'
             : 'The account decision notification will be sent again.'}</p>}
-          {dialog.action === 'delete' && <p className="notice danger-note full">This account will lose access permanently. Its sales, payments, and audit history will be kept.</p>}
+          {dialog.action === 'delete' && <p className="notice danger-note full">This permanently deletes the sign-in account. Sales, payments, and audit history are kept. An anonymized profile is retained only if records still reference it.</p>}
         </FormDialog>}
       </>;
     }}</Load>

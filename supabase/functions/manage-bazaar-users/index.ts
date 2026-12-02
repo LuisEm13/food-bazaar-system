@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { deleteAccount } from './delete-account.mjs';
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -36,22 +37,7 @@ Deno.serve(async (request) => {
   const body = await request.json().catch(() => null);
   if (body?.action === 'delete') {
     const id = typeof body.id === 'string' ? body.id.toLowerCase() : '';
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
-      return reply({ error: 'Choose a valid user.' }, 400);
-    }
-    if (id === user.id) return reply({ error: 'You cannot delete your own account.' }, 403);
-
-    const { data: target, error: targetError } = await caller.from('profiles').select('id,deleted_at').eq('id', id).maybeSingle();
-    if (targetError) return reply({ error: 'Could not verify the selected account. Try again.' }, 503);
-    if (!target) return reply({ error: 'This user could not be found.' }, 404);
-    if (target.deleted_at) return reply({ id });
-
-    const { error } = await service.auth.admin.deleteUser(id, true);
-    if (error) {
-      console.error('User deletion failed', { code: error.code, status: error.status });
-      return reply({ error: 'The account could not be deleted. Refresh the user list and try again.' }, 409);
-    }
-    return reply({ id });
+    return deleteAccount({ id, actorId:user.id, caller, service, reply });
   }
 
   const appUrl = Deno.env.get('BAZAAR_APP_URL');

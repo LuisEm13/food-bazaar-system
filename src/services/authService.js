@@ -60,7 +60,7 @@ export const requestReset = (email) => result(supabase.auth.resetPasswordForEmai
 export const updateAccount = (values) => result(supabase.auth.updateUser(values, { emailRedirectTo: authCallback() }));
 export const profileFor = (id) => result(supabase.from('profiles').select('*').eq('id', id).maybeSingle());
 export const updateName = (name) => rpc('update_profile_name', { p_name: name });
-export const listUsers = async () => (await rows('profiles')).filter((profile) => !profile.deleted_at);
+export const listUsers = async () => (await rows('profiles')).filter((profile) => !profile.deleted_at || profile.auth_user_id);
 export async function deleteUser(id) {
   const { data, error } = await supabase.functions.invoke('manage-bazaar-users', {
     body: { action: 'delete', id },
@@ -69,6 +69,9 @@ export async function deleteUser(id) {
     const body = error.context instanceof Response ? await error.context.json().catch(() => null) : null;
     throw new Error(body?.error || 'The account could not be deleted. Try again.', { cause: error });
   }
-  if (data?.id !== id) throw new Error('Could not confirm the account was deleted. Refresh the user list.');
+  if (data?.id !== id || data.deleted !== true || typeof data.profile_retained !== 'boolean') {
+    throw new Error('Could not confirm the account was deleted. Please try again.');
+  }
+  return data;
 }
 export const setProfileEmail = (email) => updateAccount({ email });

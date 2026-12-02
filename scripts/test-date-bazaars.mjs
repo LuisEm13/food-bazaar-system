@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { testPublicCustomerBalances } from './test-public-balance-db.mjs';
 import { testRegistrationApproval } from './test-registration-approval-db.mjs';
+import { testUserDeletion } from './test-user-deletion-db.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
 const { PGlite } = await import(packagePath ? pathToFileURL(packagePath).href : '@electric-sql/pglite');
@@ -44,9 +45,9 @@ try {
     "email_confirmed_at timestamptz,confirmation_sent_at timestamptz,recovery_sent_at timestamptz,is_anonymous boolean default false,deleted_at timestamptz);"+
     "create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;"+
     "create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;"+
-    "create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id));"+
+    "create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id) on delete cascade);"+
     "create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);"+
-    "create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,owner_id text,name text);"+
+    "create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,owner uuid,owner_id text,name text);"+
     "alter table storage.objects enable row level security;"
   );
   await query("insert into auth.users(id,email,email_confirmed_at,confirmation_sent_at) values($1,'admin@example.test',now(),now())",[admin]);
@@ -307,6 +308,7 @@ try {
 
   await testPublicCustomerBalances(db, admin);
   await testRegistrationApproval(db, admin);
+  await testUserDeletion(db, admin);
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

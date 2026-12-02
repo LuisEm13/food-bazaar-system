@@ -42,7 +42,7 @@ export default function BazaarHistory() {
   const selected = events.find((item) => item.id === dialog?.id);
   const create = (sourceEventId) => setDialog({ mode:'create', requestId:crypto.randomUUID(), sourceEventId });
   return <><Header title="Bazaar History" subtitle="Start a bazaar, review past events, and trace their sales and collections.">
-    {admin && <><Link className="button secondary" to="/reports?tab=compare">Compare bazaars</Link><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add Previous Bazaar</button><button className="button primary" onClick={() => create()}><Plus size={17} /> Create Bazaar</button></>}
+    {admin && <><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add Previous Bazaar</button><button className="button primary" onClick={() => create()}><Plus size={17} /> Create Bazaar</button></>}
   </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search bazaar dates" /><Select label="Status" empty="All statuses" options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
   <Load query={eventsQuery}>{() => <Load query={totals}>{(summaries) => {
     const summaryMap = indexBy(summaries);

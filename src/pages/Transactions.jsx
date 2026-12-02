@@ -47,7 +47,7 @@ export default function Transactions() {
           <Select label="Sort" options={[[ 'new','Newest first' ],['old','Oldest first']]} value={filter.sort} onChange={(event) => setFilter({ ...filter, sort: event.target.value })} />
           <button className="button secondary" disabled={!orders.length} onClick={() => exportOrders(orders,data,payments)}><Download size={16} /> Export CSV</button>
         </div>
-        <SalesTable orders={orders} paymentsByOrder={payments} events={events} recorders={data.recorders} onView={(sale) => setDetail({ id: sale.id, mode: 'view' })} onPay={(sale) => setDetail({ id: sale.id, mode: 'pay' })} />
+        <SalesTable stackProducts orders={orders} paymentsByOrder={payments} events={events} recorders={data.recorders} onView={(sale) => setDetail({ id: sale.id, mode: 'view' })} onPay={(sale) => setDetail({ id: sale.id, mode: 'pay' })} />
         {selected && <OrderDetails key={selected.id + detail.mode} sale={selected} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={detail.mode} onClose={() => setDetail(null)} onSaved={query.reload} />}
       </>;
     }}</Load>

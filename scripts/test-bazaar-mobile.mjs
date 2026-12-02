@@ -27,12 +27,16 @@ const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,comp
 const branding = { logo_path:'logo.png',banner_path:'banner.png',menu_path:'menu.png' };
 const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event_date:'2026-11-29',net_profit:4000,recording_method:'profit_only',profit_deposits:[] };
 const financeEntry = { event_id:active,record_date:'2026-11-30',created_at:'2026-11-30T02:00:00Z',method:'Cash' };
+const orderProducts = ['Squid Ball','Penoy','Kwek-kwek','Kikiam'];
 const resources = {
   profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true }],
   bazaar_events:events, products, categories, bazaar_product_templates:templates, previous_bazaar_summaries:[previousBazaar],
   system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
   capital_contributions:[{ ...financeEntry,id:'fixture-capital',contributor:'Capital fixture',kind:'initial',amount:500 }],
   expenses:[{ ...financeEntry,id:'fixture-expense',name:'Expense fixture',accounting_type:'operating',amount:150 }],
+  sales:[{ id:'fixture-sale',order_no:6,customer_name:'Order fixture',event_id:active,created_at:financeEntry.created_at,
+    total:80,amount_paid:80,balance:0,status:'paid',
+    sale_items:orderProducts.map((product_name,index) => ({ id:'line-'+index,product_id:String(index+1),product_name,quantity:1 })) }],
 };
 
 page.on('pageerror',(error) => errors.push(error.message));
@@ -234,6 +238,21 @@ try {
     return [style.overflowY,style.maxHeight];
   }),['visible','none']);
   await cart.getByRole('button',{ name:'Complete order',exact:true }).scrollIntoViewIfNeeded();
+  await noPageOverflow();
+
+  await page.goto(app+'/transactions');
+  const productLines = page.getByRole('row').filter({ hasText:'Order fixture' }).locator('.transaction-product');
+  await visible(productLines.first());
+  assert.deepEqual((await productLines.allTextContents()).map((text) => text.trim()),
+    ['Squid Ball ×1,','Penoy ×1,','Kwek-kwek ×1,','Kikiam ×1']);
+  if (width <= 650) {
+    const styles = await productLines.evaluateAll((lines) => lines.map((line) => {
+      const style = getComputedStyle(line);
+      return [style.display,style.whiteSpace,line.offsetTop];
+    }));
+    assert.ok(styles.every(([display,whiteSpace],index) => display === 'block' && whiteSpace === 'nowrap'
+      && (index === 0 || styles[index-1][2] < styles[index][2])));
+  }
   await noPageOverflow();
 
   await page.goto(app+'/products?event='+complete);

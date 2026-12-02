@@ -1,4 +1,7 @@
-import { rows, rpc } from './api';
+import { supabase } from '../lib/supabase';
+import { result, rows, rpc } from './api';
+
+const openingFields = 'id,event_id,effective_date,cash,gcash,notes';
 
 export const availableFunds = ({ from, to } = {}) => rpc('bazaar_available_funds', { p_from:from || null, p_to:to || null });
 export const addAvailableFunds = (id, amount, method, date) => rpc('add_bazaar_cash_funds', { p_id:id, p_amount:amount, p_method:method, p_date:date });
@@ -7,4 +10,7 @@ export const depositNetProfit = (eventId, amount) => rpc('deposit_bazaar_net_pro
 export const depositPreviousProfit = (id, cash, gcash) => rpc('deposit_previous_bazaar_profit', { p_previous:id, p_cash:cash, p_gcash:gcash });
 export const setOpeningFunds = (values) => rpc('set_bazaar_opening_funds', values);
 export const recordFundsAdjustment = (values) => rpc('record_bazaar_funds_adjustment', values);
-export const listOpeningFunds = () => rows('bazaar_opening_funds', 'id,event_id,effective_date,cash,gcash,notes', 'effective_date');
+export const listOpeningFunds = () => rows('bazaar_opening_funds', openingFields, 'effective_date');
+export const openingFundsForBazaar = (eventId) => result(
+  supabase.from('bazaar_opening_funds').select(openingFields).eq('event_id',eventId).maybeSingle(),
+);

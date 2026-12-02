@@ -26,6 +26,18 @@ export function scopeData(data, filters) {
     movements:scoped('movements','created_at'),
   };
 }
+
+export function remainingOpeningCash(opening, scoped, summary) {
+  const cash = (rows) => cents(sumMoney(rows.filter((row) => row.method === 'Cash'),'amount'));
+  const capitalTransfers = scoped.transfersOut.filter((row) => row.source_funding === 'capital');
+  const capitalExpenses = scoped.expenses.filter((row) => row.funding_source === 'capital');
+  const cashCapital = cash(scoped.capital) - cash(scoped.returns) - cash(capitalTransfers) - cash(capitalExpenses);
+  const unused = cents(opening.cash) + cents(opening.gcash) - cents(summary.expenses)
+    - cents(summary.capital_returns) - cents(summary.capital_transfers_out);
+  // Completion returns Cash first, capped by the opening allocation and available capital in that account.
+  return amount(Math.max(0,Math.min(unused,cents(summary.available),cents(opening.cash),cents(summary.cash),cashCapital)));
+}
+
 export function productSales(sales) {
   const groups = groupBy(sales.flatMap((order) => order.sale_items),'product_id');
   return [...groups].map(([id,items]) => ({ id, name:items[0].product_name, quantity:sum(items,'quantity'), sales:sumMoney(items,'subtotal') })).sort((a,b) => b.quantity - a.quantity || b.sales - a.sales);

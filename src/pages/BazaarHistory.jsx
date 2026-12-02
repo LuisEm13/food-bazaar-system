@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
-import { CalendarDays, Plus } from 'lucide-react';
+import { Banknote, CalendarDays, Coins, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
-import { depositPreviousProfit } from '../services/fundsService';
+import { depositPreviousProfit, openingFundsForBazaar } from '../services/fundsService';
 import { closingValues, inventoryValues } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
@@ -17,12 +17,13 @@ import EmptyState from '../components/EmptyState';
 import DataTable from '../components/DataTable';
 import SalesTable from '../components/SalesTable';
 import ReportMetrics from '../components/ReportMetrics';
+import StatCard from '../components/StatCard';
 import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
 import { day, dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
-import { groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
-import { productSales, scopeData } from '../utils/reporting';
+import { amount, cents, groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
+import { productSales, remainingOpeningCash, scopeData } from '../utils/reporting';
 
 const states = [['upcoming','Upcoming'],['active','Active'],['completed','Completed'],['cancelled','Cancelled']];
 export default function BazaarHistory() {
@@ -124,11 +125,24 @@ export default function BazaarHistory() {
 function EventDetails({ event, admin, events, onClose, onChanged }) {
   const [tab,setTab] = useState('Overview');
   const [open,setOpen] = useState(null);
+  const completed = event.status === 'completed';
   const load = useCallback(async () => {
-    const [data,summary,values] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null,
-      admin && event.inventory_isolated ? event.status === 'completed' ? closingValues(event.id) : inventoryValues() : []]);
-    return { ...data, summary, values:indexBy(values) };
-  },[admin,event.id,event.inventory_isolated,event.status]);
+    const [data,summary,values,opening] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null,
+      admin && event.inventory_isolated ? completed ? closingValues(event.id) : inventoryValues() : [],
+      admin ? openingFundsForBazaar(event.id) : null]);
+    let cashOnHand = null;
+    if (opening) {
+      const returns = completed ? data.capital.filter((row) => row.event_id === event.id && row.opening_return_ledger_id && !row.voided_at) : [];
+      if (returns.length) {
+        cashOnHand = sumMoney(returns.filter((row) => row.method === 'Cash'),'amount');
+      } else {
+        const to = completed && event.closed_at ? day(event.closed_at) : day();
+        const funds = await financialSummary({ event:event.id, to, collection:true });
+        cashOnHand = remainingOpeningCash(opening,scopeData(data,{ event:event.id, to }),funds);
+      }
+    }
+    return { ...data, summary, values:indexBy(values), opening, cashOnHand };
+  },[admin,completed,event.id,event.inventory_isolated,event.closed_at]);
   const query = useData(load);
   if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
   const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
@@ -146,7 +160,12 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
     return <Dialog title={event.name} onClose={onClose} wide>
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Bazaar date',dateOnly(event.event_date)],['Started',dateTime(event.started_at)],['Completed',dateTime(event.closed_at)]]} />
-        {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital} /> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
+        {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital}>
+          <StatCard label="Opening Balance" value={data.opening ? money(amount(cents(data.opening.cash) + cents(data.opening.gcash))) : 'Not set'} icon={Coins}
+            detail={Number(data.opening?.gcash) > 0 ? 'Cash ' + money(data.opening.cash) + ' · GCash ' + money(data.opening.gcash) : undefined} />
+          <StatCard label="Cash on Hand" value={data.cashOnHand == null ? '—' : money(data.cashOnHand)} icon={Banknote}
+            detail={data.opening && (completed ? 'Unused opening cash at completion' : 'Unused opening cash')} />
+        </ReportMetrics> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
       </>}
       {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty="No products were assigned to this bazaar" columns={[
         { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(item.price) },

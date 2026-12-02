@@ -1,4 +1,4 @@
-import { Banknote, ChartNoAxesColumnIncreasing, Coins, CreditCard, Hourglass, ReceiptText, ShoppingBag, Wallet } from 'lucide-react';
+import { Banknote, ChartNoAxesColumnIncreasing, CreditCard, Hourglass, ReceiptText, ShoppingBag, Wallet } from 'lucide-react';
 import StatCard from './StatCard';
 import { money, number } from '../utils/formatCurrency';
 import { amount, cents } from '../utils/calculations';
@@ -8,7 +8,6 @@ export default function ReportMetrics({ summary, compact = false }) {
     ['Total sales',money(summary.sales),ShoppingBag],
     ['Collected payments',money(summary.collected),CreditCard],
     ['Unpaid balance',money(summary.unpaid),Hourglass,'red'],
-    ...(!compact ? [['Remaining capital',money(summary.remaining_capital),Coins]] : []),
     ['Expense/Capital',
       money(compact ? amount(cents(summary.capital) + cents(summary.expenses)) : summary.expenses),ReceiptText,'red'],
     ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit),ChartNoAxesColumnIncreasing,'red'],

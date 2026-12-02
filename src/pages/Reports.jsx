@@ -201,7 +201,7 @@ export default function Reports() {
       const timeline = trends(scoped,group);
       const report = configureReport(tab,data,scoped,summary,comparison,timeline,events);
       const fundBalances = summary.funds ? (summary.funds.before_cutoff ? { cash:null,gcash:null,available:null } : summary.funds) : summary.closing;
-      const metrics = fundBalances ? { ...summary, available:fundBalances.available, cash:fundBalances.cash, gcash:fundBalances.gcash, funds_after_obligations:fundBalances.funds_after_obligations, remaining_capital:summary.closing?.remaining_capital ?? summary.remaining_capital } : summary;
+      const metrics = fundBalances ? { ...summary, available:fundBalances.available, cash:fundBalances.cash, gcash:fundBalances.gcash, funds_after_obligations:fundBalances.funds_after_obligations } : summary;
       const columns = report.columns.map((column) => ({ ...column, render:(row) => {
         const value = column.value(row);
         return column.format && (value != null || column.key === 'profit' || tab === 'profit') ? column.format(value) : value ?? '—';

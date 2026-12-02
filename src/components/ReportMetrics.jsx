@@ -9,7 +9,7 @@ export default function ReportMetrics({ summary, compact = false }) {
     ['Collected payments',money(summary.collected),CreditCard],
     ['Unpaid balance',money(summary.unpaid),Hourglass,'red'],
     ...(!compact ? [['Remaining capital',money(summary.remaining_capital),Coins]] : []),
-    [compact ? 'Total capital and expenses' : 'Expense/Capital',
+    ['Expense/Capital',
       money(compact ? amount(cents(summary.capital) + cents(summary.expenses)) : summary.expenses),ReceiptText,'red'],
     ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit),ChartNoAxesColumnIncreasing,'red'],
     [compact ? 'Orders' : 'Available funds',compact ? number(summary.orders) : balanceValue(summary.available),Wallet],

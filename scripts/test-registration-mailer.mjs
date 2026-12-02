@@ -17,6 +17,8 @@ const finished = [];
 const handler = registrationMailer({
   secret,config,
   verify:async () => true,
+  verifyConnection:async () => true,
+  deliveryConfigured:true,
   claim:async (adminEmail,hash) => {
     claims.push({ adminEmail,hash });
     return jobs.shift();
@@ -33,6 +35,10 @@ assert.equal((await handler(request('POST','bad-secret'))).status,401);
 const preflight = await handler(new Request(request(),{ headers:{ Authorization:'Bearer ' + secret,'x-registration-worker':'verify-smtp' } }));
 assert.equal(preflight.status,200);
 assert.equal((await preflight.json()).smtpReady,true);
+const connection = await handler(new Request(request(),{ headers:{ Authorization:'Bearer ' + secret,'x-registration-worker':'verify-connection' } }));
+assert.deepEqual(await connection.json(),{ smtpReachable:true });
+const unconfigured = registrationMailer({ secret,config,deliveryConfigured:false });
+assert.equal((await unconfigured(request())).status,503);
 assert.equal(claims.length,0);
 const response = await handler(request());
 assert.equal(response.status,200);

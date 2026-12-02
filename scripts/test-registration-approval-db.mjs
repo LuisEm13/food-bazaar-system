@@ -48,6 +48,12 @@ export async function testRegistrationApproval(db, admin) {
   const initialSession = await authSession(applicant);
   await caller(applicant,initialSession);
   assert.deepEqual(await memberRecords(),[]);
+  for (const table of ['sales','payments','bazaar_events','system_settings','audit_logs']) {
+    assert.deepEqual(await query('select * from public.'+table+' limit 1'),[],table);
+  }
+  assert.deepEqual(await query('select id from public.products limit 1'),[]);
+  await assert.rejects(query("insert into public.customers(name) values ('Unauthorized')"),/row-level security/);
+  await assert.rejects(query('select public.bazaar_recorders()'),/Access denied/);
   assert.deepEqual((await query('select id from public.profiles')).map(({ id }) => id),[applicant]);
   await assert.rejects(decide('approve',applicant),/Only a super administrator/);
   await assert.rejects(claim(newToken()),/permission denied/);
@@ -149,12 +155,25 @@ export async function testRegistrationApproval(db, admin) {
   const finalToken = newToken();
   await worker();
   await finish(await claim(finalToken),true);
+  await reset();
+  await query("update auth.users set email='changed@example.test' where id=$1",[rejected]);
+  await caller(admin);
+  await assert.rejects(review(finalToken),/expired, already used/);
+  await reset();
+  await query("update auth.users set email='rejected@example.test' where id=$1",[rejected]);
+  await query("update bazaar_private.registration_mail set requested_at=now()-interval '2 minutes',attempted_at=now()-interval '2 minutes' where profile_id=$1",[rejected]);
+  await caller(admin);
+  await assert.rejects(review(finalToken),/expired, already used/);
+  await decide('resend',rejected);
+  const replacement = newToken();
+  await worker();
+  await finish(await claim(replacement),true);
   await caller(admin);
   await decide('role',applicant,null,null,'super_admin');
   await caller(applicant,freshSession);
-  await assert.rejects(review(finalToken),/unavailable to your account/);
+  await assert.rejects(review(replacement),/unavailable to your account/);
   await caller(admin);
-  await decide('reject',null,finalToken,'Please contact us.');
+  await decide('reject',null,replacement,'Please contact us.');
   assert.equal((await profile(rejected)).rejected_by,admin);
   assert.equal((await profile(rejected)).rejection_reason,'Please contact us.');
   const audits = await query("select actor_id,after_values->>'approval_status' as status from public.audit_logs where table_name='profiles' and record_id=$1",[rejected]);

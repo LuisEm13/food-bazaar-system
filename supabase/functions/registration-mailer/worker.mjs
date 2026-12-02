@@ -74,7 +74,7 @@ function reply(status, body) {
   return Response.json(body,{ status, headers:{ 'Cache-Control':'no-store' } });
 }
 
-export function registrationMailer({ secret, config, claim, finish, send, verify }) {
+export function registrationMailer({ secret, config, claim, finish, send, verify, verifyConnection, deliveryConfigured }) {
   const expected = digest(secret);
   return async (request) => {
     if (request.method !== 'POST') return reply(405,{ error:'Use POST.' });
@@ -85,15 +85,18 @@ export function registrationMailer({ secret, config, claim, finish, send, verify
     let difference = 0;
     for (let i = 0; i < provided.length; i++) difference |= provided[i] ^ expectedDigest[i];
     if (difference !== 0) return reply(401,{ error:'Unauthorized.' });
-    if (request.headers.get('x-registration-worker') === 'verify-smtp') {
+    const mode = request.headers.get('x-registration-worker');
+    if (mode === 'verify-smtp' || mode === 'verify-connection') {
+      const checkConnection = mode === 'verify-connection';
       try {
-        await verify();
-        return reply(200,{ smtpReady:true, appUrl:config.appUrl });
+        await (checkConnection ? verifyConnection() : verify());
+        return reply(200,checkConnection ? { smtpReachable:true } : { smtpReady:true, appUrl:config.appUrl });
       } catch (error) {
         const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,25}$/.test(error.code) ? error.code : 'UNKNOWN';
-        return reply(503,{ smtpReady:false, code });
+        return reply(503,checkConnection ? { smtpReachable:false, code } : { smtpReady:false, code });
       }
     }
+    if (!deliveryConfigured) return reply(503,{ error:'Registration email delivery is not configured.' });
     const deadline = Date.now() + 50_000;
     let processed = 0;
     try {

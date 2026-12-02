@@ -109,6 +109,7 @@ execute function bazaar_private.protect_last_super_admin();
 create table bazaar_private.registration_tokens (
   profile_id uuid primary key references public.profiles(id),
   recipient_id uuid not null references public.profiles(id),
+  applicant_email text not null,
   token_hash bytea not null unique,
   expires_at timestamptz not null
 );
@@ -133,6 +134,18 @@ create index bazaar_registration_mail_attempted on bazaar_private.registration_m
 create index bazaar_pending_registrations on public.profiles(approval_status) where deleted_at is null;
 
 revoke all on bazaar_private.registration_tokens,bazaar_private.registration_mail from public,anon,authenticated,service_role;
+
+create function bazaar_private.invalidate_registration_token_on_email_change() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  delete from bazaar_private.registration_tokens where profile_id=new.id;
+  return new;
+end $$;
+
+create trigger bazaar_invalidate_registration_token after update of account_email on public.profiles
+for each row when (old.account_email is distinct from new.account_email)
+execute function bazaar_private.invalidate_registration_token_on_email_change();
+revoke all on function bazaar_private.invalidate_registration_token_on_email_change() from public,anon,authenticated;
 
 create function bazaar_private.enqueue_signup_approval() returns trigger
 language plpgsql security definer set search_path='' as $$
@@ -164,6 +177,7 @@ begin
     select t.profile_id into target
     from bazaar_private.registration_tokens t join public.profiles p on p.id=t.profile_id
     where t.token_hash=sha256(convert_to(p_token,'UTF8')) and t.recipient_id=auth.uid()
+      and p.account_email=t.applicant_email
       and t.expires_at>clock_timestamp() and p.approval_status='pending' and p.deleted_at is null;
   end if;
   if target is null then raise exception 'This approval link is expired, already used, or unavailable to your account.'; end if;
@@ -211,6 +225,8 @@ begin
   end if;
   select * into target from public.profiles where id=target_id and deleted_at is null for update;
   if not found then raise exception 'This account is no longer available.'; end if;
+  -- Recheck after locking the profile in case the applicant changed their email.
+  if p_token is not null then perform bazaar_private.approval_token_profile(p_token); end if;
 
   case p_action
   when 'approve', 'reject' then
@@ -293,11 +309,16 @@ begin
   order by m.available_at,m.id limit 1 for update of m skip locked;
   if not found then return null; end if;
 
-  select * into target from public.profiles where id=job.profile_id;
+  select * into target from public.profiles where id=job.profile_id for share;
+  if target.account_email is null or target.deleted_at is not null
+    or target.approval_status<>(case when job.kind='request' then 'pending' else job.kind end) then
+    return null;
+  end if;
   if job.kind='request' then
-    insert into bazaar_private.registration_tokens(profile_id,recipient_id,token_hash,expires_at)
-    values (job.profile_id,recipient,decode(p_token_hash,'hex'),stamp+interval '24 hours')
-    on conflict (profile_id) do update set recipient_id=excluded.recipient_id,token_hash=excluded.token_hash,expires_at=excluded.expires_at;
+    insert into bazaar_private.registration_tokens(profile_id,recipient_id,applicant_email,token_hash,expires_at)
+    values (job.profile_id,recipient,target.account_email,decode(p_token_hash,'hex'),stamp+interval '24 hours')
+    on conflict (profile_id) do update set recipient_id=excluded.recipient_id,applicant_email=excluded.applicant_email,
+      token_hash=excluded.token_hash,expires_at=excluded.expires_at;
   end if;
   update bazaar_private.registration_mail set state='sending',claim_id=gen_random_uuid(),
     attempted_at=stamp,lease_until=stamp+interval '2 minutes',attempts=attempts+1

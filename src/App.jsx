@@ -20,6 +20,7 @@ const Payments = lazy(() => import('./pages/Payments'));
 const BazaarHistory = lazy(() => import('./pages/BazaarHistory'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Settings = lazy(() => import('./pages/Settings'));
+const CustomerBalance = lazy(() => import('./pages/CustomerBalance'));
 
 function FinanceRedirect({ tab }) {
   const { search } = useLocation();
@@ -40,6 +41,7 @@ export default function App() {
           }>
             <Routes>
               <Route path="/login" element={<Login key="login" />} />
+              <Route path="/check-balance" element={<CustomerBalance />} />
               <Route path="/auth/callback" element={<AuthCallback />} />
               <Route path="/sign-up" element={<Login key="signup" mode="signup" />} />
               <Route path="/forgot-password" element={<Login key="forgot" mode="forgot" />} />

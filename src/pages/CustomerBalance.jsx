@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import loginArtwork from '../assets/login page backround.png';
+import logo from '../assets/LOGO.png';
+import { Details } from '../components/Ui';
+import { getCustomerBalance, searchCustomerBalances } from '../services/publicBalanceService';
+import { money, number } from '../utils/formatCurrency';
+import { dateOnly, dateTime } from '../utils/formatDate';
+
+const statuses = { paid:'Fully Paid', partial:'Partially Paid', unpaid:'Unpaid' };
+const filters = [
+  ['all','All Events'],
+  ['outstanding','Outstanding Balances'],
+  ['paid','Fully Paid'],
+];
+
+function PaymentStatus({ status }) {
+  return <span className={'customer-payment-status ' + status}>{statuses[status]}</span>;
+}
+
+function Totals({ record }) {
+  return <Details entries={[
+    ['Total purchases',money(record.total)],
+    ['Amount paid',money(record.paid)],
+    ['Remaining balance',money(record.balance)],
+  ]} />;
+}
+
+function HistoryTable({ caption, columns, rows }) {
+  return <table className="customer-history-table" aria-label={caption}>
+    <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+    <tbody>{rows.map((row, index) => <tr key={index}>
+      {row.map((cell, column) => <td key={column}><span aria-hidden="true" className="customer-cell-label">{columns[column]}</span>{cell}</td>)}
+    </tr>)}</tbody>
+  </table>;
+}
+
+function BalanceDetails({ balance, onRefresh, onClear }) {
+  const [filter, setFilter] = useState('all');
+  const events = balance.events.filter((event) =>
+    filter === 'all' || (filter === 'paid' ? event.status === 'paid' : event.status !== 'paid'));
+  return <>
+    <section className="customer-summary" aria-labelledby="customer-summary-name">
+      <div className="customer-summary-head">
+        <h2 id="customer-summary-name">{balance.name}</h2>
+        <PaymentStatus status={balance.status} />
+      </div>
+      <div className="customer-balance-amount"><span><Wallet size={18} aria-hidden="true" /> Remaining balance</span><strong>{money(balance.balance)}</strong></div>
+      <Details entries={[[ 'Total purchases',money(balance.total) ],[ 'Total amount paid',money(balance.paid) ]]} />
+      {balance.status === 'paid' && <p className="notice success">You have no outstanding balance. Thank you for supporting our food bazaar!</p>}
+      <div className="actions wrap">
+        <button type="button" className="button secondary" onClick={onRefresh}><RefreshCw size={16} aria-hidden="true" /> Refresh Balance</button>
+        <button type="button" className="button secondary" onClick={onClear}><Search size={16} aria-hidden="true" /> Search Another Name</button>
+      </div>
+    </section>
+    <section className="customer-history" aria-labelledby="purchase-history">
+      <div className="customer-history-heading">
+        <h2 id="purchase-history">Purchase History</h2>
+        <select aria-label="Filter bazaar events" value={filter} onChange={(event) => setFilter(event.target.value)}>
+          {filters.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>
+      {events.length ? events.map((event, index) => <details className="customer-event" key={event.event_date + ':' + index} open={index === 0 || undefined}>
+        <summary><strong>{dateOnly(event.event_date)}</strong><PaymentStatus status={event.status} /><ChevronDown size={18} aria-hidden="true" /></summary>
+        <div className="customer-event-body">
+          <Totals record={event} />
+          {event.items.length ? <HistoryTable caption={'Items purchased at the ' + dateOnly(event.event_date) + ' bazaar'}
+            columns={['Product','Quantity','Unit price','Subtotal']}
+            rows={event.items.map((item) => [item.product_name,number(item.quantity),money(item.unit_price),money(item.subtotal)])} />
+            : <p className="muted">No item details were recorded for this bazaar.</p>}
+        </div>
+      </details>) : <p className="customer-empty">{balance.events.length ? 'No bazaar events match this filter.' : 'No purchases have been recorded.'}</p>}
+    </section>
+    <section className="customer-history" aria-labelledby="payment-history">
+      <h2 id="payment-history">Payment History</h2>
+      {balance.payments.length ? <HistoryTable caption="Recorded payments and refunds"
+        columns={['Payment date','Bazaar date','Amount','Method']}
+        rows={balance.payments.map((payment) => [dateTime(payment.paid_at),dateOnly(payment.event_date),
+          money(payment.amount) + (payment.amount < 0 ? ' (refund)' : ''),payment.method || '—'])} />
+        : <p className="customer-empty">No payments have been recorded.</p>}
+    </section>
+  </>;
+}
+
+function Skeleton({ message, detail = false }) {
+  return <div className={'customer-skeleton' + (detail ? ' customer-skeleton-detail' : '')} role="status">
+    <span>{message}</span><i aria-hidden="true" /><i aria-hidden="true" />
+  </div>;
+}
+
+export default function CustomerBalance() {
+  const input = useRef(null);
+  const [name, setName] = useState('');
+  const [search, setSearch] = useState(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [selection, setSelection] = useState(null);
+  const [result, setResult] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(true);
+  const term = name.trim();
+  const canSearch = term !== '' && !selection;
+  const matches = search?.matches;
+
+  useEffect(() => {
+    if (!canSearch) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const matches = await searchCustomerBalances(term,request.signal);
+        if (!request.signal.aborted) setSearch({ matches });
+      } catch (error) {
+        if (!request.signal.aborted) setSearch({ error:error.message });
+      }
+    },400);
+    return () => { window.clearTimeout(timer); request.abort(); };
+  },[term,canSearch,searchAttempt]);
+
+  useEffect(() => {
+    if (!selection) return;
+    const request = new AbortController();
+    getCustomerBalance(selection,request.signal).then((balance) => {
+      if (!request.signal.aborted) setResult({ balance });
+    }).catch((error) => {
+      if (!request.signal.aborted) setResult({ error:error.message });
+    });
+    return () => request.abort();
+  },[selection,refresh]);
+
+  function updateName(value) {
+    if (value.trim() !== term || selection) setSearch(null);
+    setName(value);
+    setSelection(null);
+    setResult(null);
+    setSuggestionsOpen(true);
+  }
+
+  function clear() {
+    updateName('');
+    input.current?.focus();
+  }
+
+  function select(match) {
+    setName(match.name);
+    setSelection(match.selection);
+    setResult(null);
+    setSuggestionsOpen(false);
+  }
+
+  function reloadBalance() {
+    setResult(null);
+    setRefresh((attempt) => attempt + 1);
+  }
+
+  return <main className="auth-page customer-balance-page" style={{ '--login-art':'url("' + loginArtwork + '")' }}>
+    <section className="auth-form-side customer-balance-card">
+      <Link className="back-link" to="/login"><ArrowLeft size={16} aria-hidden="true" /> Back to Login</Link>
+      <header className="customer-balance-header">
+        <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
+        <h1>Check Your Balance</h1>
+        <p className="auth-description">Search your name to view your purchases and remaining balance.</p>
+      </header>
+      <section className="customer-search" aria-label="Customer search">
+        <label htmlFor="customer-name">Your name</label>
+        <div className="input-icon customer-search-input">
+          <Search size={18} aria-hidden="true" />
+          <input ref={input} id="customer-name" value={name} maxLength={160} autoComplete="off"
+            placeholder="Search your name..." onChange={(event) => updateName(event.target.value)}
+            onFocus={() => setSuggestionsOpen(true)} onKeyDown={(event) => {
+              if (event.key === 'Escape') setSuggestionsOpen(false);
+              if (event.key === 'ArrowDown' && canSearch && suggestionsOpen && matches?.length) {
+                event.preventDefault();
+                document.getElementById('customer-suggestion-first')?.focus();
+              }
+            }} />
+          {name && <button type="button" className="icon-button" aria-label="Clear search" onClick={clear}><X size={18} aria-hidden="true" /></button>}
+        </div>
+        {canSearch && suggestionsOpen && (!search ? <Skeleton message="Searching for customers…" /> : search.error ?
+          <div className="customer-search-feedback"><p className="notice error" role="alert">{search.error}</p>
+            <button type="button" className="text-button" onClick={() => { setSearch(null); setSearchAttempt((attempt) => attempt + 1); }}>Try again</button>
+          </div> : matches.length ? <ul className="customer-suggestions" aria-label="Matching customers" onKeyDown={(event) => {
+            if (event.key === 'Escape') { input.current?.focus(); setSuggestionsOpen(false); }
+          }}>{matches.map((match,index) => <li key={match.selection}>
+            <button type="button" id={index === 0 ? 'customer-suggestion-first' : undefined} onClick={() => select(match)}>
+              <span>{match.name}</span>{match.name_number && <small>Record {match.name_number}</small>}
+            </button>
+          </li>)}</ul> : <p className="customer-empty" role="status">No customer found. Please check your spelling and try again.</p>)}
+      </section>
+      {selection && (!result ? <Skeleton message="Loading balance…" detail /> : result.error ?
+        <div className="customer-search-feedback"><p className="notice error" role="alert">{result.error}</p>
+          <div className="actions wrap">
+            <button type="button" className="button secondary" onClick={reloadBalance}>Refresh Balance</button>
+            <button type="button" className="button secondary" onClick={clear}>Search Another Name</button>
+          </div>
+        </div> : <BalanceDetails balance={result.balance} onRefresh={reloadBalance} onClear={clear} />)}
+      <footer className="customer-balance-footer">For payment concerns or balance discrepancies, please contact the bazaar administrator.</footer>
+    </section>
+  </main>;
+}

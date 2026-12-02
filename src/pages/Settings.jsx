@@ -73,7 +73,8 @@ function Preferences({ type,settings,active,reload }) {
   const removalName = removal && brandingAssets[removal.asset].toLowerCase();
   async function submit(form) {
     const text = (key) => String(form.get(key)).trim();
-    const values = type === 'general' ? { system_name:text('system_name'),organization:text('organization'),receipt_footer:text('receipt_footer') } : type === 'bazaar'
+    const values = type === 'general' ? { system_name:text('system_name'),organization:text('organization'),receipt_footer:text('receipt_footer'),
+      ...(settings.public_balance_checker_enabled != null && { public_balance_checker_enabled:form.has('public_balance_checker_enabled') }) } : type === 'bazaar'
       ? { default_location:text('location') }
       : { default_threshold:Number(form.get('threshold')) };
     await saveSettings(values,type === 'general' ? form : null);
@@ -92,9 +93,16 @@ function Preferences({ type,settings,active,reload }) {
       </figure>;
     })}</div>}
     {type === 'bazaar' && <Link className="button secondary" to="/bazaars">Manage bazaar events</Link>}
+    {type === 'general' && settings.public_balance_checker_enabled != null && <Details entries={[
+      ['Public customer balance checker',settings.public_balance_checker_enabled ? 'Enabled' : 'Disabled'],
+    ]} />}
     {edit && <FormDialog title={title} onClose={() => setEdit(false)} onSubmit={submit}>{type === 'general' ? <>
       <Field label="System name"><input name="system_name" maxLength={120} defaultValue={settings.system_name} required /></Field><Field label="Organization"><input name="organization" maxLength={120} defaultValue={settings.organization} required /></Field>
       <Field label="Receipt footer" full><textarea name="receipt_footer" defaultValue={settings.receipt_footer} maxLength={500} /></Field>
+      {settings.public_balance_checker_enabled != null && <div className="full">
+        <label className="remember-me"><input type="checkbox" name="public_balance_checker_enabled" defaultChecked={settings.public_balance_checker_enabled} aria-describedby="balance-privacy" /> Enable public customer balance checking</label>
+        <p className="muted" id="balance-privacy">Anyone who searches a customer name can view matching purchase and payment history. The checker does not verify identity.</p>
+      </div>}
       {Object.entries(brandingAssets).map(([key,label]) => <Field key={key} label={label}><input type="file" name={key} accept="image/png,image/jpeg,image/webp" /></Field>)}
     </> : type === 'bazaar'
       ? <Field label="Default location" full><input name="location" defaultValue={settings.default_location} maxLength={200} /></Field>

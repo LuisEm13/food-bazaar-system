@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { testPublicCustomerBalances } from './test-public-balance-db.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
 const { PGlite } = await import(packagePath ? pathToFileURL(packagePath).href : '@electric-sql/pglite');
@@ -301,6 +302,7 @@ try {
   await assert.rejects(deleteBazaar(disposable),/Access denied/);
   await assert.rejects(postProfit(imported,50,25),/Access denied/);
 
+  await testPublicCustomerBalances(db, admin);
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

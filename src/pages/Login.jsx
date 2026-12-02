@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound, Wallet } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
@@ -241,6 +241,11 @@ export default function Login({ mode = 'login' }) {
         <button className="button primary" disabled={busy || resending}>{busy ? 'Please wait…' : copy[mode].submit}</button>
       </form>}
       {login && <p className="auth-switch">Need an account? <Link to="/sign-up" state={{ ...location.state, pendingVerificationEmail: verificationEmail === unverifiedEmail ? unverifiedEmail : '' }}>Sign up</Link></p>}
+      {login && <div className="customer-login-access">
+        <div className="customer-login-divider">For customers</div>
+        <Link className="button secondary customer-balance-link" to="/check-balance"><Wallet size={18} aria-hidden="true" /> Check My Balance</Link>
+        <p>View your purchases and remaining balance. No login required.</p>
+      </div>}
       {!login && !pendingSignup && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? 'Request a new link' : 'Back to sign in'}</Link>}
     </div></section>
     <div className="auth-art" aria-hidden="true" />

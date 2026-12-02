@@ -4,10 +4,12 @@ import { dateTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { labelFor, orderNumber, productNames, sum } from '../utils/calculations';
 
-function orderColumns({ events, paymentsByOrder, recorders, onView, onPay, compact }) {
+function orderColumns({ events, paymentsByOrder, recorders, onView, onPay, compact, source }) {
   const columns = [
     { key: 'order_no', label: 'Order', render: (row) => <strong className="order-number">{orderNumber(row)}</strong> },
-    { key: 'customer_name', label: 'Customer' }, { key: 'products', label: 'Products', render: productNames },
+    { key: 'customer_name', label: 'Customer' },
+    ...(source ? [{ key:'source', label:'Source', render:source }] : []),
+    { key: 'products', label: 'Products', render: productNames },
     { key: 'quantity', label: 'Qty', render: (row) => sum(row.sale_items, 'quantity') },
     { key: 'total', label: 'Total', render: (row) => money(row.total) },
     { key: 'amount_paid', label: 'Paid', render: (row) => money(row.amount_paid) },

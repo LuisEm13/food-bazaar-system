@@ -121,7 +121,7 @@ export default function Dashboard() {
         <Panel title="Recent customer orders" action={<Link className="text-button" to="/transactions">All transactions</Link>}><DataTable pageSize={5} rows={scoped.orders.slice(0,5)} empty="No recent transactions" columns={[
           { key:'order',label:'Order',render:(sale) => <strong>{orderNumber(sale)}</strong> },{ key:'customer_name',label:'Customer' },{ key:'total',label:'Amount',render:(sale) => money(sale.total) },{ key:'status',label:'Status',render:(sale) => <Status value={labelFor(sale.status)} /> },{ key:'created_at',label:'Order date',render:(sale) => dateTime(sale.created_at) },
         ]} /></Panel>
-        <Panel title="Recent payments" action={<Link className="text-button" to="/payments">All payments</Link>}><DataTable rows={scoped.payments.slice(0,5)} empty="No recent payments" columns={[
+        <Panel title="Recent payments" action={<Link className="text-button" to="/payments?tab=all">All payments</Link>}><DataTable rows={scoped.payments.slice(0,5)} empty="No recent payments" columns={[
           { key:'sale_id',label:'Order',render:(pay) => orderNumber(salesById.get(pay.sale_id)) },{ key:'method',label:'Method' },{ key:'amount',label:'Amount',render:(pay) => money(pay.amount) },{ key:'paid_at',label:'Collected at',render:(pay) => dateTime(pay.paid_at) },
         ]} /></Panel>
         {admin && <Panel title="Recent expenses" action={<Link className="text-button" to="/finance?tab=expenses">All expenses</Link>}><DataTable rows={scoped.expenses.slice(0,5)} empty="No recent expenses" columns={[

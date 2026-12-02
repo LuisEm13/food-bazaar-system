@@ -6,8 +6,9 @@ const balanceValue = (value) => value == null ? 'Unavailable' : money(value);
 export default function ReportMetrics({ summary, compact = false }) {
   const metrics = [
     ['Total sales',money(summary.sales),ShoppingBag],
-    ['Collected payments',money(summary.collected),CreditCard],
-    ['Unpaid balance',money(summary.unpaid),Hourglass,'red'],
+    [summary.historical_collections == null ? 'Collected payments' : 'Order collections',money(summary.collected),CreditCard],
+    ...(summary.historical_collections == null ? [] : [['Historical balance collections',money(summary.historical_collections),CreditCard]]),
+    [summary.receivables == null ? 'Unpaid balance' : 'Outstanding customer receivables',money(summary.receivables ?? summary.unpaid),Hourglass,'red'],
     ['Expense/Capital',
       money(compact ? amount(cents(summary.capital) + cents(summary.expenses)) : summary.expenses),ReceiptText,'red'],
     ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit),ChartNoAxesColumnIncreasing,'red'],

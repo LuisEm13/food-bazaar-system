@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { testPublicCustomerBalances } from './test-public-balance-db.mjs';
 import { testRegistrationApproval } from './test-registration-approval-db.mjs';
 import { testUserDeletion } from './test-user-deletion-db.mjs';
+import { testPreviousBazaarBalances } from './test-previous-bazaar-balances-db.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
 const { PGlite } = await import(packagePath ? pathToFileURL(packagePath).href : '@electric-sql/pglite');
@@ -309,6 +310,7 @@ try {
   await testPublicCustomerBalances(db, admin);
   await testRegistrationApproval(db, admin);
   await testUserDeletion(db, admin);
+  await testPreviousBazaarBalances(db, admin, unverified);
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

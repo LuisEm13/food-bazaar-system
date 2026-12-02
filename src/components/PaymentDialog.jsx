@@ -6,6 +6,14 @@ import { orderNumber, methods } from '../utils/calculations';
 import { fromLocal, localTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 
+export function PaymentDetailsFields({ refund = false, children }) {
+  return <>
+    <Select label="Payment method" name="method" options={methods} />
+    {children}
+    <Field label={refund ? 'Refund reason' : 'Reference number (optional)'} full><input name="reference" maxLength={160} required={refund} /></Field>
+  </>;
+}
+
 export default function PaymentDialog({ sale, refund = false, onClose, onSaved }) {
   const [initialTime] = useState(() => localTime());
   const [request] = useState(() => crypto.randomUUID());
@@ -19,8 +27,8 @@ export default function PaymentDialog({ sale, refund = false, onClose, onSaved }
   return <FormDialog title={(refund ? 'Record refund · ' : 'Record payment · ') + orderNumber(sale)} onClose={onClose} onSubmit={submit} submit={refund ? 'Record refund' : 'Save payment'}>
     <p className="notice full">{sale.customer_name} · {refund ? 'Paid ' : 'Remaining balance '}{money(limit)}</p>
     <Field label="Amount in ₱"><input type="number" name="amount" min="0.01" max={limit} step="0.01" defaultValue={refund ? '' : limit} required /></Field>
-    <Select label="Payment method" name="method" options={methods} />
-    <Field label="Date and time (Manila)" full><input type="datetime-local" name="paid_at" defaultValue={initialTime} min={localTime(sale.created_at)} max={localTime()} required /></Field>
-    <Field label={refund ? 'Refund reason' : 'Reference number (optional)'} full><input name="reference" maxLength={160} required={refund} /></Field>
+    <PaymentDetailsFields refund={refund}>
+      <Field label="Date and time (Manila)" full><input type="datetime-local" name="paid_at" defaultValue={initialTime} min={localTime(sale.created_at)} max={localTime()} required /></Field>
+    </PaymentDetailsFields>
   </FormDialog>;
 }

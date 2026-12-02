@@ -18,6 +18,8 @@ const paidEvent = { event_date:'2025-11-12',total:50,paid:50,balance:0,status:'p
 const unpaidEvent = { event_date:'2025-10-08',total:100,paid:0,balance:100,status:'unpaid',
   items:[{ product_name:'Fries',quantity:2,unit_price:50,subtotal:100 }] };
 const payments = [{ paid_at:'2025-11-12T13:00:00+08:00',event_date:paidEvent.event_date,amount:50,method:'GCash' }];
+const previous = { event_date:'2025-09-08',original_amount:60,opening_balance:40,previously_paid:20,collected:10,balance:30,status:'partial',items:'Pancit tray' };
+const previousPayment = { paid_at:'2025-12-12T13:00:00+08:00',event_date:previous.event_date,amount:10,method:'Cash',historical:true };
 let refreshed = false;
 page.on('pageerror',(error) => errors.push(error.message));
 await context.route('https://bazaar-test.supabase.co/**',async (route) => {
@@ -35,8 +37,10 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     const paid = body.p_selection === second.selection;
     if (paid) return route.fulfill({ headers:publicHeaders,json:{ name:second.name,total:50,paid:50,balance:0,status:'paid',events:[paidEvent],payments } });
     if (refreshed) return route.fulfill({ headers:publicHeaders,json:{ name:first.name,total:150,paid:150,balance:0,status:'paid',
-      events:[paidEvent,{ ...unpaidEvent,paid:100,balance:0,status:'paid' }],payments } });
-    return route.fulfill({ headers:publicHeaders,json:{ name:first.name,total:150,paid:50,balance:100,status:'partial',events:[paidEvent,unpaidEvent],payments } });
+      events:[paidEvent,{ ...unpaidEvent,paid:100,balance:0,status:'paid' }],
+      previous_balances:[{ ...previous,collected:40,balance:0,status:'paid' }],payments:[...payments,previousPayment] } });
+    return route.fulfill({ headers:publicHeaders,json:{ name:first.name,total:150,paid:50,balance:130,status:'partial',
+      events:[paidEvent,unpaidEvent],previous_balances:[previous],payments:[...payments,previousPayment] } });
   }
   return route.fulfill({ status:403,headers:publicHeaders,json:{ error:'Protected' } });
 });
@@ -54,7 +58,12 @@ try {
   assert.deepEqual(calls[0]?.body,{ p_name:'a' });
   const summary = page.getByRole('region',{ name:'Alex Fixture' });
   await summary.getByText('Partially Paid').waitFor();
-  await summary.getByText('₱100.00',{ exact:true }).waitFor();
+  await summary.getByText('₱130.00',{ exact:true }).waitFor();
+  const previousHistory = page.getByRole('region',{ name:'Previous Bazaar Balances' });
+  await previousHistory.getByText('Pancit tray',{ exact:true }).waitFor();
+  await previousHistory.getByText('₱60.00',{ exact:true }).waitFor();
+  await previousHistory.getByText('₱30.00',{ exact:true }).waitFor();
+  await page.getByRole('cell',{ name:/previous balance/ }).waitFor();
   await page.getByRole('cell',{ name:'GCash' }).waitFor();
   await page.getByLabel('Filter bazaar events').selectOption('outstanding');
   const purchaseHistory = page.getByRole('region',{ name:'Purchase History' });

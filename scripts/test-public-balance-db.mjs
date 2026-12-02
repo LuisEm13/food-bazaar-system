@@ -96,7 +96,7 @@ export async function testPublicCustomerBalances(db, admin) {
   const fullyPaid = await balance(matches[1].selection);
   assert.deepEqual([fullyPaid.total,fullyPaid.paid,fullyPaid.balance,fullyPaid.status],[45,45,0,'paid']);
   const emptyResult = await balance((await search('empty fix')).matches[0].selection);
-  assert.deepEqual(emptyResult,{ name:'Empty Fixture',total:0,paid:0,balance:0,status:'paid',events:[],payments:[] });
+  assert.deepEqual(emptyResult,{ name:'Empty Fixture',total:0,paid:0,balance:0,status:'paid',events:[],previous_balances:[],payments:[] });
   const unpaidResult = await balance((await search('unpaid fix')).matches[0].selection);
   assert.deepEqual([unpaidResult.total,unpaidResult.paid,unpaidResult.balance,unpaidResult.status],[25,0,25,'unpaid']);
 

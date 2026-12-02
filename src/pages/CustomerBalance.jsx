@@ -38,8 +38,9 @@ function HistoryTable({ caption, columns, rows }) {
 
 function BalanceDetails({ balance, onRefresh, onClear }) {
   const [filter, setFilter] = useState('all');
-  const events = balance.events.filter((event) =>
-    filter === 'all' || (filter === 'paid' ? event.status === 'paid' : event.status !== 'paid'));
+  const visible = (event) => filter === 'all' || (filter === 'paid' ? event.status === 'paid' : event.status !== 'paid');
+  const events = balance.events.filter(visible);
+  const historical = balance.previous_balances ?? [];
   return <>
     <section className="customer-summary" aria-labelledby="customer-summary-name">
       <div className="customer-summary-head">
@@ -47,13 +48,29 @@ function BalanceDetails({ balance, onRefresh, onClear }) {
         <PaymentStatus status={balance.status} />
       </div>
       <div className="customer-balance-amount"><span><Wallet size={18} aria-hidden="true" /> Remaining balance</span><strong>{money(balance.balance)}</strong></div>
-      <Details entries={[[ 'Total purchases',money(balance.total) ],[ 'Total amount paid',money(balance.paid) ]]} />
+      <Details entries={[[ 'Total recorded purchases',money(balance.total) ],[ 'Paid on recorded purchases',money(balance.paid) ]]} />
       {balance.status === 'paid' && <p className="notice success">You have no outstanding balance. Thank you for supporting our food bazaar!</p>}
       <div className="actions wrap">
         <button type="button" className="button secondary" onClick={onRefresh}><RefreshCw size={16} aria-hidden="true" /> Refresh Balance</button>
         <button type="button" className="button secondary" onClick={onClear}><Search size={16} aria-hidden="true" /> Search Another Name</button>
       </div>
     </section>
+    {historical.length > 0 && <section className="customer-history" aria-labelledby="previous-balances">
+      <h2 id="previous-balances">Previous Bazaar Balances</h2>
+      {historical.some(visible) ? historical.filter(visible).map((entry, index) => (
+        <details className="customer-event" key={entry.event_date + ':' + index} open={index === 0 || undefined}>
+          <summary><strong>{dateOnly(entry.event_date)}</strong><PaymentStatus status={entry.status} /><ChevronDown size={18} aria-hidden="true" /></summary>
+          <div className="customer-event-body">
+            <Details entries={[
+              ...(entry.original_amount == null ? [['Balance at entry',money(entry.opening_balance)]] :
+                [['Original amount',money(entry.original_amount)], ['Previously paid',money(entry.previously_paid)]]),
+              ['Paid since entry',money(entry.collected)], ['Remaining balance',money(entry.balance)],
+              ...(entry.items ? [['Purchased items',entry.items]] : []),
+            ]} />
+          </div>
+        </details>
+      )) : <p className="customer-empty">No previous balances match this filter.</p>}
+    </section>}
     <section className="customer-history" aria-labelledby="purchase-history">
       <div className="customer-history-heading">
         <h2 id="purchase-history">Purchase History</h2>
@@ -76,7 +93,7 @@ function BalanceDetails({ balance, onRefresh, onClear }) {
       <h2 id="payment-history">Payment History</h2>
       {balance.payments.length ? <HistoryTable caption="Recorded payments and refunds"
         columns={['Payment date','Bazaar date','Amount','Method']}
-        rows={balance.payments.map((payment) => [dateTime(payment.paid_at),dateOnly(payment.event_date),
+        rows={balance.payments.map((payment) => [dateTime(payment.paid_at),dateOnly(payment.event_date) + (payment.historical ? ' (previous balance)' : ''),
           money(payment.amount) + (payment.amount < 0 ? ' (refund)' : ''),payment.method || '—'])} />
         : <p className="customer-empty">No payments have been recorded.</p>}
     </section>

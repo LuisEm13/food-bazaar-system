@@ -25,9 +25,10 @@ import { money } from '../utils/formatCurrency';
 import { matches, methods } from '../utils/calculations';
 import { csv } from '../utils/exportCsv';
 
-const tabs = [['all','All Records'],['capital','Capital'],['expenses','Expenses'],['reimbursements','Reimbursements / Abono']];
+const tabs = [['capital-expenses','Capital/Expenses'],['reimbursements','Reimbursements / Abono']];
 const capitalTypes = [['initial','Initial capital'],['additional','Additional capital'],['transfer','Transfer from previous bazaar'],['return','Return of capital']];
 const expenseTypes = [['operating','Operating expense'],['stock_purchase','Inventory purchase'],['stock_cost_adjustment','Purchase cost correction']];
+const transactionTypes = [['capital','All capital'],['expenses','All expenses'],...capitalTypes,...expenseTypes];
 const fundingSources = [['capital','Capital / Puhunan'],['sales','Collected sales']];
 const labels = Object.fromEntries([...capitalTypes,...expenseTypes]);
 const fundingLabels = { ...Object.fromEntries(fundingSources), personal:'Personal Advance / Abono' };
@@ -150,9 +151,11 @@ export default function FinanceLedger() {
   useFundsRefresh(openingsQuery.reload);
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState('');
-  const [filter,setFilter] = useState(() => ({ event:params.get('event'), type:'' }));
+  const [filter,setFilter] = useState(() => ({ event:params.get('event'), type:null }));
   const [dialog,setDialog] = useState(null);
-  const tab = tabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'all';
+  const requestedTab = params.get('tab');
+  const tab = requestedTab === 'reimbursements' ? requestedTab : 'capital-expenses';
+  const typeFilter = filter.type ?? (['capital','expenses'].includes(requestedTab) ? requestedTab : '');
   const through = day();
   const fundingEvents = events.filter((event) => ['upcoming','active'].includes(event.status));
   const currentBazaar = active || events.filter((event) => event.status === 'upcoming')
@@ -164,7 +167,7 @@ export default function FinanceLedger() {
     showAllBazaars ? row.event_id != null : row.event_id === selectedBazaar?.id
   ));
   const entryBazaar = eventFilter === 'general' ? null : selectedBazaar && ['upcoming','active'].includes(selectedBazaar.status) ? selectedBazaar : currentBazaar;
-  const newEntry = tab === 'capital' ? { mode:'opening' } : { mode:'edit', ledger:'expenses' };
+  const newEntry = requestedTab === 'capital' ? { mode:'opening' } : { mode:'edit', ledger:'expenses' };
   const current = dialog || (params.has('new') ? newEntry : null);
   const nameFor = (id) => id ? events.find((event) => event.id === id)?.name || 'Unknown bazaar' : 'General / shared';
   const close = () => {
@@ -209,10 +212,10 @@ export default function FinanceLedger() {
       const selected = data.records.find((row) => row.id === current?.id && row.ledger === current.ledger);
       const closed = (row) => events.some((event) => event.id === row.event_id && event.inventory_isolated && event.status === 'completed');
       const productName = (row) => data.products.find((item) => item.id === row.productId)?.product_name || '';
-      const visible = data.records.filter((row) => (tab === 'all' || tab === row.ledger) &&
+      const visible = data.records.filter((row) =>
         matches(search,row.title,productName(row),row.notes,row.description,row.purchaser,row.advance_contributor,labels[row.type],nameFor(row.event_id),row.source_event_id && nameFor(row.source_event_id)) &&
         (showAllBazaars || (eventFilter === 'general' && row.event_id == null) || eventFilter === row.event_id || eventFilter === row.source_event_id) &&
-        (!filter.type || filter.type === row.type) && (!filter.product || filter.product === row.productId) &&
+        (!typeFilter || typeFilter === row.ledger || typeFilter === row.type) && (!filter.product || filter.product === row.productId) &&
         (!filter.category || filter.category === row.category_id) && (!filter.funding || filter.funding === (row.funding_source || 'bazaar')) &&
         row.record_date <= through && !row.voided_at);
       const direction = (row) => row.funding_source === 'personal' ? 'personal' : row.ledger === 'expenses' || row.type === 'return' || (row.type === 'transfer' && row.source_event_id === eventFilter)
@@ -223,7 +226,6 @@ export default function FinanceLedger() {
         return origin ? `${origin} → ${nameFor(row.event_id)}` : nameFor(row.event_id);
       };
       const funding = (row) => fundingLabels[row.funding_source || row.source_funding] || (row.ledger === 'expenses' ? 'Bazaar Funds' : row.type === 'return' ? 'Capital / Puhunan' : '—');
-      const options = tab === 'capital' ? capitalTypes : tab === 'expenses' ? expenseTypes : [...capitalTypes,...expenseTypes];
       const columns = [
         { key:'record_date',label:'Date',render:(row) => dateOnly(row.record_date) },
         { key:'title',label:'Record' },{ key:'type',label:'Type',render:(row) => labels[row.type] },
@@ -277,12 +279,10 @@ export default function FinanceLedger() {
             const value = event.target.value;
             setFilter((previous) => ({ ...previous, event:value === currentBazaar?.id ? null : value }));
           }} />
-          <Select label="Transaction type" options={options} empty="All types" value={filter.type} onChange={(event) => setFilter({ ...filter, type:event.target.value })} />
-          {tab !== 'capital' && <>
-            <Select label="Product" options={data.products.map((item) => [item.id,item.product_name])} empty="All products" value={filter.product || ''} onChange={(event) => setFilter({ ...filter, product:event.target.value })} />
-            <Select label="Category" options={data.categories.map((item) => [item.id,item.name])} empty="All categories" value={filter.category || ''} onChange={(event) => setFilter({ ...filter, category:event.target.value })} />
-            <Select label="Funding source" options={[[ 'bazaar','Bazaar Funds' ],...fundingSources,['personal','Personal Advance']]} empty="All funding sources" value={filter.funding || ''} onChange={(event) => setFilter({ ...filter, funding:event.target.value })} />
-          </>}
+          <Select label="Transaction type" options={transactionTypes} empty="All types" value={typeFilter} onChange={(event) => setFilter({ ...filter, type:event.target.value })} />
+          <Select label="Product" options={data.products.map((item) => [item.id,item.product_name])} empty="All products" value={filter.product || ''} onChange={(event) => setFilter({ ...filter, product:event.target.value })} />
+          <Select label="Category" options={data.categories.map((item) => [item.id,item.name])} empty="All categories" value={filter.category || ''} onChange={(event) => setFilter({ ...filter, category:event.target.value })} />
+          <Select label="Funding source" options={[[ 'bazaar','Bazaar Funds' ],...fundingSources,['personal','Personal Advance']]} empty="All funding sources" value={filter.funding || ''} onChange={(event) => setFilter({ ...filter, funding:event.target.value })} />
           <button className="button secondary" onClick={exportRecords} disabled={!visible.length}><Download size={17} /> Export CSV</button>
         </div>
         <DataTable rows={visible} rowKey={(row) => row.ledger + row.id} columns={columns} empty="No matching financial records" /></>}

@@ -26,10 +26,13 @@ const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_def
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
 const branding = { logo_path:'logo.png',banner_path:'banner.png',menu_path:'menu.png' };
 const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event_date:'2026-11-29',net_profit:4000,recording_method:'profit_only',profit_deposits:[] };
+const financeEntry = { event_id:active,record_date:'2026-11-30',created_at:'2026-11-30T02:00:00Z',method:'Cash' };
 const resources = {
   profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true }],
   bazaar_events:events, products, categories, bazaar_product_templates:templates, previous_bazaar_summaries:[previousBazaar],
   system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
+  capital_contributions:[{ ...financeEntry,id:'fixture-capital',contributor:'Capital fixture',kind:'initial',amount:500 }],
+  expenses:[{ ...financeEntry,id:'fixture-expense',name:'Expense fixture',accounting_type:'operating',amount:150 }],
 };
 
 page.on('pageerror',(error) => errors.push(error.message));
@@ -232,12 +235,26 @@ try {
     await visible(funds.getByText(label,{exact:true}));
   }
   assert.equal(await funds.getByText('Unallocated capital ledger',{exact:true}).count(),0);
-  for (const tab of ['All Records','Capital','Expenses']) {
-    await page.getByRole('button',{name:tab,exact:true}).click();
-    await visible(page.locator('.card-toolbar').getByText('Bazaar date',{exact:true}));
-    assert.equal(await page.getByLabel('From date',{exact:true}).count(),0);
-    assert.equal(await page.getByLabel('To date',{exact:true}).count(),0);
-  }
+  const financeTabs = page.getByRole('button',{ name:'Capital/Expenses',exact:true }).locator('..');
+  assert.deepEqual(await financeTabs.getByRole('button').allTextContents(),['Capital/Expenses','Reimbursements / Abono']);
+  await visible(page.locator('.card-toolbar').getByText('Bazaar date',{exact:true}));
+  assert.equal(await page.getByLabel('From date',{exact:true}).count(),0);
+  assert.equal(await page.getByLabel('To date',{exact:true}).count(),0);
+  const capitalEntry = page.getByRole('cell',{ name:'Capital fixture',exact:true });
+  const expenseEntry = page.getByRole('cell',{ name:'Expense fixture',exact:true });
+  await visible(capitalEntry);
+  await visible(expenseEntry);
+  await page.getByRole('combobox',{ name:'Transaction type',exact:true }).selectOption('capital');
+  await expenseEntry.waitFor({ state:'hidden' });
+  await visible(capitalEntry);
+  await financeTabs.getByRole('button',{ name:'Reimbursements / Abono',exact:true }).click();
+  await visible(page.getByText('Outstanding Reimbursement Balance',{ exact:true }));
+  await financeTabs.getByRole('button',{ name:'Capital/Expenses',exact:true }).click();
+  await visible(capitalEntry);
+  await visible(expenseEntry);
+  await page.goto(app+'/finance?tab=expenses');
+  await visible(expenseEntry);
+  assert.equal(await capitalEntry.count(),0);
   await page.getByRole('button',{name:'Add Expense',exact:true}).click();
   modal = page.getByRole('dialog');
   await visible(modal.getByLabel('Date',{exact:true}));

@@ -17,7 +17,7 @@ const session = {
     + Buffer.from(JSON.stringify({ sub:profile.id,exp:Math.floor(Date.now()/1000)+3600 })).toString('base64url') + '.dGVzdA',
   refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
 };
-const customer = { id:randomUUID(), name:'Alex Fixture', archived:false, created_at:stamp };
+const customer = { id:randomUUID(), name:'Alex Fixture', contact:'09171234567', archived:false, created_at:stamp };
 const event = { id:randomUUID(), name:'Bazaar · Nov 1, 2022', event_date:'2022-11-01', status:'completed', created_at:stamp };
 const summary = { id:randomUUID(), name:'November 29', event_date:'2022-11-01', recording_method:'profit_only', net_profit:4000 };
 const sale = { id:randomUUID(), order_no:15, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
@@ -42,7 +42,14 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'profiles') return respond(profile);
   if (key === 'user') return respond(session.user);
   if (key === 'system_settings') return respond({ id:true,system_name:'KKC Food Bazaar' });
-  if (key === 'customers') return respond([customer]);
+  if (key === 'customers') {
+    if (request.method() === 'PATCH') {
+      const data = request.postDataJSON();
+      calls.push({ key,data });
+      return respond({ ...customer,...data });
+    }
+    return respond([customer]);
+  }
   if (key === 'bazaar_events') return respond([event]);
   if (key === 'previous_bazaar_summaries') return respond([summary]);
   if (key === 'sales') return respond([sale]);
@@ -148,10 +155,27 @@ try {
   await importedPaymentMenu.getByRole('button',{ name:'View Payment History',exact:true }).waitFor();
   await page.keyboard.press('Escape');
   await page.goto(app + '/customers');
+  const search = page.getByRole('searchbox',{ name:'Search customer name' });
+  await search.fill(customer.contact);
+  await page.getByText('No matching customers',{ exact:true }).waitFor();
+  await search.fill('Alex');
+  assert.equal(await page.getByRole('columnheader',{ name:'Contact',exact:true }).count(),0);
   await page.getByRole('row').filter({ hasText:customer.name }).getByRole('button',{ name:'View',exact:true }).click();
   const details = page.getByRole('dialog',{ name:customer.name });
   await details.getByText('Previous bazaar outstanding',{ exact:true }).waitFor();
   await details.getByRole('cell',{ name:'₱60.00',exact:true }).waitFor();
+  assert.equal(await details.getByText(customer.contact,{ exact:true }).count(),0);
+  await details.getByRole('button',{ name:'Close dialog' }).click();
+  await page.getByRole('row').filter({ hasText:customer.name }).getByRole('button',{ name:'Edit',exact:true }).click();
+  const edit = page.getByRole('dialog',{ name:'Edit customer' });
+  assert.equal(await edit.getByLabel('Contact number').count(),0);
+  await edit.getByLabel('Notes').fill('Updated note');
+  await edit.getByRole('button',{ name:'Save',exact:true }).click();
+  await edit.waitFor({ state:'hidden' });
+  assert.deepEqual(calls.find((call) => call.key === 'customers').data,{ name:customer.name,notes:'Updated note' });
+  await page.getByRole('button',{ name:'Add customer',exact:true }).click();
+  const addCustomer = page.getByRole('dialog',{ name:'Add customer' });
+  assert.equal(await addCustomer.getByLabel('Contact number').count(),0);
   await page.goto(app + '/bazaars');
   await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
   await page.getByRole('heading',{ name:summary.name,exact:true }).waitFor();

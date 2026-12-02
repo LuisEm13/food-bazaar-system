@@ -130,6 +130,7 @@ td { padding: 11px 13px; border-top: 1px solid #f1e8df; min-width: 35px; }
 td strong { font-weight: 700; }
 td:has(.table-actions) { min-width: 102px; }
 td .text-button { white-space: nowrap; }
+.order-product-line { display: block; white-space: nowrap; }
 tbody tr:hover { background: #fffaf3; }
 .pagination { display: flex; align-items: center; justify-content: end; gap: 5px; border-top: 1px solid var(--line); padding: 5px 10px; font-size: .83rem; color: var(--ink-muted); }
 .pagination span { margin-right: 7px; }
@@ -476,7 +477,6 @@ form > .notice { margin-top: 11px; }
   .main { padding-top: 18px; }
 }
 @media (max-width: 650px) {
-  .order-product-line { display: block; white-space: nowrap; }
   .main { padding-inline: 12px; }
   .page-heading { align-items: flex-start; }
   .dashboard-banner { background-position: center, 58% 48%; background-size: cover, auto 135%; min-height: 198px; }

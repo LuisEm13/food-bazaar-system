@@ -6,7 +6,9 @@ const { chromium } = await import(process.env.KKC_PLAYWRIGHT_MODULE
 const app = process.env.KKC_TEST_APP || 'http://127.0.0.1:4180';
 const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM, headless:true });
 const width = Number(process.env.KKC_UI_WIDTH || 390);
-const context = await browser.newContext({ viewport:{ width,height:844 }, isMobile:width < 600, hasTouch:width < 600, deviceScaleFactor:1 });
+const height = Number(process.env.KKC_UI_HEIGHT || 844);
+const touch = process.env.KKC_UI_TOUCH === 'true' || width < 600;
+const context = await browser.newContext({ viewport:{ width,height }, isMobile:touch, hasTouch:touch, deviceScaleFactor:1 });
 const page = await context.newPage();
 const active = '10000000-0000-4000-8000-000000000001';
 const upcoming = '10000000-0000-4000-8000-000000000002';
@@ -121,14 +123,12 @@ async function checkProductLines(container = page) {
   await visible(lines.first());
   assert.deepEqual((await lines.allTextContents()).map((text) => text.trim()),
     ['Squid Ball ×1,','Penoy ×1,','Kwek-kwek ×1,','Kikiam ×1']);
-  if (width <= 650) {
-    const styles = await lines.evaluateAll((products) => products.map((line) => {
-      const style = getComputedStyle(line);
-      return [style.display,style.whiteSpace,line.offsetTop];
-    }));
-    assert.ok(styles.every(([display,whiteSpace],index) => display === 'block' && whiteSpace === 'nowrap'
-      && (index === 0 || styles[index-1][2] < styles[index][2])));
-  }
+  const styles = await lines.evaluateAll((products) => products.map((line) => {
+    const style = getComputedStyle(line);
+    return [style.display,style.whiteSpace,line.offsetTop];
+  }));
+  assert.ok(styles.every(([display,whiteSpace],index) => display === 'block' && whiteSpace === 'nowrap'
+    && (index === 0 || styles[index-1][2] < styles[index][2])));
 }
 async function assertCompactControl(control) {
   const bounds = await control.evaluate((input) => {
@@ -377,7 +377,7 @@ try {
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await noPageOverflow();
   assert.deepEqual(errors,[]);
-  console.log('Passed at ' + width + 'px: sign-in routing, event creation, product template editing, pack and cup computations, active ordering, closed inventory, event fund allocation, completion review, branding removal.');
+  console.log('Passed at ' + width + '×' + height + ': product lists across order tables, ordering, inventory, finance, Bazaar History, and settings.');
 } finally {
   await browser.close();
 }

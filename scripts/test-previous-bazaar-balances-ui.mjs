@@ -23,6 +23,13 @@ const summary = { id:randomUUID(), name:'November 29', event_date:'2022-11-01', 
 const sale = { id:randomUUID(), order_no:15, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
   total:50, amount_paid:15, balance:35, status:'partial', sale_items:[] };
 const payment = { id:randomUUID(), sale_id:sale.id, event_id:event.id, paid_at:stamp, amount:15, method:'Cash' };
+const capital = [
+  { id:randomUUID(), event_id:event.id, record_date:event.event_date, contributor:'Opening Balance', kind:'initial', amount:1000, opening_funds_id:randomUUID() },
+  { id:randomUUID(), event_id:event.id, record_date:event.event_date, contributor:'Opening Balance returned', kind:'return', amount:512 },
+];
+const expenses = [70,60,200,80,78].map((amount) => ({
+  id:randomUUID(), event_id:event.id, record_date:event.event_date, accounting_type:'stock_purchase', funding_source:'capital', amount,
+}));
 const previous = { id:randomUUID(), customer_id:customer.id, bazaar_date:'2022-10-01', created_at:stamp,
   opening_balance:50,collected:0,balance:50,status:'unpaid' };
 const balances = [previous];
@@ -54,9 +61,12 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'previous_bazaar_summaries') return respond([summary]);
   if (key === 'sales') return respond([sale]);
   if (key === 'payments') return respond([payment]);
+  if (key === 'capital_contributions') return respond(capital);
+  if (key === 'expenses') return respond(expenses);
   if (key === 'bazaar_previous_receivables') return respond(balances);
   if (key === 'bazaar_previous_collections') return respond(collections);
-  if (key === 'bazaar_financial_summary') return respond(report);
+  if (key === 'bazaar_financial_summary') return respond(request.postDataJSON().p_event === event.id
+    ? { ...report, capital:1000, expenses:488, profit:113.20 } : report);
   if (key === 'bazaar_available_funds') return respond({ cash:0,gcash:70,available:70,movements:{ 'historical collections':{ cash:0,gcash:70,total:70 } } });
   if (key === 'save_previous_history_balance') {
     const data = request.postDataJSON();
@@ -180,6 +190,12 @@ try {
   await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
   await page.getByRole('heading',{ name:summary.name,exact:true }).waitFor();
   assert.equal(await page.getByRole('heading',{ name:'Imported Previous Balances' }).count(),0);
+  await page.getByRole('button',{ name:'View Bazaar Details',exact:true }).click();
+  const bazaarDetails = page.getByRole('dialog');
+  await bazaarDetails.getByRole('article').filter({ hasText:'Expense/Capital' }).getByText('₱488.00',{ exact:true }).waitFor();
+  await bazaarDetails.getByRole('article').filter({ hasText:'Net profit' }).getByText('₱113.20',{ exact:true }).waitFor();
+  await bazaarDetails.getByRole('button',{ name:'Capital contributions',exact:true }).click();
+  await bazaarDetails.getByRole('cell',{ name:'₱1,000.00',exact:true }).waitFor();
   await page.goto(app + '/reports?tab=payments');
   await page.getByRole('cell',{ name:'Historical balance collection',exact:true }).first().waitFor();
   await page.getByRole('button',{ name:'Cash Flow Report',exact:true }).click();

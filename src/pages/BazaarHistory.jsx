@@ -134,6 +134,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
   const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
   return <Load query={query}>{(data) => {
     const scoped = scopeData(data,{ event:event.id });
+    const expenseCapital = sumMoney([...scoped.expenses,...scoped.capital.filter((row) => !row.opening_funds_id)],'amount');
     const orderMap = indexBy(data.sales);
     const payments = groupBy(data.payments,'sale_id');
     const productMap = indexBy(data.products);
@@ -145,7 +146,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
     return <Dialog title={event.name} onClose={onClose} wide>
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Bazaar date',dateOnly(event.event_date)],['Started',dateTime(event.started_at)],['Completed',dateTime(event.closed_at)]]} />
-        {admin ? <ReportMetrics compact summary={data.summary} /> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
+        {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital} /> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
       </>}
       {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty="No products were assigned to this bazaar" columns={[
         { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(item.price) },

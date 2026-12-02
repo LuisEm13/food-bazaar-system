@@ -199,6 +199,7 @@ try {
   await page.goto(app + '/users');
   const row = page.getByRole('row').filter({ hasText:applicant.account_email });
   await wait(row);
+  await row.getByRole('button',{ name:'Actions for ' + applicant.display_name }).click();
   await row.getByRole('button',{ name:'Delete user' }).click();
   const deletion = page.getByRole('dialog',{ name:'Delete user' });
   await deletion.getByRole('button',{ name:'Delete user' }).click();

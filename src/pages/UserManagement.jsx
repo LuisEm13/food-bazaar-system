@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleX, Clock, Ellipsis, PauseCircle, Users } from 'lucide-react';
 import { Dialog } from '../components/ConfirmDialog';
 import DataTable from '../components/DataTable';
@@ -26,6 +26,60 @@ const success = {
   suspend:'Account suspended and sessions revoked.', reactivate:'Account reactivated.', role:'User role updated.',
   resend:'Approval email queued.',
 };
+const statusActions = {
+  pending:['approve','reject','resend'],
+  approved:['suspend','role','resend'],
+  rejected:['resend'],
+  suspended:['reactivate'],
+};
+
+function UserActions({ account, self, onAction }) {
+  const popover = useRef(null);
+  const [open,setOpen] = useState(false);
+  const id = 'user-actions-' + account.id;
+  const actions = ['details',...(statusActions[statusValue(account)] ?? [])];
+  if (account.id !== self && !account.is_super_admin) actions.push('delete');
+
+  useEffect(() => {
+    if (!open) return;
+    const menu = popover.current;
+    const close = () => menu.hidePopover();
+    const onScroll = (event) => {
+      if (!(event.target instanceof Node) || !menu.contains(event.target)) close();
+    };
+    window.addEventListener('scroll',onScroll,true);
+    window.addEventListener('resize',close);
+    return () => {
+      window.removeEventListener('scroll',onScroll,true);
+      window.removeEventListener('resize',close);
+    };
+  },[open]);
+
+  function position(event) {
+    const menu = popover.current;
+    const { right,top,bottom } = event.currentTarget.getBoundingClientRect();
+    const above = top - 14;
+    const below = window.innerHeight - bottom - 14;
+    const openBelow = below >= actions.length * 40 + 12 || below >= above;
+    menu.style.setProperty('--action-anchor-right',right + 'px');
+    menu.style.top = openBelow ? (bottom + 6) + 'px' : 'auto';
+    menu.style.bottom = openBelow ? 'auto' : (window.innerHeight - top + 6) + 'px';
+    menu.style.maxHeight = Math.max(0,openBelow ? below : above) + 'px';
+  }
+
+  return <>
+    <button type="button" className="icon-button" aria-label={'Actions for ' + account.display_name}
+      popoverTarget={id} onClick={position}><Ellipsis size={19} aria-hidden="true" /></button>
+    <div id={id} ref={popover} className="user-action-menu" popover="auto" onToggle={(event) => setOpen(event.newState === 'open')}>
+      {actions.map((action) => (
+        <button type="button" key={action} className={action === 'delete' ? 'user-action-delete' : undefined} onClick={() => {
+          popover.current.hidePopover();
+          onAction({ account,action });
+        }}>{action === 'delete' && account.deleted_at ? 'Finish deletion' : actionLabels[action]}</button>
+      ))}
+    </div>
+  </>;
+}
 
 function UserDetails({ account, users, close }) {
   const load = useCallback(() => registrationDelivery(account.id),[account.id]);
@@ -102,31 +156,7 @@ export default function UserManagement() {
             { key:'role',label:'Role',render:roleLabel },
             { key:'created_at',label:'Registered',render:(account) => dateTime(account.created_at) },
             { key:'approval_status',label:'Status',render:(account) => <Status value={statusValue(account)} /> },
-            { key:'approved_at',label:'Approved',render:(account) => dateTime(account.approved_at) },
-            { key:'actions',label:'Actions',render:(account) => {
-              const statusActions = {
-                pending:['approve','reject','resend'],
-                approved:['suspend','role','resend'],
-                rejected:['resend'],
-                suspended:['reactivate'],
-              };
-              const actions = ['details',...(statusActions[statusValue(account)] ?? [])];
-              const canDelete = account.id !== user.id && !account.is_super_admin;
-              return <div className="table-actions user-actions">
-                <details className="user-action-menu">
-                  <summary className="icon-button" aria-label={'Actions for ' + account.display_name}><Ellipsis size={19} aria-hidden="true" /></summary>
-                  <div>{actions.map((action) =>
-                    <button type="button" key={action} className="text-button" onClick={(event) => {
-                      event.currentTarget.closest('details').open = false;
-                      setDialog({ account,action });
-                    }}>{actionLabels[action]}</button>
-                  )}</div>
-                </details>
-                {canDelete && <button type="button" className="button danger" onClick={() => setDialog({ account,action:'delete' })}>
-                  {account.deleted_at ? 'Finish deletion' : actionLabels.delete}
-                </button>}
-              </div>;
-            } },
+            { key:'actions',label:'Actions',render:(account) => <UserActions account={account} self={user.id} onAction={setDialog} /> },
           ]} />
         </Panel>
         {dialog?.action === 'details' && <UserDetails account={dialog.account} users={users} close={close} />}

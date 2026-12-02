@@ -39,6 +39,14 @@ const connection = await handler(new Request(request(),{ headers:{ Authorization
 assert.deepEqual(await connection.json(),{ smtpReachable:true });
 const unconfigured = registrationMailer({ secret,config,deliveryConfigured:false });
 assert.equal((await unconfigured(request())).status,503);
+const deliveries = [];
+const deliveryCheck = registrationMailer({ secret,config,deliveryConfigured:true,
+  send:async (message) => deliveries.push(message.to) });
+const deliveryRequest = await deliveryCheck(new Request(request(),{ headers:{
+  Authorization:'Bearer ' + secret,'x-registration-worker':'test-delivery',
+} }));
+assert.deepEqual(await deliveryRequest.json(),{ smtpAccepted:true });
+assert.deepEqual(deliveries,[config.adminEmail]);
 assert.equal(claims.length,0);
 const response = await handler(request());
 assert.equal(response.status,200);

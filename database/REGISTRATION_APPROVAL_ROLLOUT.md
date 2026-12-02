@@ -50,7 +50,7 @@ create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
 ```
 
-Run the authenticated SMTP probe from SQL Editor without printing any secret. Run the response query separately after the request completes, using the returned request ID. The probe sends no email. Set the header to `verify-connection` to check only the TLS connection and SMTP handshake.
+Run the authenticated SMTP probe from SQL Editor without printing any secret. Run the response query separately after the request completes, using the returned request ID. The probe sends no email. Set the header to `verify-connection` to check only the TLS connection and SMTP handshake. Use `test-delivery` to send one test to the configured administrator. A response with `smtpAccepted: true` means the mail server accepted it. Check the administrator's inbox or Spam to confirm receipt.
 
 ```sql
 select net.http_post(

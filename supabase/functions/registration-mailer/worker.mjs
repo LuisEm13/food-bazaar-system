@@ -97,6 +97,20 @@ export function registrationMailer({ secret, config, claim, finish, send, verify
       }
     }
     if (!deliveryConfigured) return reply(503,{ error:'Registration email delivery is not configured.' });
+    if (mode === 'test-delivery') {
+      const text = 'The KKC Food Bazaar registration mailer sent this test. No account action is required.';
+      try {
+        await send({
+          to:config.adminEmail,
+          subject:'KKC Food Bazaar registration mailer test',
+          text,
+          html:'<p>' + text + '</p>',
+        });
+        return reply(200,{ smtpAccepted:true });
+      } catch {
+        return reply(503,{ smtpAccepted:false });
+      }
+    }
     const deadline = Date.now() + 50_000;
     let processed = 0;
     try {

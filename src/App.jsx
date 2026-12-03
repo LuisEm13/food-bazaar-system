@@ -1,49 +1,36 @@
 
-import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import AuthProvider from './hooks/AuthProvider';
 import ToastProvider from './hooks/ToastProvider';
-import { useAuth } from './hooks/useAuth';
 import useKeyboardViewport from './hooks/useKeyboardViewport';
 import Layout from './components/Layout';
-import LoadingSpinner from './components/LoadingSpinner';
 import ProtectedRoute from './components/ProtectedRoute';
+import RouteLoading from './components/RouteLoading';
 import Login from './pages/Login';
 import AuthCallback from './pages/AuthCallback';
 import Unauthorized from './pages/Unauthorized';
+import { lazyPage } from './utils/lazyPage';
 
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const NewOrder = lazy(() => import('./pages/NewOrder'));
-const Transactions = lazy(() => import('./pages/Transactions'));
-const Customers = lazy(() => import('./pages/Customers'));
-const ProductsInventory = lazy(() => import('./pages/ProductsInventory'));
-const Finance = lazy(() => import('./pages/Finance'));
-const Payments = lazy(() => import('./pages/Payments'));
-const BazaarHistory = lazy(() => import('./pages/BazaarHistory'));
-const Reports = lazy(() => import('./pages/Reports'));
-const Settings = lazy(() => import('./pages/Settings'));
-const CustomerBalance = lazy(() => import('./pages/CustomerBalance'));
-const AccountApproval = lazy(() => import('./pages/AccountApproval'));
-const AccountPending = lazy(() => import('./pages/AccountPending'));
-const UserManagement = lazy(() => import('./pages/UserManagement'));
+const Dashboard = lazyPage(() => import('./pages/Dashboard'));
+const NewOrder = lazyPage(() => import('./pages/NewOrder'));
+const Transactions = lazyPage(() => import('./pages/Transactions'));
+const Customers = lazyPage(() => import('./pages/Customers'));
+const ProductsInventory = lazyPage(() => import('./pages/ProductsInventory'));
+const Finance = lazyPage(() => import('./pages/Finance'));
+const Payments = lazyPage(() => import('./pages/Payments'));
+const BazaarHistory = lazyPage(() => import('./pages/BazaarHistory'));
+const Reports = lazyPage(() => import('./pages/Reports'));
+const Settings = lazyPage(() => import('./pages/Settings'));
+const CustomerBalance = lazyPage(() => import('./pages/CustomerBalance'));
+const AccountApproval = lazyPage(() => import('./pages/AccountApproval'));
+const AccountPending = lazyPage(() => import('./pages/AccountPending'));
+const UserManagement = lazyPage(() => import('./pages/UserManagement'));
 
 function FinanceRedirect({ tab }) {
   const { search } = useLocation();
   const params = new URLSearchParams(search);
   params.set('tab', tab);
   return <Navigate replace to={{ pathname:'/finance', search:'?' + params.toString() }} />;
-}
-
-function StartupReady() {
-  const { loading } = useAuth();
-  const { key } = useLocation();
-  useEffect(() => {
-    // A redirect renders no main content until its destination commits.
-    if (!loading && document.getElementById('startup-splash') && document.querySelector('#root main')) {
-      window.dispatchEvent(new Event('kkc:startup-ready'));
-    }
-  }, [loading, key]);
-  return null;
 }
 
 export default function App() {
@@ -53,12 +40,8 @@ export default function App() {
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <AuthProvider>
         <ToastProvider>
-          <Suspense fallback={
-            <main className="center-page">
-              <LoadingSpinner />
-            </main>
-          }>
-            <Routes>
+          <Routes>
+            <Route element={<RouteLoading><Outlet /></RouteLoading>}>
               <Route path="/login" element={<Login key="login" />} />
               <Route path="/check-balance" element={<CustomerBalance />} />
               <Route path="/account-pending" element={<AccountPending />} />
@@ -68,34 +51,33 @@ export default function App() {
               <Route path="/forgot-password" element={<Login key="forgot" mode="forgot" />} />
               <Route path="/reset-password" element={<Login key="reset" mode="reset" />} />
               <Route path="/unauthorized" element={<Unauthorized />} />
+            </Route>
 
-              <Route element={<ProtectedRoute />}>
-                <Route element={<Layout />}>
-                  <Route index element={<Dashboard />} />
-                  <Route path="orders/new" element={<NewOrder />} />
-                  <Route path="transactions" element={<Transactions />} />
-                  <Route path="customers" element={<Customers />} />
-                  <Route path="products" element={<ProductsInventory />} />
-                  <Route path="payments" element={<Payments />} />
-                  <Route path="bazaars" element={<BazaarHistory />} />
-                  <Route path="settings" element={<Settings />} />
-                  <Route element={<ProtectedRoute superAdmin />}>
-                    <Route path="users" element={<UserManagement />} />
-                  </Route>
+            <Route element={<ProtectedRoute />}>
+              <Route element={<Layout />}>
+                <Route index element={<Dashboard />} />
+                <Route path="orders/new" element={<NewOrder />} />
+                <Route path="transactions" element={<Transactions />} />
+                <Route path="customers" element={<Customers />} />
+                <Route path="products" element={<ProductsInventory />} />
+                <Route path="payments" element={<Payments />} />
+                <Route path="bazaars" element={<BazaarHistory />} />
+                <Route path="settings" element={<Settings />} />
+                <Route element={<ProtectedRoute superAdmin />}>
+                  <Route path="users" element={<UserManagement />} />
+                </Route>
 
-                  <Route element={<ProtectedRoute admin />}>
-                    <Route path="finance" element={<Finance />} />
-                    <Route path="capital" element={<FinanceRedirect tab="capital" />} />
-                    <Route path="expenses" element={<FinanceRedirect tab="expenses" />} />
-                    <Route path="reports" element={<Reports />} />
-                  </Route>
+                <Route element={<ProtectedRoute admin />}>
+                  <Route path="finance" element={<Finance />} />
+                  <Route path="capital" element={<FinanceRedirect tab="capital" />} />
+                  <Route path="expenses" element={<FinanceRedirect tab="expenses" />} />
+                  <Route path="reports" element={<Reports />} />
                 </Route>
               </Route>
+            </Route>
 
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-            <StartupReady />
-          </Suspense>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

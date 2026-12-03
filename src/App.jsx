@@ -1,8 +1,9 @@
 
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AuthProvider from './hooks/AuthProvider';
 import ToastProvider from './hooks/ToastProvider';
+import { useAuth } from './hooks/useAuth';
 import useKeyboardViewport from './hooks/useKeyboardViewport';
 import Layout from './components/Layout';
 import LoadingSpinner from './components/LoadingSpinner';
@@ -31,6 +32,18 @@ function FinanceRedirect({ tab }) {
   const params = new URLSearchParams(search);
   params.set('tab', tab);
   return <Navigate replace to={{ pathname:'/finance', search:'?' + params.toString() }} />;
+}
+
+function StartupReady() {
+  const { loading } = useAuth();
+  const { key } = useLocation();
+  useEffect(() => {
+    // A redirect renders no main content until its destination commits.
+    if (!loading && document.getElementById('startup-splash') && document.querySelector('#root main')) {
+      window.dispatchEvent(new Event('kkc:startup-ready'));
+    }
+  }, [loading, key]);
+  return null;
 }
 
 export default function App() {
@@ -81,6 +94,7 @@ export default function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            <StartupReady />
           </Suspense>
         </ToastProvider>
       </AuthProvider>

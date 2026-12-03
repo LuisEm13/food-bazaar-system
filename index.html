@@ -7,9 +7,126 @@
     <meta name="description" content="Manage orders, inventory, payments, and finances for KKC Food Bazaar." />
     <link rel="icon" type="image/png" href="/logo-favicon.png?v=2" />
     <title>KKC Food Bazaar</title>
+    <style>
+      html { background: #fdf6e4; }
+      body { margin: 0; }
+      #startup-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: grid;
+        place-items: center;
+        background: #fdf6e4;
+        color: #512c21;
+        font: 400 .9rem/1.5 system-ui, sans-serif;
+        text-align: center;
+        transition: opacity 220ms ease-out;
+      }
+      #startup-splash.startup-complete { opacity: 0; pointer-events: none; }
+      .startup-center { position: relative; display: grid; justify-items: center; width: min(24rem, calc(100% - 2rem)); }
+      .startup-logo { display: block; width: clamp(120px, 32vmin, 176px); height: auto; }
+      .startup-loading {
+        position: absolute;
+        top: calc(100% + 5px);
+        width: 42px;
+        height: 3px;
+        overflow: hidden;
+        border-radius: 99px;
+        background: #ecd9bd;
+      }
+      .startup-loading::before {
+        content: '';
+        display: block;
+        width: 18px;
+        height: 100%;
+        border-radius: inherit;
+        background: #ad1014;
+        animation: startup-progress 950ms ease-in-out infinite alternate;
+      }
+      @keyframes startup-progress { to { transform: translateX(24px); } }
+      .startup-footer {
+        position: absolute;
+        inset-inline: 1rem;
+        bottom: max(clamp(12px, 4vh, 34px), env(safe-area-inset-bottom, 0px));
+        margin: 0;
+        color: #665950;
+        font-size: .75rem;
+      }
+      .startup-footer strong { color: #8d0d13; font-weight: 650; }
+      .startup-message { margin: 0 0 12px; }
+      .startup-retry {
+        min-height: 40px;
+        padding: 7px 18px;
+        border: 1px solid #ad1014;
+        border-radius: 8px;
+        background: #ad1014;
+        color: #fff;
+        font: inherit;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .startup-retry:focus-visible { outline: 2px solid #8d0d13; outline-offset: 3px; }
+      @media (prefers-reduced-motion: reduce) {
+        #startup-splash { transition: none; }
+        .startup-loading::before { animation: none; transform: translateX(12px); }
+      }
+    </style>
+    <noscript><style>.startup-loading { display: none; }</style></noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="startup-splash">
+      <div class="startup-center">
+        <img class="startup-logo" src="/logo-favicon.png?v=2" alt="KKC Food Bazaar" width="128" height="128" fetchpriority="high" />
+        <div class="startup-loading" role="status" aria-label="Loading KKC Food Bazaar"></div>
+        <div id="startup-failure" hidden>
+          <p class="startup-message" role="alert">KKC Food Bazaar couldn’t load. Check your connection and try again.</p>
+          <button class="startup-retry" type="button">Reload page</button>
+        </div>
+        <noscript><p class="startup-message">Enable JavaScript and reload to open KKC Food Bazaar.</p></noscript>
+      </div>
+      <p class="startup-footer">Powered by <strong>KKC Food Bazaar</strong></p>
+    </div>
+    <div id="root" inert></div>
+    <script>
+      (() => {
+        const splash = document.getElementById('startup-splash');
+        const loading = splash.querySelector('.startup-loading');
+        const failure = document.getElementById('startup-failure');
+        const retry = failure.querySelector('button');
+
+        function showFailure() {
+          window.clearTimeout(deadline);
+          loading.hidden = true;
+          failure.hidden = false;
+        }
+
+        function handleError(event) {
+          if (event instanceof ErrorEvent || event.target?.type === 'module') showFailure();
+        }
+
+        const deadline = window.setTimeout(showFailure, 20000);
+        retry.addEventListener('click', () => window.location.reload());
+        window.addEventListener('error', handleError, true);
+        window.addEventListener('kkc:startup-error', showFailure);
+        window.addEventListener('kkc:startup-ready', () => {
+          window.clearTimeout(deadline);
+          window.removeEventListener('error', handleError, true);
+          window.removeEventListener('kkc:startup-error', showFailure);
+          document.getElementById('root').inert = false;
+          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            splash.remove();
+            return;
+          }
+          splash.inert = true;
+          splash.addEventListener('transitionend', (event) => {
+            if (event.target === splash) splash.remove();
+          });
+          splash.classList.add('startup-complete');
+          // A background tab may skip the transition event.
+          window.setTimeout(() => splash.remove(), 300);
+        }, { once: true });
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -146,6 +146,18 @@ try {
   assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.waitForURL(app+'/');
+  const enterFullscreen = page.getByRole('button',{ name:'Enter fullscreen',exact:true });
+  const exitFullscreen = page.getByRole('button',{ name:'Exit fullscreen',exact:true });
+  await enterFullscreen.click();
+  await visible(exitFullscreen);
+  assert.ok(await page.evaluate(() => document.fullscreenElement === document.documentElement));
+  await noPageOverflow();
+  await exitFullscreen.click();
+  await visible(enterFullscreen);
+  await enterFullscreen.click();
+  await visible(exitFullscreen);
+  await page.evaluate(() => document.exitFullscreen());
+  await visible(enterFullscreen);
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Create Bazaar',exact:true}).click();
   let modal = page.getByRole('dialog');
@@ -376,8 +388,22 @@ try {
   assert.equal(await modal.locator('input[type=file]').count(),3);
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await noPageOverflow();
+  await page.addInitScript(() => {
+    Object.defineProperty(Element.prototype,'requestFullscreen',{
+      value:() => Promise.reject(new Error('Fullscreen blocked by browser')),
+    });
+  });
+  await page.reload();
+  await enterFullscreen.click();
+  await visible(page.getByText('Fullscreen is unavailable in this browser or window.',{ exact:true }));
+  await visible(enterFullscreen);
+  await page.addInitScript(() => Object.defineProperty(document,'fullscreenEnabled',{ value:false }));
+  await page.reload();
+  await visible(page.getByRole('link',{ name:'Account settings',exact:true }));
+  assert.equal(await enterFullscreen.count(),0);
+  await noPageOverflow();
   assert.deepEqual(errors,[]);
-  console.log('Passed at ' + width + '×' + height + ': product lists across order tables, ordering, inventory, finance, Bazaar History, and settings.');
+  console.log('Passed at ' + width + '×' + height + ': fullscreen, product lists, ordering, inventory, finance, Bazaar History, and settings.');
 } finally {
   await browser.close();
 }

@@ -146,6 +146,14 @@ try {
   assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.waitForURL(app+'/');
+  const dashboard = page.getByRole('main');
+  await visible(dashboard.getByText('Total Sales',{ exact:true }));
+  for (const shortcut of ['New Order','Add Expense','Open Balance','Record Payment']) {
+    assert.equal(await dashboard.getByRole('link',{ name:shortcut,exact:true }).count(),0);
+  }
+  for (const label of ['Overall bazaar finances','Operating Expenses',"Today's Sales"]) {
+    assert.equal(await dashboard.getByText(label,{ exact:true }).count(),0);
+  }
   const enterFullscreen = page.getByRole('button',{ name:'Enter fullscreen',exact:true });
   const exitFullscreen = page.getByRole('button',{ name:'Exit fullscreen',exact:true });
   await enterFullscreen.click();
@@ -327,8 +335,7 @@ try {
   await visible(modal.getByLabel('Effective date'));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await noPageOverflow();
-  await page.goto(app+'/');
-  await page.getByRole('link',{name:'Open Balance',exact:true}).click();
+  await page.goto(app+'/finance?tab=capital&new=1');
   await visible(modal.getByRole('heading',{name:'Set Opening Balance',exact:true}));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.goto(app+'/bazaars');

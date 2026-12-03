@@ -247,7 +247,6 @@ form > .notice { margin-top: 11px; }
 .dashboard-banner p { margin: 7px 0 15px; font-size: .94rem; color: #ffedcf; }
 .dashboard-tools { margin-bottom: 10px; }
 .dashboard-tools .toolbar { margin: 0; }
-.quick-actions { margin-bottom: 13px; }
 .dashboard-stats { grid-template-columns: repeat(auto-fit,minmax(min(100%, 180px),1fr)); }
 .dashboard-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin-bottom: 16px; }
 .dashboard-grid > .panel { margin: 0; }

@@ -6,6 +6,7 @@ import { testPublicCustomerBalances } from './test-public-balance-db.mjs';
 import { testRegistrationApproval } from './test-registration-approval-db.mjs';
 import { testUserDeletion } from './test-user-deletion-db.mjs';
 import { testPreviousBazaarBalances } from './test-previous-bazaar-balances-db.mjs';
+import { testDbBootstrap } from './test-db-bootstrap.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
 const { PGlite } = await import(packagePath ? pathToFileURL(packagePath).href : '@electric-sql/pglite');
@@ -39,18 +40,7 @@ function assertStock(product,quantity,value) {
 }
 
 try {
-  await db.exec(
-    "create role anon; create role authenticated; create role service_role;"+
-    "create schema auth; create schema storage; grant usage on schema auth,storage to anon,authenticated,service_role;"+
-    "create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb, "+
-    "email_confirmed_at timestamptz,confirmation_sent_at timestamptz,recovery_sent_at timestamptz,is_anonymous boolean default false,deleted_at timestamptz);"+
-    "create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;"+
-    "create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;"+
-    "create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id) on delete cascade);"+
-    "create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);"+
-    "create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,owner uuid,owner_id text,name text);"+
-    "alter table storage.objects enable row level security;"
-  );
+  await db.exec(testDbBootstrap);
   await query("insert into auth.users(id,email,email_confirmed_at,confirmation_sent_at) values($1,'admin@example.test',now(),now())",[admin]);
   const filenames = (await readdir(migrations)).filter((f) => f.endsWith('.sql')).sort();
   filenames.splice(filenames.indexOf('20261130_bazaar_system.sql'),1);
@@ -322,6 +312,26 @@ try {
   await testRegistrationApproval(db, admin);
   await testUserDeletion(db, admin);
   await testPreviousBazaarBalances(db, admin, unverified);
+  await query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  await db.exec('set role authenticated');
+  const finalStockEvent = randomUUID();
+  await created(finalStockEvent,'2026-12-30');
+  const lastProduct = await catalog({ product_name:'Last unit fixture',price:30,event_id:finalStockEvent },
+    null,randomUUID(),pack({ event:finalStockEvent,packs:1,units_per_pack:6,purchase_cost:4 }));
+  await query("select public.transition_bazaar($1,'active')",[finalStockEvent]);
+  const attempts = await Promise.allSettled([
+    sale(randomUUID(),finalStockEvent,lastProduct,1,30,0),
+    sale(randomUUID(),finalStockEvent,lastProduct,1,30,0),
+  ]);
+  assert.equal(attempts.filter(({ status }) => status === 'fulfilled').length,1);
+  assert.match(attempts.find(({ status }) => status === 'rejected').reason.message,/Insufficient stock/);
+  assertStock(await row(lastProduct),0,0);
+  await query("select set_config('realtime.topic','kkc-bazaar',false)");
+  assert.ok((await query("select event from realtime.messages where event='orders' and payload='{}' and private")).length);
+  assert.deepEqual(await query("select topic from realtime.messages where topic='kkc-bazaar-admin'"),[]);
+  await query("select set_config('request.jwt.claim.sub',$1,false)",[unverified]);
+  assert.deepEqual(await query('select event from realtime.messages'),[]);
+  await db.exec('reset role');
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

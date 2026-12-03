@@ -115,7 +115,7 @@ const profitMessages = {
 
 function ProfitDepositForm({ bazaar, onClose, onSave }) {
   const loadStatus = useCallback(() => profitDepositStatus(bazaar.id), [bazaar.id]);
-  const query = useData(loadStatus);
+  const query = useData(loadStatus,'finance orders inventory');
   const quote = query.data;
   if (quote?.status === 'ready') return <FormDialog title="Add Net Profit" submit="Add to Available Funds" onClose={onClose} onSubmit={async () => {
     await depositNetProfit(bazaar.id, quote.amount);
@@ -146,8 +146,8 @@ function ReceiptLink({ path }) {
 export default function FinanceLedger() {
   const { events, active } = useBazaar();
   const notify = useToast();
-  const query = useData(loadLedgers);
-  const openingsQuery = useData(listOpeningFunds);
+  const query = useData(loadLedgers,'catalog finance inventory history');
+  const openingsQuery = useData(listOpeningFunds,'openings');
   useFundsRefresh(openingsQuery.reload);
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState('');

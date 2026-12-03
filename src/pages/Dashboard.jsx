@@ -33,15 +33,15 @@ export default function Dashboard() {
   const dates = period === 'custom' ? custom : rangeFor(period);
   const event = selected?.id;
   const dataEvent = missingScope ? 'missing' : event;
-  const query = useData(admin ? reportData : staffData);
+  const query = useData(admin ? reportData : staffData,admin ? 'catalog customers orders finance inventory' : 'catalog customers orders');
   const loadSummary = useCallback(async () => {
     if (!admin || missingScope) return missingScope ? { profit:0 } : {};
     return financialSummary({ event, from:dates.from, to:dates.to });
   }, [admin,event,dates.from,dates.to,missingScope]);
-  const totalsQuery = useData(loadSummary);
+  const totalsQuery = useData(loadSummary,admin && !missingScope ? 'events orders finance inventory' : '');
   const closedId = selected?.inventory_isolated && selected.status === 'completed' ? selected.id : null;
   const loadClosing = useCallback(() => admin && closedId ? closingValues(closedId) : Promise.resolve([]),[admin,closedId]);
-  const closingQuery = useData(loadClosing);
+  const closingQuery = useData(loadClosing,admin && closedId ? 'catalog inventory' : '');
   return <>
     <section className="dashboard-banner" style={{ '--banner': 'url("' + (settings?.banner || banner) + '")' }}>
       <div className="banner-content"><div className="banner-event"><CalendarDays size={16} /> {active ? 'Active bazaar' : 'Bazaar management'}</div><h1>{active?.name || settings?.organization || 'KKC Food Bazaar'}</h1>

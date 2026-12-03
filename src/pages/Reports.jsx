@@ -151,8 +151,8 @@ function ReportChart({ tab, scoped, timeline, comparison, categories, funds }) {
 
 export default function Reports() {
   const { events } = useBazaar();
-  const query = useData(financialReportData);
-  const imports = useData(listPreviousBazaars);
+  const query = useData(financialReportData,'catalog customers orders receivables finance inventory');
+  const imports = useData(listPreviousBazaars,'history');
   const imported = imports.data;
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
@@ -184,7 +184,7 @@ export default function Reports() {
     ]);
     return { ...summary, opening, closing };
   },[eventScope,from,to,collectionScope,tab]);
-  const totals = useData(loadTotals);
+  const totals = useData(loadTotals,'events orders receivables finance inventory openings');
   useFundsRefresh(totals.reload);
   useFundsRefresh(query.reload);
   const loadComparison = useCallback(async () => {
@@ -198,7 +198,7 @@ export default function Reports() {
     }));
     return [...native,...snapshots].sort((a,b) => b.event_date.localeCompare(a.event_date));
   },[events,imported,tab,first,second,from,to]);
-  const comparisonQuery = useData(loadComparison);
+  const comparisonQuery = useData(loadComparison,tab === 'compare' ? 'events orders finance inventory' : '');
   const title = reportTabs.find(([id]) => id === tab)[1];
   const comparable = [...events.filter((event) => event.status !== 'cancelled'),
     ...(imported ?? []).map((item) => ({ ...item, name:bazaarDate(item.event_date) + ' · ' + item.name + ' (imported)' }))];

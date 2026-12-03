@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { testDbBootstrap } from './test-db-bootstrap.mjs';
+
+const packagePath = process.env.KKC_PG_MODULE;
+const { Client } = (await import(packagePath ? pathToFileURL(packagePath).href : 'pg')).default;
+// This test expects a disposable, empty local PostgreSQL instance.
+const port = Number(process.env.KKC_TEST_PG_PORT);
+assert.ok(port > 1024 && port < 65536,'Set KKC_TEST_PG_PORT for a disposable local cluster.');
+const options = { host:'127.0.0.1',port,user:'postgres',database:'postgres' };
+const [owner,first,second] = Array.from({ length:3 },() => new Client(options));
+const admin = randomUUID();
+const staff = randomUUID();
+const pending = randomUUID();
+const event = randomUUID();
+const migrations = new URL('../database/migrations/',import.meta.url);
+
+async function as(client, id, role = 'authenticated') {
+  await client.query('reset role');
+  await client.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
+  await client.query('set role ' + role);
+}
+
+try {
+  await Promise.all([owner,first,second].map((client) => client.connect()));
+  await owner.query(testDbBootstrap);
+  await owner.query("insert into auth.users(id,email,email_confirmed_at,confirmation_sent_at) values($1,'admin@example.test',now(),now())",[admin]);
+  const files = (await readdir(migrations)).filter((file) => file.endsWith('.sql')).sort();
+  files.splice(files.indexOf('20261130_bazaar_system.sql'),1);
+  for (const file of ['20261130_bazaar_system.sql',...files]) await owner.query(await readFile(new URL(file,migrations),'utf8'));
+  await owner.query("insert into auth.users(id,email,email_confirmed_at) values($1,'staff@example.test',now()),($2,'pending@example.test',now())",[staff,pending]);
+  await owner.query("update public.profiles set active=true,approval_status='approved' where id=$1",[staff]);
+  await owner.query("insert into public.bazaar_events(id,name,event_date,status,inventory_isolated) values($1,'Realtime test bazaar','2026-12-03','upcoming',true)",[event]);
+  await as(first,admin);
+  const { id } = (await first.query('select public.save_bazaar_catalog_product($1,null,$2,$3) as id',[
+    JSON.stringify({ product_name:'Squid Ball',price:10,event_id:event }),
+    randomUUID(),
+    JSON.stringify({ event,packs:1,units_per_pack:1,units_per_serving:1,purchase_cost:4,unit:'pieces',method:'Cash',selling_price:10 }),
+  ])).rows[0];
+  await first.query("select public.transition_bazaar($1,'active')",[event]);
+  await as(second,staff);
+  await owner.query('truncate realtime.messages');
+  const order = (client,request) => client.query(
+    "select public.create_bazaar_order($1,$2,$3,null,null,null,'','Cash',0,0,null) as id",
+    [request,JSON.stringify([{ id,quantity:1,unit_price:10 }]),event],
+  );
+
+  const winner = randomUUID();
+  await first.query('begin');
+  const sale = (await order(first,winner)).rows[0].id;
+  const losingOrder = order(second,randomUUID()).then(
+    () => assert.fail('Two orders purchased the last unit'),
+    (error) => assert.match(error.message,/Insufficient stock/),
+  );
+  const backend = (await owner.query('select pg_backend_pid() as pid')).rows[0].pid;
+  const deadline = Date.now()+5000;
+  let blocked = false;
+  while (!blocked && Date.now() < deadline) {
+    blocked = (await owner.query(
+      "select exists(select 1 from pg_stat_activity where pid<>$1 and wait_event_type='Lock' and query like '%select public.create_bazaar_order%') as blocked",
+      [backend],
+    )).rows[0].blocked;
+    if (!blocked) await delay(25);
+  }
+  assert.ok(blocked,'Second order should be waiting on the first transaction');
+  assert.equal((await owner.query('select count(*)::int as total from realtime.messages')).rows[0].total,0);
+  await first.query('commit');
+  await losingOrder;
+  assert.equal((await order(first,winner)).rows[0].id,sale);
+  assert.deepEqual((await owner.query('select stock from public.products where id::text=$1',[id])).rows,[{ stock:0 }]);
+  const signals = () => owner.query("select event from realtime.messages where private and payload='{}'::jsonb order by event");
+  assert.deepEqual((await signals()).rows.map(({ event }) => event),['catalog','inventory','orders']);
+
+  await first.query("select public.edit_bazaar_order($1,null,'Updated test note')",[sale]);
+  await first.query("select public.void_bazaar_order($1,'Test stock restoration')",[sale]);
+  assert.equal((await owner.query('select stock from public.products where id::text=$1',[id])).rows[0].stock,1);
+  assert.deepEqual((await signals()).rows.map(({ event }) => event),['catalog','catalog','inventory','inventory','orders','orders','orders']);
+
+  const visible = async (client,topic) => {
+    await client.query("select set_config('realtime.topic',$1,false)",[topic]);
+    return (await client.query('select count(*)::int as count from realtime.messages')).rows[0].count;
+  };
+  assert.ok(await visible(first,'kkc-bazaar-admin'));
+  assert.ok(await visible(second,'kkc-bazaar'));
+  assert.equal(await visible(second,'kkc-bazaar-admin'),0);
+  await as(second,pending);
+  assert.equal(await visible(second,'kkc-bazaar'),0);
+  await as(second,'','anon');
+  assert.equal(await visible(second,'kkc-bazaar'),0);
+  await owner.query('truncate realtime.messages');
+  await first.query('begin');
+  await first.query('select public.delete_test_bazaar($1)',[event]);
+  await first.query('commit');
+  assert.ok((await signals()).rows.some(({ event }) => event === 'catalog'));
+  assert.ok((await signals()).rows.some(({ event }) => event === 'events'));
+  console.log('Passed: two concurrent PostgreSQL sessions, order retry and stock restoration, committed change signals, hard deletion, and Realtime authorization.');
+} finally {
+  await Promise.allSettled([first,second,owner].map((client) => client.end()));
+}

@@ -71,6 +71,10 @@ legend { font-family: var(--font-display); font-size: .96rem; font-weight: 600; 
 .topbar-date { font-weight: 600; color: var(--ink-muted); font-size: .86rem; }
 .topbar-date svg,.account-link svg { color: var(--color-brand-red); flex: none; }
 .topbar-right { gap: 18px; }
+.realtime-status { display: inline-flex; align-items: center; gap: 4px; flex: none; color: #765525; font-size: .69rem; font-weight: 700; white-space: nowrap; }
+.realtime-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.realtime-status[data-connection="Live"] { color: #27623c; }
+.realtime-status[data-connection="Offline"] { color: var(--red-deep); }
 .account-link { font-size: .85rem; line-height: 1.3; }
 .account-link small { color: var(--ink-muted); font-size: .74rem; margin-top: 2px; }
 .account-link strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 155px; }
@@ -496,6 +500,7 @@ form > .notice { margin-top: 11px; }
   .auth-brand .brand-mark { width: 84px; height: 84px; }
 }
 @media (max-width: 410px) {
+  .realtime-status { font-size: .63rem; }
   .form-grid,.audit-values { grid-template-columns: minmax(0,1fr); }
   .template-editor-form .field:has(input[name=product_name], input[type=file], .configuration-kind) { grid-column: 1/-1; }
   .inventory-summary > div { padding: 7px; }

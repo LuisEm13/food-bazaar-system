@@ -20,7 +20,7 @@ async function loadOrderData() {
 }
 
 export default function NewOrder() {
-  const query = useData(loadOrderData);
+  const query = useData(loadOrderData,'catalog customers');
   return <><Header title="New Order" subtitle="Choose servings, review your cart, and record the payment." /><Load query={query}>{(data) => <OrderDesk data={data} reload={query.reload} />}</Load></>;
 }
 
@@ -42,16 +42,17 @@ function OrderDesk({ data, reload }) {
   const [receipt, setReceipt] = useState(null);
   const [submittedId, setSubmittedId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const products = data.products.filter((product) => active && product.is_active && product.stock > 0
+  const catalogProducts = data.products.filter((product) => active
     && (active.inventory_isolated ? product.event_id === active.id : product.event_id == null));
+  const products = catalogProducts.filter((product) => product.is_active && product.stock > 0);
   const customers = data.customers.filter((customer) => !customer.archived);
   const lines = Object.entries(cart).map(([id, input]) => {
     const quantity = Number(input);
-    const product = products.find((item) => item.id === id);
+    const product = catalogProducts.find((item) => item.id === id);
     const validCount = Number.isSafeInteger(quantity) && quantity > 0;
     return { id, input, quantity, product,
       subtotal:validCount ? cents(product?.price) * quantity : 0,
-      invalid:!validCount || !product || quantity > product.stock };
+      invalid:!validCount || !product?.is_active || quantity > product.stock };
   });
   const total = lines.reduce((value, line) => value + line.subtotal, 0);
   const amountReceived = paidInput ?? (paymentMode === 'paid' ? amount(total).toFixed(2) : '');

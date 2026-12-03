@@ -71,9 +71,9 @@ function ProductPicker({ products, defaultIds, categories }) {
 
 function ProductSetup({ events, date, source, onSource, importOnly, sourceEventId }) {
   const loadPrior = useCallback(() => previousLineup(events,date,sourceEventId),[events,date,sourceEventId]);
-  const templates = useData(listTemplates);
-  const categoryQuery = useData(listCategories);
-  const previous = useData(loadPrior);
+  const templates = useData(listTemplates,'templates');
+  const categoryQuery = useData(listCategories,'catalog');
+  const previous = useData(loadPrior,'catalog inventory');
   const prior = previous.data;
   const saved = (templates.data ?? []).filter((item) => !item.archived).map((item) => ({ ...item, template_id:item.id }));
   const priorProducts = prior?.products ?? [];
@@ -149,7 +149,7 @@ function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
 }
 
 export function ProductMasterList({ event, notify, onImported }) {
-  const query = useData(gallery);
+  const query = useData(gallery,'templates catalog');
   const [dialog,setDialog] = useState(null);
   const [search,setSearch] = useState('');
   const [archived,setArchived] = useState(false);

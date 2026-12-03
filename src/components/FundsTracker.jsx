@@ -40,8 +40,8 @@ export default function FundsTracker({ event, openings, showAllBazaars }) {
   const loadBazaarTotals = useCallback(() => showBazaarTotals
     ? financialSummary({ event:eventId, to:day(), collection:true })
     : null, [eventId, showBazaarTotals]);
-  const bazaarTotals = useData(loadBazaarTotals);
-  const overallFunds = useData(currentFunds);
+  const bazaarTotals = useData(loadBazaarTotals,showBazaarTotals ? 'events orders finance inventory openings' : '');
+  const overallFunds = useData(currentFunds,'orders finance openings receivables');
   useFundsRefresh(bazaarTotals.reload, showBazaarTotals);
   useFundsRefresh(overallFunds.reload);
   const opening = eventId ? openings?.[0] : undefined;

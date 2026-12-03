@@ -70,7 +70,7 @@ function PaymentHistory({ payable, payments, users, bazaar, onClose, onPay }) {
 }
 
 export default function Reimbursements({ events, initialEvent = '' }) {
-  const query = useData(loadReimbursements);
+  const query = useData(loadReimbursements,'finance');
   useFundsRefresh(query.reload);
   const notify = useToast();
   const [search,setSearch] = useState('');

@@ -13,7 +13,7 @@ import { groupBy, labelFor, matches, methods, orderNumber, paymentLabels, produc
 
 export default function Transactions() {
   const { events } = useBazaar();
-  const query = useData(salesData);
+  const query = useData(salesData,'orders customers');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState({ event: '', product: '', method: '', status: '', sort: 'new' });
   const [detail, setDetail] = useState(null);

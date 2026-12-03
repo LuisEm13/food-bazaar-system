@@ -21,7 +21,7 @@ import { groupBy, indexBy, matches, orderNumber, paymentLabels, sumMoney, validS
 const tabs = [['outstanding','All Outstanding Balances'],['all','All Payments'],['unpaid','Unpaid'],['partial','Partially Paid'],['paid','Fully Paid']];
 const sources = [['previous','Previous Bazaars'],['current','Current Bazaar'],['imported','Imported Previous Balances']];
 export default function Payments() {
-  const query = useData(receiptsData);
+  const query = useData(receiptsData,'orders customers receivables');
   const { events, active } = useBazaar();
   const admin = useAuth().profile.role === 'admin';
   const [params, setParams] = useSearchParams();

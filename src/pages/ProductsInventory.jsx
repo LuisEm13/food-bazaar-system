@@ -71,7 +71,7 @@ export default function ProductsInventory() {
       closing_value:closingMap.get(product.id)?.stock_value,
     })) };
   }, [admin,closed,isolated,selectedId,events,selectedDate]);
-  const query = useData(loader);
+  const query = useData(loader,admin ? 'catalog inventory templates finance' : 'catalog');
   function saved(message) { notify(message); setDialog(null); query.reload(); }
   return <><Header title="Products & Inventory" subtitle="Manage each bazaar lineup and its stock.">
     {admin && !closed && tab === 'Event Inventory' && <button className="button primary" onClick={() => setDialog({ mode:'edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add product</button>}

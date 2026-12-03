@@ -35,9 +35,9 @@ export default function BazaarHistory() {
   const [dialog, setDialog] = useState(null);
   const close = () => setDialog(null);
   const loadSummaries = useCallback(() => admin ? compareEvents(events) : Promise.resolve([]),[admin,events]);
-  const totals = useData(loadSummaries);
+  const totals = useData(loadSummaries,admin ? 'orders finance inventory' : '');
   const loadPrevious = useCallback(() => admin ? listPreviousBazaars({ includeDeposits:true }) : Promise.resolve([]),[admin]);
-  const previous = useData(loadPrevious);
+  const previous = useData(loadPrevious,admin ? 'history finance' : '');
   const previousRecord = previous.data?.find((item) => item.id === dialog?.id);
   const showPrevious = admin && (!status || status === 'completed');
   const selected = events.find((item) => item.id === dialog?.id);
@@ -143,7 +143,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
     }
     return { ...data, summary, values:indexBy(values), opening, cashOnHand };
   },[admin,completed,event.id,event.inventory_isolated,event.closed_at]);
-  const query = useData(load);
+  const query = useData(load,admin ? 'catalog customers orders finance inventory openings' : 'catalog customers orders');
   if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
   const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
   return <Load query={query}>{(data) => {

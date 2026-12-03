@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
+const { chromium } = await import(process.env.KKC_PLAYWRIGHT_MODULE
+  ? pathToFileURL(process.env.KKC_PLAYWRIGHT_MODULE).href : 'playwright-core');
+const app = process.env.KKC_TEST_APP || 'http://127.0.0.1:4187';
+const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM,headless:true });
+const stamp = '2026-12-03T06:00:00.000Z';
+const event = { id:randomUUID(),event_date:'2026-12-03',status:'active',inventory_isolated:true,name:'Fixture bazaar',created_at:stamp };
+const product = { id:'1',event_id:event.id,product_name:'Squid Ball',stock:2,price:20,is_active:true,created_at:stamp };
+const customer = { id:randomUUID(),name:'Test buyer',created_at:stamp };
+const sales = [];
+const peers = new Map();
+const headers = { 'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'*' };
+const errors = [];
+
+function broadcast(topic, event) {
+  for (const { socket,topics } of peers.values()) {
+    const join = topics.get(topic);
+    if (join) socket.send(JSON.stringify([join,null,topic,'broadcast',{ type:'broadcast',event,payload:{} }]));
+  }
+}
+
+async function session(role) {
+  const id = randomUUID();
+  const account = { id,role,active:true,approval_status:'approved',display_name:'Fixture ' + role,account_email:role + '@example.test' };
+  const expiration = Math.floor(Date.now()/1000)+3600;
+  const jwt = Buffer.from('{"alg":"HS256"}').toString('base64url') + '.'
+    + Buffer.from(JSON.stringify({ sub:id,exp:expiration,role:'authenticated' })).toString('base64url') + '.dGVzdA';
+  const user = { id,email:account.account_email,role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{} };
+  const context = await browser.newContext({ viewport:{ width:1280,height:850 } });
+  const reads = {};
+  const joins = [];
+  await context.addInitScript((value) => localStorage.setItem('sb-bazaar-test-auth-token',JSON.stringify(value)),
+    { access_token:jwt,refresh_token:'fixture',expires_at:expiration,user });
+  await context.routeWebSocket((url) => url.hostname === 'bazaar-test.supabase.co' && url.pathname === '/realtime/v1/websocket', (socket) => {
+    const topics = new Map();
+    peers.set(id,{ socket,topics });
+    socket.onMessage((message) => {
+      const [join,ref,topic,event,payload] = JSON.parse(message);
+      if (event === 'phx_join') {
+        assert.equal(payload.config.private,true);
+        assert.equal(payload.access_token,jwt);
+        assert.ok(topic === 'realtime:kkc-bazaar' || (role === 'admin' && topic === 'realtime:kkc-bazaar-admin'));
+        assert.ok(!topics.has(topic),'Duplicate channel joined on one socket');
+        topics.set(topic,join ?? ref);
+        joins.push(topic);
+      } else if (event === 'phx_leave') topics.delete(topic);
+      if (['phx_join','phx_leave','heartbeat'].includes(event)) {
+        socket.send(JSON.stringify([join,ref,topic,'phx_reply',{ status:'ok',response:{} }]));
+      }
+    });
+    socket.onClose(() => {
+      if (peers.get(id)?.socket === socket) peers.delete(id);
+    });
+  });
+  await context.route('https://bazaar-test.supabase.co/**',async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status:204,headers });
+    const url = new URL(request.url());
+    const key = url.pathname.split('/').at(-1);
+    const respond = (json,status=200) => route.fulfill({ json,status,headers });
+    reads[key] = (reads[key] ?? 0)+1;
+    if (key === 'profiles') return respond(account);
+    if (key === 'user') return respond(user);
+    if (key === 'system_settings') return respond({ id:true,organization:'KKC Food Bazaar' });
+    if (key === 'bazaar_events') return respond([event]);
+    if (key === 'customers') return respond([customer]);
+    if (key === 'products') return respond([product]);
+    if (key === 'sales') {
+      const selected = url.searchParams.get('id')?.slice(3);
+      return respond(selected ? sales.find((sale) => sale.id === selected) : sales);
+    }
+    if (key === 'create_bazaar_order') {
+      const args = request.postDataJSON();
+      const quantity = args.p_items[0].quantity;
+      assert.ok(quantity <= product.stock);
+      product.stock -= quantity;
+      const sale = { id:randomUUID(),order_no:1,event_id:event.id,customer_name:args.p_customer_name,
+        total:product.price*quantity,amount_paid:0,balance:product.price*quantity,status:'unpaid',created_at:stamp,
+        sale_items:[{ id:randomUUID(),product_id:product.id,product_name:product.product_name,quantity,subtotal:product.price*quantity }],
+        payments:[] };
+      sales.push(sale);
+      broadcast('realtime:kkc-bazaar','catalog');
+      broadcast('realtime:kkc-bazaar','customers');
+      broadcast('realtime:kkc-bazaar','orders');
+      broadcast('realtime:kkc-bazaar-admin','inventory');
+      return respond(sale.id);
+    }
+    return respond([]);
+  });
+  const page = await context.newPage();
+  page.on('pageerror',(error) => errors.push(error.message));
+  return { id,page,context,reads,joins };
+}
+
+const status = (page,value) => page.getByRole('status',{ name:'Data connection: ' + value }).waitFor({ timeout:15000 });
+
+try {
+  const cashier = await session('admin');
+  const viewer = await session('staff');
+  await Promise.all([cashier.page,viewer.page].map((page) => page.goto(app+'/orders/new')));
+  await Promise.all([cashier.page,viewer.page].map((page) => status(page,'Live')));
+  await viewer.page.getByText('Serving · 2 available',{ exact:true }).waitFor();
+  await viewer.page.getByRole('button',{ name:'Add Squid Ball',exact:true }).click();
+  await viewer.page.getByRole('button',{ name:'Increase quantity for Squid Ball',exact:true }).click();
+  await viewer.page.getByRole('combobox',{ name:'Customer name',exact:true }).fill('Second buyer');
+  await cashier.page.getByRole('button',{ name:'Add Squid Ball',exact:true }).click();
+  await cashier.page.getByRole('combobox',{ name:'Customer name',exact:true }).fill('First buyer');
+  await cashier.page.getByRole('button',{ name:'Unpaid',exact:true }).click();
+
+  const before = viewer.reads.products;
+  await cashier.page.getByRole('button',{ name:'Complete order',exact:true }).click();
+  await cashier.page.getByRole('dialog',{ name:/Order saved/ }).waitFor();
+  await viewer.page.getByText('Serving · 1 available',{ exact:true }).waitFor();
+  assert.equal(await viewer.page.getByRole('button',{ name:'Complete order',exact:true }).isDisabled(),true);
+  assert.equal(await viewer.page.getByRole('combobox',{ name:'Customer name',exact:true }).inputValue(),'Second buyer');
+  assert.equal(viewer.reads.products,before+1,'Changes in the same order should cause one menu reload');
+
+  peers.get(viewer.id).socket.close({ code:1011,reason:'Fixture socket reset' });
+  await status(viewer.page,'Reconnecting');
+  await status(viewer.page,'Live');
+  await viewer.context.setOffline(true);
+  peers.get(viewer.id).socket.close({ code:1011,reason:'Fixture disconnect' });
+  await status(viewer.page,'Offline');
+  product.stock += 1;
+  await viewer.context.setOffline(false);
+  await status(viewer.page,'Live');
+  await viewer.page.getByText('Serving · 2 available',{ exact:true }).waitFor();
+  assert.equal(await viewer.page.getByRole('button',{ name:'Complete order',exact:true }).isEnabled(),true);
+
+  const beforeNavigation = viewer.joins.length;
+  await viewer.page.getByRole('link',{ name:'Transactions',exact:true }).click();
+  const order = viewer.page.getByRole('row').filter({ hasText:'First buyer' });
+  await order.waitFor();
+  sales[0].customer_name = 'Edited buyer';
+  broadcast('realtime:kkc-bazaar','orders');
+  await viewer.page.getByRole('row').filter({ hasText:'Edited buyer' }).waitFor();
+  sales.length = 0;
+  broadcast('realtime:kkc-bazaar','orders');
+  await viewer.page.getByText('No transactions found',{ exact:true }).waitFor();
+  assert.equal(viewer.joins.length,beforeNavigation,'Route changes should keep the existing channel');
+  assert.deepEqual(errors,[]);
+  console.log('Passed: two independent browser sessions, private topics, stock and order updates, batched reload, offline recovery, and route changes.');
+} finally {
+  await browser.close();
+}

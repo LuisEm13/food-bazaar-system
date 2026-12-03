@@ -20,7 +20,7 @@ export default function Customers() {
   const { profile } = useAuth();
   const { events, active } = useBazaar();
   const notify = useToast();
-  const query = useData(receiptsData);
+  const query = useData(receiptsData,'customers orders receivables');
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState('active');
   const [dialog, setDialog] = useState(null);

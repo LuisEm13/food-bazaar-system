@@ -36,7 +36,7 @@ export default function CustomerName({ customers, value, onType, onSelect }) {
     }
   }
 
-  return <div className="order-customer">
+  return <div className="order-customer" data-keyboard-autocomplete>
     <Field label="Customer name"><input name="name" value={value} placeholder="Enter customer name" autoComplete="off" maxLength={160} required
       role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? optionsId : undefined}
       aria-activedescendant={expanded && options[highlight] ? optionsId + '-' + options[highlight].id : undefined}

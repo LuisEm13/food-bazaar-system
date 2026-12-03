@@ -192,13 +192,13 @@ select { appearance: none; padding-right: 28px; background-image: url("data:imag
 .production-remove { color: var(--color-brand-red); justify-self: center; }
 .production-add { width: 100%; border-color: #d8d8d8; border-radius: 999px; }
 form > .notice { margin-top: 11px; }
-.dialog { position: fixed; margin: auto; width: min(calc(100% - 24px), 550px); max-height: min(92dvh, 970px); border-radius: 16px; border: 1px solid var(--line); background: white; color: var(--color-dark); padding: 0; box-shadow: 0 20px 75px #28100d43; overscroll-behavior: contain; }
+.dialog { --dialog-max-height: min(92dvh, 970px); position: fixed; margin: auto; width: min(calc(100% - 24px), 550px); max-height: var(--dialog-max-height); border-radius: 16px; border: 1px solid var(--line); background: white; color: var(--color-dark); padding: 0; box-shadow: 0 20px 75px #28100d43; overscroll-behavior: contain; }
 .dialog.wide { width: min(calc(100% - 24px), 1010px); }
 .dialog:has(.product-entry-form) { width: min(calc(100% - 24px), 820px); }
 .dialog:has(.purchase-summary) { width: min(calc(100% - 24px), 820px); }
 .dialog:has(.previous-bazaar-form) { width: min(calc(100% - 24px), 880px); }
-.dialog:has(.create-bazaar-form) { max-height: min(86dvh, 650px); }
-.dialog:has(.template-editor-form) { width: min(calc(100% - 24px), 620px); max-height: 86dvh; }
+.dialog:has(.create-bazaar-form) { --dialog-max-height: min(86dvh, 650px); }
+.dialog:has(.template-editor-form) { width: min(calc(100% - 24px), 620px); --dialog-max-height: 86dvh; }
 .template-editor-form > .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; }
 .template-editor-form .field { gap: 3px; }
 .template-ingredient-row { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr) auto; align-items: center; gap: 8px; }
@@ -506,6 +506,27 @@ form > .notice { margin-top: 11px; }
   .inventory-summary > div { padding: 7px; }
   .live-badge { max-width: 100px; }
   .topbar-context,.topbar-date { gap: 5px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  /* Keep iOS from zooming small form controls when the keyboard opens. */
+  :is(textarea, [contenteditable=true], input:not([type]), input:is([type=text], [type=number], [type=search], [type=email], [type=tel], [type=url], [type=password])) {
+    font-size: max(1rem, 16px);
+  }
+}
+@media screen {
+  html[data-keyboard-open] { overflow-anchor: none; }
+  [data-keyboard-open]:not(:has(.dialog[open])) #root { padding-bottom: var(--keyboard-bottom-inset); }
+  [data-keyboard-open] .dialog[open] {
+    inset-block: var(--keyboard-top) var(--keyboard-bottom-inset);
+    max-height: min(var(--dialog-max-height), max(0px, calc(var(--keyboard-visible-height) - 16px)));
+    overflow-y: auto;
+  }
+  [data-keyboard-open] .order-customer-options { max-height: min(180px, var(--keyboard-suggestions-height, 180px)); }
+  [data-keyboard-open] .customer-suggestions { max-height: min(280px, var(--keyboard-suggestions-height, 280px)); }
+  [data-keyboard-suggestions-above] :is(.order-customer-options, .customer-suggestions) {
+    inset-block: auto calc(100% + 3px);
+    margin-block: 0;
+  }
 }
 @media print {
   @page { margin: 12mm; }

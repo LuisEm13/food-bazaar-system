@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AuthProvider from './hooks/AuthProvider';
 import ToastProvider from './hooks/ToastProvider';
+import useKeyboardViewport from './hooks/useKeyboardViewport';
 import Layout from './components/Layout';
 import LoadingSpinner from './components/LoadingSpinner';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -33,6 +34,8 @@ function FinanceRedirect({ tab }) {
 }
 
 export default function App() {
+  useKeyboardViewport();
+
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <AuthProvider>

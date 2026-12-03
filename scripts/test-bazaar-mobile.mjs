@@ -8,7 +8,11 @@ const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM,
 const width = Number(process.env.KKC_UI_WIDTH || 390);
 const height = Number(process.env.KKC_UI_HEIGHT || 844);
 const touch = process.env.KKC_UI_TOUCH === 'true' || width < 600;
+const keyboardTest = process.env.KKC_KEYBOARD_TEST;
 const context = await browser.newContext({ viewport:{ width,height }, isMobile:touch, hasTouch:touch, deviceScaleFactor:1 });
+if (keyboardTest === 'layout') {
+  await context.addInitScript(() => Object.defineProperty(window,'visualViewport',{value:undefined}));
+}
 const page = await context.newPage();
 const active = '10000000-0000-4000-8000-000000000001';
 const upcoming = '10000000-0000-4000-8000-000000000002';
@@ -41,6 +45,11 @@ const resources = {
     total:80,amount_paid:0,balance:80,status:'unpaid',
     sale_items:orderProducts.map((product_name,index) => ({ id:'line-'+index,product_id:String(index+1),product_name,quantity:1 })) }],
 };
+if (keyboardTest) {
+  resources.customers.push(...Array.from({length:7}, (_, index) => ({
+    id:`keyboard-customer-${index}`,name:`Order fixture ${index}`,created_at:financeEntry.created_at,
+  })));
+}
 
 page.on('pageerror',(error) => errors.push(error.message));
 await context.route('https://bazaar-test.supabase.co/**',async (route) => {
@@ -89,6 +98,8 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       const index = events.findIndex((event) => event.id === input.p_event);
       if (index !== -1) events.splice(index,1);
       body = null;
+    } else if (action === 'search_customer_balances') {
+      body = { matches:resources.customers.map(({id,name}) => ({selection:id,name})) };
     }
   } else {
     body = resources[path.split('/').at(-1)] ?? [];
@@ -138,14 +149,122 @@ async function assertCompactControl(control) {
   });
   assert.ok(bounds.width <= 20 && bounds.height <= 20 && bounds.centerOffset < 1, JSON.stringify(bounds));
 }
-try {
-  await page.goto(app+'/login');
-  await page.getByLabel('Email address').fill('admin@example.test');
-  await page.locator('input[name="password"]').fill('fixture-password');
-  await page.getByText('Remember me').click();
-  assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.waitForURL(app+'/');
+
+async function testKeyboard() {
+  const shortenedHeight = Math.round(height * 0.5);
+  const offset = keyboardTest === 'layout' ? 0 : 25;
+  const visibleBottom = offset + shortenedHeight;
+  const root = page.locator('html');
+
+  async function viewport(open) {
+    if (keyboardTest === 'layout') {
+      await page.setViewportSize({width,height:open ? shortenedHeight : height});
+    } else {
+      // Simulate a keyboard that resizes and pans only the visual viewport.
+      await page.evaluate(({open,shortenedHeight,offset}) => {
+        const visual = window.visualViewport;
+        if (open) {
+          Object.defineProperties(visual,{
+            height:{ configurable:true,value:shortenedHeight }, offsetTop:{ configurable:true,value:offset },
+          });
+        } else {
+          delete visual.height;
+          delete visual.offsetTop;
+        }
+        visual.dispatchEvent(new Event('resize'));
+      },{open,shortenedHeight,offset});
+    }
+    if (touch && open) await page.locator('html[data-keyboard-open]').waitFor();
+    else await page.locator('html[data-keyboard-open]').waitFor({state:'detached'});
+  }
+
+  async function aboveKeyboard(locator, top = offset) {
+    await visible(locator);
+    const element = await locator.elementHandle();
+    try {
+      await page.waitForFunction(({element,top,visibleBottom}) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top >= top - 1 && rect.bottom <= visibleBottom + 1;
+      },{element,top,visibleBottom},{timeout:3000});
+    } catch (error) {
+      const box = await locator.boundingBox();
+      throw new Error(`${locator} outside visible viewport ${top}–${visibleBottom}: ${JSON.stringify(box)}`,{cause:error});
+    } finally {
+      await element.dispose();
+    }
+  }
+
+  await page.goto(app+'/orders/new');
+  await page.getByRole('button',{name:'Add French Fries',exact:true}).click();
+  const name = page.getByRole('combobox',{name:'Customer name'});
+  const notes = page.getByRole('textbox',{name:'Order notes (optional)'});
+  const cart = page.locator('.cart-panel');
+  const checkout = cart.getByRole('button',{name:'Complete order'});
+  await name.fill('Order');
+  const suggestions = page.getByRole('listbox',{name:'Matching customers'});
+  await visible(suggestions);
+  const closedHeight = (await suggestions.boundingBox()).height;
+  await viewport(true);
+  if (!touch) {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await root.getAttribute('data-keyboard-open'),null);
+    assert.equal((await suggestions.boundingBox()).height,closedHeight);
+    await viewport(false);
+    return;
+  }
+  await aboveKeyboard(name);
+  await aboveKeyboard(suggestions);
+  assert.ok((await suggestions.boundingBox()).height <= closedHeight);
+  const option = await suggestions.getByRole('option',{name:'Order fixture',exact:true}).boundingBox();
+  assert.ok(option && option.y + option.height <= visibleBottom);
+  await page.touchscreen.tap(option.x + option.width/2,option.y + option.height/2);
+  assert.equal(await name.inputValue(),'Order fixture');
+  await suggestions.waitFor({state:'hidden'});
+
+  await notes.evaluate((input) => input.focus({preventScroll:true}));
+  await aboveKeyboard(notes);
+  const checkoutScroll = await checkout.evaluate((button,visibleBottom) => {
+    const previous = scrollY;
+    window.scrollBy(0,button.getBoundingClientRect().bottom - visibleBottom + 15);
+    return { previous, scrolled:scrollY };
+  },visibleBottom);
+  assert.notEqual(checkoutScroll.scrolled,checkoutScroll.previous);
+  await aboveKeyboard(checkout);
+  assert.equal(await page.evaluate(() => document.activeElement.name),'notes');
+  assert.equal(await cart.evaluate((panel) => getComputedStyle(panel).overflowY),'visible');
+  assert.equal(await page.evaluate(() => scrollX),0);
+  await noPageOverflow();
+  await viewport(false);
+  assert.equal(await notes.evaluate((input) => input === document.activeElement),true);
+  assert.equal(await name.evaluate((input) => input.closest('[data-keyboard-autocomplete]').style.getPropertyValue('--keyboard-suggestions-height')),'');
+
+  await page.goto(app+'/products');
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const productName = dialog.getByLabel('Product Name',{exact:true});
+  await productName.focus();
+  const normalDialogHeight = (await dialog.boundingBox()).height;
+  await viewport(true);
+  await aboveKeyboard(dialog);
+  await aboveKeyboard(productName);
+  const lastInput = dialog.locator('input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio])').last();
+  await lastInput.evaluate((input) => input.focus({preventScroll:true}));
+  await aboveKeyboard(lastInput);
+  await viewport(false);
+  assert.ok(Math.abs((await dialog.boundingBox()).height - normalDialogHeight) < 2);
+
+  await page.goto(app+'/check-balance');
+  const publicName = page.getByLabel('Your name');
+  await publicName.focus();
+  await viewport(true);
+  await publicName.fill('Order');
+  await aboveKeyboard(publicName);
+  await aboveKeyboard(page.getByRole('list',{name:'Matching customers'}));
+  await noPageOverflow();
+  await viewport(false);
+}
+
+async function testBazaar() {
   const dashboard = page.getByRole('main');
   await visible(dashboard.getByText('Total Sales',{ exact:true }));
   for (const shortcut of ['New Order','Add Expense','Open Balance','Record Payment']) {
@@ -409,8 +528,24 @@ try {
   await visible(page.getByRole('link',{ name:'Account settings',exact:true }));
   assert.equal(await enterFullscreen.count(),0);
   await noPageOverflow();
+}
+
+try {
+  await page.goto(app+'/login');
+  await page.getByLabel('Email address').fill('admin@example.test');
+  await page.locator('input[name="password"]').fill('fixture-password');
+  await page.getByText('Remember me').click();
+  assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.waitForURL(app+'/');
+  if (keyboardTest) {
+    await testKeyboard();
+    console.log(`Passed keyboard layout at ${width}×${height} (${touch ? keyboardTest : 'desktop'}).`);
+  } else {
+    await testBazaar();
+    console.log('Passed at ' + width + '×' + height + ': fullscreen, product lists, ordering, inventory, finance, Bazaar History, and settings.');
+  }
   assert.deepEqual(errors,[]);
-  console.log('Passed at ' + width + '×' + height + ': fullscreen, product lists, ordering, inventory, finance, Bazaar History, and settings.');
 } finally {
   await browser.close();
 }

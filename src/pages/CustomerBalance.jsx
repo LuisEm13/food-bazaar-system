@@ -177,7 +177,7 @@ export default function CustomerBalance() {
         <h1>Check Your Balance</h1>
         <p className="auth-description">Search your name to view your purchases and remaining balance.</p>
       </header>
-      <section className="customer-search" aria-label="Customer search">
+      <section className="customer-search" aria-label="Customer search" data-keyboard-autocomplete>
         <label htmlFor="customer-name">Your name</label>
         <div className="input-icon customer-search-input">
           <Search size={18} aria-hidden="true" />

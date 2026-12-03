@@ -9,7 +9,7 @@ import { useBazaar } from '../hooks/useBazaar';
 import { salesData } from '../services/salesService';
 import { csv } from '../utils/exportCsv';
 import { dateTime } from '../utils/formatDate';
-import { groupBy, labelFor, matches, methods, orderNumber, paymentLabels, productNames, sum } from '../utils/calculations';
+import { groupBy, labelFor, matches, methods, orderDigits, orderNumber, paymentLabels, productNames, sum } from '../utils/calculations';
 
 export default function Transactions() {
   const { events } = useBazaar();
@@ -31,7 +31,7 @@ export default function Transactions() {
     <Load query={query}>{(data) => {
       const payments = groupBy(data.payments, 'sale_id');
       const products = [...new Map(data.sales.flatMap((sale) => sale.sale_items.map((item) => [item.product_id, item.product_name]))).entries()].sort((a,b) => a[1].localeCompare(b[1]));
-      const orders = data.sales.filter((sale) => matches(search, orderNumber(sale), sale.customer_name)
+      const orders = data.sales.filter((sale) => matches(search, orderNumber(sale), orderDigits(sale), sale.order_no, sale.customer_name)
         && (!filter.event || sale.event_id === filter.event)
         && (!filter.product || sale.sale_items.some((item) => String(item.product_id) === filter.product))
         && (!filter.status || sale.status === filter.status)

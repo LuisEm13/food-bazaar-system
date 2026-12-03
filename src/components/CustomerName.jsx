@@ -8,7 +8,7 @@ export default function CustomerName({ customers, value, onType, onSelect }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
   const term = normalizedName(value);
-  const hits = term ? customers.filter((customer) => normalizedName(customer.name).includes(term)) : [];
+  const hits = term ? customers.filter((customer) => normalizedName(customer.name).startsWith(term)) : [];
   const options = [...hits.filter((customer) => normalizedName(customer.name) === term),
     ...hits.filter((customer) => normalizedName(customer.name) !== term)].slice(0,8);
   const expanded = open && options.length > 0;

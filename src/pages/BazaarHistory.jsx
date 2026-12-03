@@ -20,12 +20,18 @@ import ReportMetrics from '../components/ReportMetrics';
 import StatCard from '../components/StatCard';
 import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
-import { day, dateOnly, dateTime } from '../utils/formatDate';
+import { bazaarDate, day, dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { amount, cents, groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
 import { productSales, remainingOpeningCash, scopeData } from '../utils/reporting';
 
 const states = [['upcoming','Upcoming'],['active','Active'],['completed','Completed'],['cancelled','Cancelled']];
+
+function matchesBazaar(search, event) {
+  return matches(search,event.name,event.event_date,event.legacy_name)
+    || matches(search,bazaarDate(event.event_date),dateOnly(event.event_date));
+}
+
 export default function BazaarHistory() {
   const admin = useAuth().profile.role === 'admin';
   const { events, active, eventsQuery } = useBazaar();
@@ -47,9 +53,9 @@ export default function BazaarHistory() {
   </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search bazaar dates" /><Select label="Status" empty="All statuses" options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
   <Load query={eventsQuery}>{() => <Load query={totals}>{(summaries) => {
     const summaryMap = indexBy(summaries);
-    const visible = events.filter((event) => matches(search,event.name,event.event_date,event.legacy_name) && (!status || status === event.status));
+    const visible = events.filter((event) => (!status || status === event.status) && matchesBazaar(search,event));
     if (!visible.length) {
-      if (showPrevious && (previous.loading || previous.data?.some((event) => matches(search,event.name)))) return null;
+      if (showPrevious && (previous.loading || previous.data?.some((event) => matchesBazaar(search,event)))) return null;
       return <EmptyState title="No matching bazaars">{admin ? 'Add a bazaar or record a previous one.' : 'Events will appear when an administrator creates them.'}</EmptyState>;
     }
     return <div className="event-grid">{visible.map((event) => {
@@ -72,7 +78,7 @@ export default function BazaarHistory() {
     })}</div>;
   }}</Load>}</Load>
   {showPrevious && <Load query={previous}>{(records) => {
-    const visible = records.filter((event) => matches(search,event.name));
+    const visible = records.filter((event) => matchesBazaar(search,event));
     if (!visible.length) return null;
     return <section><div className="section-heading"><h2>Previous Bazaars</h2></div><div className="event-grid">{visible.map((event) => <article className="event-card" key={event.id}>
       <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value="Completed" /></div>

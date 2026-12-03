@@ -384,6 +384,20 @@ async function testBazaar() {
   assert.equal(await page.getByText('Pending product',{exact:true}).count(),0);
   const notes = page.getByRole('textbox',{ name:'Order notes (optional)',exact:true });
   const customerName = page.getByRole('combobox',{ name:'Customer name',exact:true });
+  const matchingCustomer = page.getByRole('option',{name:'Order fixture',exact:true});
+  await customerName.fill('o');
+  await visible(matchingCustomer);
+  await customerName.fill('OrD');
+  await visible(matchingCustomer);
+  await customerName.fill('rder');
+  await matchingCustomer.waitFor({state:'hidden'});
+  await customerName.fill('');
+  const productSearch = page.getByPlaceholder('Search products');
+  await productSearch.fill('Fre');
+  await visible(page.getByText('French Fries',{exact:true}));
+  await productSearch.fill('rench');
+  await page.getByText('French Fries',{exact:true}).waitFor({state:'hidden'});
+  await productSearch.fill('');
   await notes.fill('Extra napkins');
   assert.equal(await notes.evaluate((input) => input.tagName),'INPUT');
   assert.equal((await notes.boundingBox()).height,(await customerName.boundingBox()).height);
@@ -397,6 +411,14 @@ async function testBazaar() {
 
   await page.goto(app+'/transactions');
   await checkProductLines();
+  const transactionSearch = page.getByPlaceholder('Customer or order number');
+  const orderRow = page.getByRole('row').filter({hasText:'Order fixture'});
+  await transactionSearch.fill('rder');
+  await orderRow.waitFor({state:'hidden'});
+  await transactionSearch.fill('6');
+  await visible(orderRow);
+  await transactionSearch.fill('00006');
+  await visible(orderRow);
   await noPageOverflow();
   await page.goto(app+'/payments?tab=unpaid');
   await checkProductLines();

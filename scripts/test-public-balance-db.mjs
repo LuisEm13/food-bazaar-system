@@ -20,6 +20,7 @@ export async function testPublicCustomerBalances(db, admin) {
     values ($1,'private phone','private customer note',$2,$3) returning id`,[name,archived,date])).id;
   const archived = await createCustomer('Casey Fixture',true,'2020-01-01');
   const duplicate = await createCustomer('casey fixture',false,'2020-02-01');
+  await createCustomer('Dana Casey Fixture',false,'2020-02-01');
   await createCustomer('Empty Fixture',false,'2020-02-01');
   const unpaidCustomer = await createCustomer('Unpaid Fixture',false,'2020-02-01');
   await query("insert into public.customers(name) select 'Search Limit Fixture '||g from generate_series(1,11) as g");
@@ -71,6 +72,8 @@ export async function testPublicCustomerBalances(db, admin) {
   await db.exec('set role anon');
   assert.match((await search('   ')).error,/Enter a name/);
   assert.deepEqual((await search('C')).matches.filter(({ name }) => /^casey fixture$/i.test(name)).map(({ name_number }) => name_number),[1,2]);
+  assert.deepEqual((await search('asey')).matches,[]);
+  assert.deepEqual((await search('Casy')).matches,[]);
   assert.deepEqual((await search('No Match Fixture')).matches,[]);
   assert.deepEqual((await search('%%%')).matches,[]);
   assert.equal((await search('Search Limit Fixture')).matches.length,10);

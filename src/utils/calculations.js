@@ -13,9 +13,13 @@ export const groupBy = (list, key) => {
   return groups;
 };
 export const humanize = (text) => String(text ?? '').replaceAll('_', ' ');
-export const orderNumber = (sale) => sale ? 'KKC-' + String(sale.order_no).padStart(5, '0') : '?';
+export const orderDigits = (sale) => String(sale.order_no).padStart(5, '0');
+export const orderNumber = (sale) => sale ? 'KKC-' + orderDigits(sale) : '?';
 export const productNames = (sale) => (sale.sale_items || []).map((item) => item.product_name + ' × ' + item.quantity).join(', ');
-export const matches = (term, ...values) => values.some((value) => String(value ?? '').toLowerCase().includes(term.trim().toLowerCase()));
+export function matches(term, ...values) {
+  const prefix = term.trim().toLowerCase();
+  return !prefix || values.some((value) => String(value ?? '').trimStart().toLowerCase().startsWith(prefix));
+}
 export const normalizedName = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 export const validSales = (sales) => sales.filter((sale) => !sale.voided_at);
 export const paymentLabels = [['paid','Paid'],['partial','Partially paid'],['unpaid','Unpaid'],['voided','Voided']];

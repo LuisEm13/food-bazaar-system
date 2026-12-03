@@ -16,7 +16,7 @@ import { useAuth } from '../hooks/useAuth';
 import { receiptsData } from '../services/previousBalanceService';
 import { dateOnly, dateTime, inRange } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
-import { groupBy, indexBy, matches, orderNumber, paymentLabels, sumMoney, validSales } from '../utils/calculations';
+import { groupBy, indexBy, matches, orderDigits, orderNumber, paymentLabels, sumMoney, validSales } from '../utils/calculations';
 
 const tabs = [['outstanding','All Outstanding Balances'],['all','All Payments'],['unpaid','Unpaid'],['partial','Partially Paid'],['paid','Fully Paid']];
 const sources = [['previous','Previous Bazaars'],['current','Current Bazaar'],['imported','Imported Previous Balances']];
@@ -49,7 +49,8 @@ export default function Payments() {
         && (!filter.status || row.status === filter.status)
         && (!filter.source || filter.source === source || (filter.source === 'previous' && source === 'imported'))
         && matches(search,...terms);
-      const inSalesScope = (sale) => sale && inScope(sale,recordedDate(sale),isCurrent(sale) ? 'current' : 'previous',sale.customer_name,customerName(sale),orderNumber(sale));
+      const inSalesScope = (sale) => sale && inScope(sale,recordedDate(sale),isCurrent(sale) ? 'current' : 'previous',
+        sale.customer_name,customerName(sale),orderNumber(sale),orderDigits(sale),sale.order_no);
       const inPreviousScope = (row) => row && inScope(row,row.bazaar_date,'imported',customerName(row));
       const sales = validSales(data.sales).filter((sale) => inSalesScope(sale) && inRange(sale.created_at,filter.from,filter.to));
       const imports = data.previousBalances.filter((row) => inPreviousScope(row) && inRange(row.bazaar_date,filter.from,filter.to));

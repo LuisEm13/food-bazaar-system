@@ -20,7 +20,8 @@ export async function testProductPerformance(db, admin, staff, activeEvent) {
   const adjust = (product, current, price, confirmed = false, bazaar = event) => query(
     'select public.adjust_bazaar_selling_price($1,$2,$3,$4,$5)',[bazaar,product,current,price,confirmed]);
   const order = (items, paid, request = randomUUID()) => value(
-    "select public.create_bazaar_order($1,$2,$3,null,'Product performance fixture','','','Cash',$4,$4,'') as value",
+    `select public.create_bazaar_order($1,$2,$3,(select id from public.customers where name='Product performance fixture'),
+      'Product performance fixture','','','Cash',$4,$4,'') as value`,
     [request,JSON.stringify(items.map(([id,quantity,unit_price]) => ({id,quantity,unit_price}))),event,paid]);
   const performance = () => value('select public.bazaar_product_performance($1) as value',[event]);
 

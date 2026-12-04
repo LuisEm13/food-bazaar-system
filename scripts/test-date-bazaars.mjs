@@ -26,9 +26,10 @@ const purchase = (request,id,details) => query('select public.receive_bazaar_pur
 const catalog = async (values, id, request, batch) => (await one('select public.save_bazaar_catalog_product($1,$2,$3,$4) as id',[
   JSON.stringify(values),id ?? null,request ?? null,batch ? JSON.stringify(batch) : null,
 ])).id;
-const sale = async (id,event,product,quantity,price,paid) => (await one(
-  "select public.create_bazaar_order($1,$2,$3,null,'Test customer','','','Cash',$4,$4,'') as id",
-  [id,JSON.stringify([{ id:String(product),quantity,unit_price:price }]),event,paid],
+const sale = async (id,event,product,quantity,price,paid,useExisting = true) => (await one(
+  `select public.create_bazaar_order($1,$2,$3,
+    (select id from public.customers where name='Test customer' and $5),'Test customer','','','Cash',$4,$4,'') as id`,
+  [id,JSON.stringify([{ id:String(product),quantity,unit_price:price }]),event,paid,useExisting],
 )).id;
 const close = (event,review) => query('select public.complete_date_bazaar($1,$2)',[event,JSON.stringify(review)]);
 const deleteBazaar = (event) => query('select public.delete_test_bazaar($1)',[event]);
@@ -68,6 +69,10 @@ try {
       await query("insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit,recorded_by) values ('Profit-only import','2026-11-15','profit_only',75,$1)",[admin]);
       await query("insert into public.bazaar_opening_funds(cash,gcash,effective_date,recorded_by) values (500,200,'2026-11-29',$1)",[admin]);
       legacy = await baseline();
+    }
+    if (filename === '20261205090000_unique_customer_names.sql') {
+      await query(`insert into public.customers(name,archived,created_at) values
+        ('Casey Fixture',true,'2020-01-01'),('casey fixture',false,'2020-02-01')`);
     }
     try { await db.exec(await readFile(new URL(filename,migrations),'utf8')); }
     catch (error) { throw new Error(filename + ': ' + error.message,{cause:error}); }
@@ -143,9 +148,16 @@ try {
   const orderReq = randomUUID();
   const order = await sale(orderReq,first,product,3,30,60);
   assert.equal(await sale(orderReq,first,product,3,30,60),order);
+  await assert.rejects(sale(randomUUID(),first,product,1,30,0,false),{ code:'BZ002' });
   const unpaid = await sale(randomUUID(),first,product,1,30,0);
   const paid = await sale(randomUUID(),first,product,1,30,30);
   assertStock(await row(product),11,165);
+  const { customer_id:orderCustomer } = await one('select customer_id from public.sales where id=$1',[order]);
+  await query('update public.customers set archived=true where id=$1',[orderCustomer]);
+  assert.equal(await one('select id from public.customers where id=$1 and not archived',[orderCustomer]),undefined);
+  assert.equal((await one('select customer_id from public.sales where id=$1',[order])).customer_id,orderCustomer);
+  await assert.rejects(sale(randomUUID(),first,product,1,30,0,false),{ code:'BZ002' });
+  await query('update public.customers set archived=false where id=$1',[orderCustomer]);
   assert.equal((await summary(first)).unpaid,60);
   await query("select public.void_bazaar_order($1,'Test refund')",[paid]);
   assertStock(await row(product),12,180);

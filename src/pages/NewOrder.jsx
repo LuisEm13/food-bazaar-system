@@ -130,6 +130,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
       notify('Order saved.');
     } catch (problem) {
       if (problem.cause?.code === 'BZ001') { setRejectedCatalog(data); reload(); }
+      if (problem.cause?.code === 'BZ002') reload();
       setError(problem.message);
     }
     finally { lock.current = false; setBusy(false); }

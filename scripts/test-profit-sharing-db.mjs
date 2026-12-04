@@ -21,7 +21,8 @@ export async function testProfitSharing(db, admin, staff) {
     JSON.stringify({product_name:name,price:20,event_id:event}),request,batch(cost,share),
   ]);
   const sell = (product,quantity,price,paid = 0) => value(
-    "select public.create_bazaar_order($1,$2,$3,null,'Profit sharing fixture','','','Cash',$4,$4,'') as value",
+    `select public.create_bazaar_order($1,$2,$3,(select id from public.customers where name='Profit sharing fixture'),
+      'Profit sharing fixture','','','Cash',$4,$4,'') as value`,
     [randomUUID(),JSON.stringify([{id:product,quantity,unit_price:price}]),event,paid]);
   const payable = (id) => value('select to_jsonb(p) as value from public.bazaar_reimbursement_payables p where id=$1',[id]);
 

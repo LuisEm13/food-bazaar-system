@@ -86,6 +86,13 @@ try {
   assert.ok(await visible(first,'kkc-bazaar-admin'));
   assert.ok(await visible(second,'kkc-bazaar'));
   assert.equal(await visible(second,'kkc-bazaar-admin'),0);
+  const addCustomer = (client,name) => client.query('insert into public.customers(name) values($1) returning id',[name]);
+  await first.query('begin');
+  await addCustomer(first,'Concurrent Customer');
+  const duplicate = assert.rejects(addCustomer(second,'  concurrent  CUSTOMER  '),{ code:'BZ002' });
+  await first.query('commit');
+  await duplicate;
+  assert.equal((await owner.query("select count(*)::int as count from public.customers where lower(name)='concurrent customer'")).rows[0].count,1);
   await as(second,pending);
   assert.equal(await visible(second,'kkc-bazaar'),0);
   await as(second,'','anon');
@@ -96,7 +103,7 @@ try {
   await first.query('commit');
   assert.ok((await signals()).rows.some(({ event }) => event === 'catalog'));
   assert.ok((await signals()).rows.some(({ event }) => event === 'events'));
-  console.log('Passed: two concurrent PostgreSQL sessions, order retry and stock restoration, committed change signals, hard deletion, and Realtime authorization.');
+  console.log('Passed: two concurrent PostgreSQL sessions, order retry and stock restoration, customer name uniqueness, committed change signals, hard deletion, and Realtime authorization.');
 } finally {
   await Promise.allSettled([first,second,owner].map((client) => client.end()));
 }

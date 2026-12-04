@@ -18,11 +18,17 @@ export async function testPublicCustomerBalances(db, admin) {
     values ($1,'Historical fixture','2020-01-01','upcoming'),($2,'Newer fixture','2020-02-01','completed')`,[old,recent]);
   const createCustomer = async (name, archived, date) => (await first(`insert into public.customers(name,contact,notes,archived,created_at)
     values ($1,'private phone','private customer note',$2,$3) returning id`,[name,archived,date])).id;
-  const archived = await createCustomer('Casey Fixture',true,'2020-01-01');
-  const duplicate = await createCustomer('casey fixture',false,'2020-02-01');
+  const archived = (await first("select id from public.customers where name='Casey Fixture'")).id;
+  const duplicate = (await first("select id from public.customers where name='casey fixture'")).id;
+  await assert.rejects(createCustomer('  CASEY\u00a0 Fixture  ',false,'2020-03-01'),{ code:'BZ002' });
+  await query("update public.customers set name='Casey Fixture' where id=$1",[archived]);
   await createCustomer('Dana Casey Fixture',false,'2020-02-01');
   await createCustomer('Empty Fixture',false,'2020-02-01');
   const unpaidCustomer = await createCustomer('Unpaid Fixture',false,'2020-02-01');
+  await assert.rejects(query("update public.customers set name=' casey  fixture ' where id=$1",[unpaidCustomer]),{ code:'BZ002' });
+  const renamed = await createCustomer('Name before edit',false,'2020-02-01');
+  await query("update public.customers set name='Name after edit' where id=$1",[renamed]);
+  await createCustomer('Name before edit',false,'2020-02-01');
   await query("insert into public.customers(name) select 'Search Limit Fixture '||g from generate_series(1,11) as g");
   const products = await query(`insert into public.products(product_name,price,stock,event_id)
     values ('Historical fries',50,0,$1),('Historical drink',50,0,$1) returning id::text`,[old]);

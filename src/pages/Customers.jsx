@@ -58,13 +58,27 @@ export default function Customers() {
         { key:'total', label:'Purchases', render:(item) => money(item.total) }, { key:'paid', label:'Payments', render:(item) => money(item.paid) },
         { key:'balance', label:'Outstanding', render:(item) => <strong className={item.balance > 0 ? 'red-text' : ''}>{money(item.balance)}</strong> },
         { key:'latest', label:'Latest order', render:(item) => dateTime(item.latest) },
-        { key:'actions', label:'Actions', render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>{t("View")}</button>{(admin || !item.archived) && <button className="text-button" onClick={() => setDialog({ mode:'edit', id:item.id })}>{t("Edit")}</button>}</div> },
+        { key:'actions', label:'Actions', render:(item) => <div className="table-actions">
+          <button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>{t("View")}</button>
+          {(admin || !item.archived) && <button className="text-button" onClick={() => setDialog({ mode:'edit', id:item.id })}>{t("Edit")}</button>}
+          {admin && <button className="text-button" onClick={() => setDialog({ mode:'archive', id:item.id })}>{item.archived ? t("Restore customer") : t("Remove customer")}</button>}
+        </div> },
       ]} />
       {dialog?.mode === 'edit' && <FormDialog title={selected ? t("Edit customer") : t("Add customer")} onClose={close} onSubmit={async (form) => {
         await saveCustomer({ name:String(form.get('name')).trim(), notes:String(form.get('notes')).trim() }, selected?.id);
         notify(selected ? 'Customer updated.' : 'Customer added.'); saved();
       }}><Field label={t("Customer name")} full><input name="name" defaultValue={selected?.name} required maxLength={160} /></Field><Field label="Notes" full><textarea name="notes" defaultValue={selected?.notes} maxLength={500} /></Field></FormDialog>}
-      {dialog?.mode === 'archive' && selected && <FormDialog title={selected.archived ? t("Restore customer") : t("Archive customer")} onClose={close} submit={t("Confirm")} onSubmit={async () => { await saveCustomer({ archived:!selected.archived }, selected.id); notify(selected.archived ? 'Customer restored.' : 'Customer archived.'); saved(); }}><p className="full">{selected.archived ? t("This customer will appear in the new-order selector.") : t("This customer will be hidden from the new-order selector. Their order and payment history will remain available.")}</p></FormDialog>}
+      {dialog?.mode === 'archive' && selected && admin && <FormDialog
+        title={selected.archived ? t("Restore customer") : t("Remove customer")}
+        onClose={close} submit={selected.archived ? t("Restore customer") : t("Remove customer")} danger={!selected.archived}
+        onSubmit={async () => {
+          await saveCustomer({ archived:!selected.archived }, selected.id);
+          notify(selected.archived ? 'Customer restored.' : 'Customer archived.');
+          saved();
+        }}>
+        <strong className="full">{selected.name}</strong>
+        <p className="full">{selected.archived ? t("This customer will appear in the new-order selector.") : t("This customer will move to Archived customers. Their orders, payments, and outstanding balances will stay available.")}</p>
+      </FormDialog>}
       {dialog?.mode === 'view' && selected && !activeOrder && <Dialog title={selected.name} onClose={close} wide>
         <Details entries={[[ 'Registered',dateTime(selected.created_at) ],['Notes',selected.notes || '—'],['Orders',selected.count],
           ['Purchases',money(selected.total)],['Recorded payments',money(selected.paid)],['Total outstanding',money(selected.balance)],
@@ -75,7 +89,7 @@ export default function Customers() {
         <h3 className="section-label">{t("Payment history")}</h3><DataTable rows={selected.payments} empty={t("No payments recorded")} columns={[
           { key:'order', label:'Source', render:(item) => item.balance_id ? 'Imported balance · ' + dateOnly(item.bazaar_date) : orderNumber(data.sales.find((sale) => sale.id === item.sale_id)) },
           { key:'paid_at', label:'Date', render:(item) => dateTime(item.paid_at) },{ key:'method', label:'Method' },{ key:'amount', label:'Amount', render:(item) => money(item.amount) },{ key:'reference', label:'Reference' },
-        ]} />{admin && <div className="form-actions"><button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? t("Restore customer") : t("Archive customer")}</button></div>}
+        ]} />{admin && <div className="form-actions"><button className={selected.archived ? 'button secondary' : 'button danger'} onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? t("Restore customer") : t("Remove customer")}</button></div>}
       </Dialog>}
       {activeOrder && <OrderDetails sale={activeOrder} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={order.mode} onClose={() => setOrder(null)} onSaved={query.reload} />}
       {previous && <PreviousBalanceDialog action={previous} data={data} onClose={() => setPrevious(null)} onChanged={query.reload} />}

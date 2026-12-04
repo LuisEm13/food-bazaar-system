@@ -42,7 +42,8 @@ const errors = [];
 await context.addInitScript((fixture) => localStorage.setItem('sb-bazaar-test-auth-token',JSON.stringify(fixture)),session);
 const page = await context.newPage();
 page.on('pageerror',(error) => errors.push(error.message));
-const headers = { 'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS' };
+const headers = { 'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, PATCH, OPTIONS' };
+const duplicateName = 'A customer with this name already exists. Check Active and Archived customers.';
 const report = { sales:0,collected:0,unpaid:0,expenses:0,profit:0,complete_cost:true };
 await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   const request = route.request();
@@ -53,10 +54,14 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'user') return respond(session.user);
   if (key === 'system_settings') return respond({ id:true,system_name:'KKC Food Bazaar' });
   if (key === 'customers') {
+    if (request.method() === 'POST') {
+      return route.fulfill({ status:400,headers,json:{ code:'BZ002',message:duplicateName } });
+    }
     if (request.method() === 'PATCH') {
       const data = request.postDataJSON();
       calls.push({ key,data });
-      return respond({ ...customer,...data });
+      Object.assign(customer,data);
+      return respond(customer);
     }
     return respond([customer]);
   }
@@ -198,6 +203,27 @@ try {
   await page.getByRole('button',{ name:'Add customer',exact:true }).click();
   const addCustomer = page.getByRole('dialog',{ name:'Add customer' });
   assert.equal(await addCustomer.getByLabel('Contact number').count(),0);
+  await addCustomer.getByLabel('Customer name').fill('  alex   fixture  ');
+  await addCustomer.getByRole('button',{ name:'Save',exact:true }).click();
+  await addCustomer.getByRole('alert').getByText(duplicateName,{ exact:true }).waitFor();
+  await addCustomer.getByRole('button',{ name:'Cancel' }).click();
+  const customerRow = page.getByRole('row').filter({ hasText:customer.name });
+  await customerRow.getByRole('button',{ name:'Remove customer' }).click();
+  const remove = page.getByRole('dialog',{ name:'Remove customer' });
+  await remove.getByText(customer.name,{ exact:true }).waitFor();
+  await remove.getByRole('button',{ name:'Remove customer' }).click();
+  await customerRow.waitFor({ state:'hidden' });
+  await page.getByLabel('Show customers').selectOption('archived');
+  await customerRow.getByRole('button',{ name:'View',exact:true }).click();
+  await details.getByRole('cell',{ name:'₱60.00',exact:true }).waitFor();
+  await details.getByRole('button',{ name:'Restore customer' }).click();
+  await page.getByRole('dialog',{ name:'Restore customer' }).getByRole('button',{ name:'Restore customer' }).click();
+  await customerRow.waitFor({ state:'hidden' });
+  await page.getByLabel('Show customers').selectOption('active');
+  await customerRow.waitFor();
+  assert.deepEqual(calls.filter((call) => call.key === 'customers').slice(-2).map(({ data }) => data),[
+    { archived:true }, { archived:false },
+  ]);
   await page.goto(app + '/bazaars');
   await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
   await page.getByRole('heading',{ name:'Nov 1, 2022',exact:true }).waitFor();

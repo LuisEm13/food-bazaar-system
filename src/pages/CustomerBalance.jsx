@@ -1,6 +1,6 @@
 import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import logo from '../assets/branding/logo.webp';
 import { Details } from '../components/Ui';
@@ -110,7 +110,27 @@ function Skeleton({ message, detail = false }) {
 }
 
 export default function CustomerBalance() {
+  const [entered, setEntered] = useState(false);
+  if (entered) return <BalanceChecker />;
+
+  return <main className="balance-welcome" aria-labelledby="balance-welcome-title">
+    <div className="balance-welcome-content">
+      <h1 id="balance-welcome-title" aria-label="Maligayang pagdating sa KKC Food Bazaar">
+        <span className="balance-welcome-greeting" aria-hidden="true">Maligayang pagdating sa</span>
+        <span className="balance-welcome-name" aria-hidden="true">KKC’S</span>
+        <span className="balance-welcome-food" aria-hidden="true">FOOD</span>
+        <span className="balance-welcome-bazaar" aria-hidden="true">Bazaar</span>
+      </h1>
+      <div className="balance-welcome-actions">
+        <button type="button" className="balance-welcome-enter" onClick={() => setEntered(true)}>Pumasok <ArrowRight size={20} aria-hidden="true" /></button>
+      </div>
+    </div>
+  </main>;
+}
+
+function BalanceChecker() {
   useLanguage();
+  const heading = useRef(null);
   const input = useRef(null);
   const [name, setName] = useState('');
   const [search, setSearch] = useState(null);
@@ -122,6 +142,8 @@ export default function CustomerBalance() {
   const term = name.trim();
   const canSearch = term !== '' && !selection;
   const matches = search?.matches;
+
+  useEffect(() => heading.current?.focus({ preventScroll:true }),[]);
 
   useEffect(() => {
     if (!canSearch) return;
@@ -178,7 +200,7 @@ export default function CustomerBalance() {
       <Link className="back-link" to="/login"><ArrowLeft size={16} aria-hidden="true" />{t(" Back to Login")}</Link>
       <header className="customer-balance-header">
         <div className="auth-brand"><span className="brand-mark"><img src={logo} width="400" height="267" alt={t("KKC Food Bazaar logo")} /></span></div>
-        <h1>{t("Check Your Balance")}</h1>
+        <h1 ref={heading} tabIndex={-1}>{t("Check Your Balance")}</h1>
         <p className="auth-description">{t("Search your name to view your purchases and remaining balance.")}</p>
       </header>
       <section className="customer-search" aria-label={t("Customer search")} data-keyboard-autocomplete>

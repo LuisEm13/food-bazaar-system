@@ -154,6 +154,7 @@ try {
     await page.locator('#startup-splash').waitFor({state:'detached'});
     missingBalance = false;
     await page.getByRole('button',{name:'I-reload ang Page'}).click();
+    await page.getByRole('button',{name:'Pumasok',exact:true}).click();
     await visible(heading('Tingnan ang Iyong Utang'));
     assert.equal(documents,5);
     assert.ok(diagnostics.some((message) => message.includes('page load failed')));

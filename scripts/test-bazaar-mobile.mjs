@@ -308,6 +308,7 @@ async function testKeyboard() {
   assert.ok(Math.abs((await dialog.boundingBox()).height - normalDialogHeight) < 2);
 
   await page.goto(app+'/check-balance');
+  await page.getByRole('button',{name:'Pumasok',exact:true}).click();
   const publicName = page.getByLabel('Pangalan Mo');
   await publicName.focus();
   await viewport(true);
@@ -748,6 +749,7 @@ async function testLocalization() {
   async function checkPages(pages, language) {
     for (const [route, filipino, english] of pages) {
       await page.goto(app+route);
+      if (route === '/check-balance') await page.getByRole('button',{name:'Pumasok',exact:true}).click();
       await visible(page.getByRole('heading',{level:1,name:language === 'fil' ? filipino : english,exact:true}));
       assert.equal(await page.locator('html').getAttribute('lang'),language + '-PH');
       await noPageOverflow();
@@ -758,6 +760,7 @@ async function testLocalization() {
   const initialDocument = await page.evaluate(() => performance.timeOrigin);
   assert.equal(await page.getByRole('combobox',{name:/^(Wika|Language)$/}).count(),0);
   await page.getByRole('link',{name:'Tingnan ang Utang Ko',exact:true}).click();
+  await page.getByRole('button',{name:'Pumasok',exact:true}).click();
   await visible(page.getByRole('heading',{name:'Tingnan ang Iyong Utang',exact:true}));
   assert.equal(await page.evaluate(() => performance.timeOrigin),initialDocument);
   const tagalogPages = publicPages.filter(([route]) => ['/login','/check-balance'].includes(route));

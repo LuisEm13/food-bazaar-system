@@ -404,6 +404,75 @@ form > .notice { margin-top: 11px; }
 .customer-balance-card { width: min(100%, 780px); min-width: 0; }
 .customer-balance-card > .back-link { margin: 0 0 5px; min-height: 40px; }
 .customer-balance-header { text-align: center; }
+.balance-welcome {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(34px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: #ffe9cc url('./assets/branding/login-background.webp') center / cover no-repeat;
+  text-align: center;
+}
+.balance-welcome-content { min-width: 0; }
+.balance-welcome h1 { display: grid; justify-items: center; color: #ad1014; line-height: 1; letter-spacing: 0; }
+.balance-welcome h1 span { display: block; }
+.balance-welcome-greeting,.balance-welcome-bazaar {
+  color: #2c160f;
+  font-family: 'Segoe Script','Snell Roundhand','Apple Chancery',Georgia,serif;
+  font-style: italic;
+  font-weight: 700;
+}
+.balance-welcome-greeting { font-size: clamp(1.25rem, 5vw, 4.75rem); margin-bottom: .28em; }
+.balance-welcome-name { font-size: clamp(1rem, 3.2vw, 2.7rem); font-weight: 800; letter-spacing: .32em; padding-inline-start: .32em; }
+.balance-welcome-food { font-size: clamp(3rem, min(19vw, 30svh), 17rem); line-height: .98; font-weight: 900; letter-spacing: -.06em; padding-inline-end: .06em; text-shadow: .025em .025em 0 #5d291e30; }
+.balance-welcome-bazaar { position: relative; margin-top: -.27em; font-size: clamp(2.8rem, min(9vw, 16svh), 8.25rem); text-shadow: .02em .025em 0 #6f3c2826; }
+.balance-welcome-actions { margin-top: clamp(16px, 4svh, 34px); }
+.balance-welcome-enter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 52px;
+  min-width: 172px;
+  padding: 10px 28px;
+  border: 2px solid #f5bb0c;
+  border-radius: 99px;
+  background: #a61116;
+  color: #fffdf9;
+  font: 750 1.05rem/1.2 var(--font-display);
+  box-shadow: 0 4px 0 #701218, 0 10px 18px #70121826;
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+.balance-welcome-enter:hover { transform: translateY(-2px); background-color: #8d0d13; }
+.balance-welcome-enter:active { transform: translateY(2px); }
+.balance-welcome-enter:focus-visible { outline: 3px solid #52250e; outline-offset: 4px; }
+.balance-welcome-greeting { animation: balance-arrive 440ms ease-out both; }
+.balance-welcome-name,.balance-welcome-food,.balance-welcome-bazaar { animation: balance-arrive 500ms 75ms ease-out both; }
+.balance-welcome-actions { animation: balance-arrive 420ms 145ms ease-out both; }
+.customer-balance-card { animation: balance-arrive 240ms ease-out both; }
+@keyframes balance-arrive {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 650px) {
+  .balance-welcome { background-image: url('./assets/branding/login-background-mobile.webp'); background-position: left center; }
+}
+@media (max-width: 650px) and (orientation: portrait) {
+  .balance-welcome-greeting { font-size: clamp(1.25rem, 5.7vw, 2rem); }
+  .balance-welcome-name { font-size: clamp(1.05rem, 4.5vw, 1.5rem); }
+  .balance-welcome-food { font-size: clamp(3rem, 23vw, 8rem); }
+  .balance-welcome-bazaar { font-size: clamp(2.8rem, 13vw, 4.5rem); }
+  .balance-welcome-enter { min-width: 186px; min-height: 56px; font-size: 1.125rem; }
+}
+@media (max-height: 480px) {
+  .balance-welcome-greeting { font-size: clamp(1.2rem, 4.2vw, 2rem); }
+  .balance-welcome-food { font-size: clamp(3rem, min(19vw, 26svh), 7rem); }
+  .balance-welcome-bazaar { font-size: clamp(2.1rem, 13svh, 4rem); }
+  .balance-welcome-actions { margin-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .balance-welcome h1 span,.balance-welcome-actions,.customer-balance-card { animation: none !important; }
+  .balance-welcome-enter:hover,.balance-welcome-enter:active { transform: none; }
+}
 .customer-search { position: relative; }
 .customer-search label { display: block; margin-bottom: 6px; font-size: .9rem; font-weight: 650; }
 .customer-search-input { min-height: 46px; }

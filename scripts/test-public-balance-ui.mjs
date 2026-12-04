@@ -52,6 +52,16 @@ try {
   await page.getByRole('link',{ name:'Tingnan ang Utang Ko' }).click();
   assert.equal(new URL(page.url()).pathname,'/check-balance');
   const name = page.getByLabel('Pangalan Mo');
+  const enter = page.getByRole('button',{ name:'Pumasok',exact:true });
+  await page.getByRole('heading',{ name:'Maligayang pagdating sa KKC Food Bazaar',exact:true }).waitFor();
+  assert.equal(await page.getByRole('link',{ name:'Bumalik sa Login',exact:true }).count(),0);
+  assert.equal(await name.count(),0);
+  assert.equal(calls.length,0);
+  await enter.focus();
+  await page.keyboard.press('Enter');
+  const checkerTitle = page.getByRole('heading',{ name:'Tingnan ang Iyong Utang' });
+  await checkerTitle.waitFor();
+  assert.equal(await checkerTitle.evaluate((heading) => document.activeElement === heading),true);
   await name.fill('a');
   await page.getByRole('status').filter({ hasText:'Hinahanap ang customer' }).waitFor();
   const suggestions = page.getByRole('list',{ name:'Mga Nahanap na Customer' });
@@ -87,7 +97,8 @@ try {
   await page.getByRole('link',{ name:'Bumalik sa Login' }).click();
   await page.getByRole('heading',{ name:'Magandang araw!' }).waitFor();
   await page.goto(app + '/check-balance');
-  await page.getByRole('heading',{ name:'Tingnan ang Iyong Utang' }).waitFor();
+  await enter.click();
+  await checkerTitle.waitFor();
   await page.goto(app + '/reports');
   await page.getByRole('heading',{ name:'Magandang araw!' }).waitFor();
   assert.ok(calls.every((call) => ['search_customer_balances','get_customer_balance'].includes(call.endpoint)

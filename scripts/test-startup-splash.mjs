@@ -29,7 +29,7 @@ async function visible(locator) {
 }
 
 async function verifySplash(tagalog = false) {
-  await visible(splash.getByText(tagalog ? 'Gawa ng' : 'Powered by'));
+  await visible(splash.getByText('Powered by KKC',{exact:true}));
   await visible(splash.getByRole('status',{name:tagalog ? 'Naglo-load ang KKC Food Bazaar' : 'Loading KKC Food Bazaar'}));
   const logo = splash.getByRole('img',{name:'KKC Food Bazaar',exact:true});
   await page.waitForFunction(() => document.querySelector('.startup-logo')?.naturalWidth > 0);

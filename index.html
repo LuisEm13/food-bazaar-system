@@ -84,7 +84,7 @@
         </div>
         <noscript><p class="startup-message">I-enable ang JavaScript at i-reload para mabuksan ang KKC Food Bazaar.</p></noscript>
       </div>
-      <p class="startup-footer"><span>Gawa ng</span> <strong>KKC Food Bazaar</strong></p>
+      <p class="startup-footer">Powered by <strong>KKC</strong></p>
     </div>
     <div id="root" inert></div>
     <script>
@@ -100,7 +100,6 @@
             loading.setAttribute('aria-label', 'Loading KKC Food Bazaar');
             failure.querySelector('.startup-message').textContent = 'KKC Food Bazaar couldn’t load. Check your connection and try again.';
             retry.textContent = 'Reload page';
-            splash.querySelector('.startup-footer span').textContent = 'Powered by';
           }
         } catch { /* The default splash works without browser storage. */ }
 

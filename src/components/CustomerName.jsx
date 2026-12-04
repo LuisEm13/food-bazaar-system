@@ -1,9 +1,11 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useId, useState } from 'react';
 import { Field } from './Ui';
 
 import { normalizedName } from '../utils/calculations';
 
 export default function CustomerName({ customers, value, onType, onSelect }) {
+  useLanguage();
   const optionsId = useId();
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -37,12 +39,12 @@ export default function CustomerName({ customers, value, onType, onSelect }) {
   }
 
   return <div className="order-customer" data-keyboard-autocomplete>
-    <Field label="Customer name"><input name="name" value={value} placeholder="Enter customer name" autoComplete="off" maxLength={160} required
+    <Field label={t("Customer name")}><input name="name" value={value} placeholder={t("Enter customer name")} autoComplete="off" maxLength={160} required
       role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? optionsId : undefined}
       aria-activedescendant={expanded && options[highlight] ? optionsId + '-' + options[highlight].id : undefined}
       onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); setHighlight(-1); }} onKeyDown={handleKey}
       onChange={(event) => { onType(event.target.value); setOpen(true); setHighlight(-1); }} /></Field>
-    {expanded && <ul id={optionsId} role="listbox" aria-label="Matching customers" className="order-customer-options">
+    {expanded && <ul id={optionsId} role="listbox" aria-label={t("Matching customers")} className="order-customer-options">
       {options.map((customer, index) => <li key={customer.id} role="presentation">
         <button type="button" tabIndex={-1} role="option" id={optionsId + '-' + customer.id} aria-selected={index === highlight}
           onPointerDown={(event) => event.preventDefault()} onClick={() => choose(customer)}>

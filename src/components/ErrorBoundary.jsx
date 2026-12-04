@@ -1,3 +1,4 @@
+import { translate as t } from '../localization/language';
 import { Component } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { PageImportError } from '../utils/lazyPage';
@@ -36,11 +37,11 @@ export default class ErrorBoundary extends Component {
       : 'Reload the page to try opening the app again.';
     const fallback = <section className="panel access-panel" role="alert">
       <AlertCircle size={30} aria-hidden="true" />
-      <h1>{title}</h1>
-      <p>{message}</p>
+      <h1>{t(title)}</h1>
+      <p>{t(message)}</p>
       <div className="actions wrap">
-        {page && !importFailed && <button type="button" className="button primary" onClick={() => this.setState({ failure: null })}>Try again</button>}
-        <button type="button" className={'button ' + (page && !importFailed ? 'secondary' : 'primary')} onClick={() => window.location.reload()}>Reload page</button>
+        {page && !importFailed && <button type="button" className="button primary" onClick={() => this.setState({ failure: null })}>{t("Try again")}</button>}
+        <button type="button" className={'button ' + (page && !importFailed ? 'secondary' : 'primary')} onClick={() => window.location.reload()}>{t("Reload page")}</button>
       </div>
     </section>;
     return page ? fallback : <main className="center-page">{fallback}</main>;

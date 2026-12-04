@@ -1,3 +1,4 @@
+import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useCallback, useRef, useState } from 'react';
 import { CheckCircle2, ShieldCheck } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -10,6 +11,7 @@ import { manageRegistration, reviewRegistration } from '../services/registration
 import { dateTime } from '../utils/formatDate';
 
 export default function AccountApproval() {
+  useLanguage();
   const auth = useAuth();
   const { pathname, hash, state } = useLocation();
   const navigate = useNavigate();
@@ -47,27 +49,27 @@ export default function AccountApproval() {
     }
   }
 
-  return <AuthCard title={title} icon={completed ? CheckCircle2 : ShieldCheck}>
+  return <AuthCard title={t(title)} icon={completed ? CheckCircle2 : ShieldCheck}>
     {auth.loading ? <LoadingSpinner /> : completed && authorized ? <>
-      <p className="notice success" role="status">Your decision was saved. A notification email has been queued.</p>
-      <Link className="button secondary" to="/users">Go to User Management</Link>
+      <p className="notice success" role="status">{t("Your decision was saved. A notification email has been queued.")}</p>
+      <Link className="button secondary" to="/users">{t("Go to User Management")}</Link>
     </> : !validLink ? <>
-      <p className="notice error">This approval link is invalid. Request a fresh link from User Management.</p>
-      <Link className="button secondary" to={authorized ? '/users' : '/login'}>Continue</Link>
+      <p className="notice error">{t("This approval link is invalid. Request a fresh link from User Management.")}</p>
+      <Link className="button secondary" to={authorized ? '/users' : '/login'}>{t("Continue")}</Link>
     </> : !auth.user ? <>
-      <p className="auth-description">Sign in with your super administrator account to review this registration.</p>
-      <Link className="button primary" to="/login" state={{ from:pathname + hash }}>Sign in to continue</Link>
+      <p className="auth-description">{t("Sign in with your super administrator account to review this registration.")}</p>
+      <Link className="button primary" to="/login" state={{ from:pathname + hash }}>{t("Sign in to continue")}</Link>
     </> : !authorized ? <>
-      <p className="notice error" role="alert">Only an authorized super administrator can review this registration.</p>
-      <Link className="button secondary" to="/unauthorized">Account access</Link>
+      <p className="notice error" role="alert">{t("Only an authorized super administrator can review this registration.")}</p>
+      <Link className="button secondary" to="/unauthorized">{t("Account access")}</Link>
     </> : <Load query={query}>{(person) => <form className="auth-form" onSubmit={confirm}>
       <Details entries={[[ 'Registered name',person.name ],[ 'Email',person.email ],[ 'Registered',dateTime(person.registered_at) ]]} />
-      {rejected && <Field label="Rejection reason (optional)"><textarea name="reason" maxLength={500} rows={3} /></Field>}
-      {error && <p className="notice error" role="alert">{error}</p>}
+      {rejected && <Field label={t("Rejection reason (optional)")}><textarea name="reason" maxLength={500} rows={3} /></Field>}
+      {error && <p className="notice error" role="alert">{translateError(error)}</p>}
       <button className={rejected ? 'button danger' : 'button primary'} disabled={busy}>
-        {busy ? 'Saving…' : rejected ? 'Confirm Rejection' : 'Confirm Approval'}
+        {busy ? t("Saving…") : rejected ? t("Confirm Rejection") : t("Confirm Approval")}
       </button>
-      <Link className="button secondary" to="/users">Cancel</Link>
+      <Link className="button secondary" to="/users">{t("Cancel")}</Link>
     </form>}</Load>}
   </AuthCard>;
 }

@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { Suspense, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -16,7 +17,8 @@ function StartupReady({ contentSelector }) {
 }
 
 export default function RouteLoading({ children, withinLayout = false }) {
-  const spinner = <LoadingSpinner label="Loading page" />;
+  useLanguage();
+  const spinner = <LoadingSpinner label={t("Loading page")} />;
   return <Suspense fallback={withinLayout ? spinner : <main className="center-page">{spinner}</main>}>
     {children}
     <StartupReady contentSelector={withinLayout ? '#main-content > *' : '#root main'} />

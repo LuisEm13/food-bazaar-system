@@ -2,6 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
+import { getLocale } from './localization/language'
+
+document.documentElement.lang = getLocale()
 
 // Keep an external font outage from rejecting the application's stylesheet load.
 const fonts = document.createElement('link')

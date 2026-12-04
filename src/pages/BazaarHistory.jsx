@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { Banknote, CalendarDays, Coins, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -7,7 +8,7 @@ import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
 import { depositPreviousProfit, openingFundsForBazaar } from '../services/fundsService';
-import { closingValues, inventoryValues } from '../services/productService';
+import { closingValues, inventoryValues, sellingPrice } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
 import { Details, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from '../components/Ui';
@@ -17,6 +18,7 @@ import EmptyState from '../components/EmptyState';
 import DataTable from '../components/DataTable';
 import SalesTable from '../components/SalesTable';
 import ReportMetrics from '../components/ReportMetrics';
+import ProductPerformance from '../components/ProductPerformance';
 import StatCard from '../components/StatCard';
 import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
@@ -28,11 +30,15 @@ import { productSales, remainingOpeningCash, scopeData } from '../utils/reportin
 const states = [['upcoming','Upcoming'],['active','Active'],['completed','Completed'],['cancelled','Cancelled']];
 
 function matchesBazaar(search, event) {
-  return matches(search,event.name,event.event_date,event.legacy_name)
-    || matches(search,bazaarDate(event.event_date),dateOnly(event.event_date));
+  return matches(search,event.name,event.legacy_name) || matchesBazaarDate(search,event);
+}
+
+function matchesBazaarDate(search, event) {
+  return matches(search,event.event_date,bazaarDate(event.event_date),dateOnly(event.event_date));
 }
 
 export default function BazaarHistory() {
+  useLanguage();
   const admin = useAuth().profile.role === 'admin';
   const { events, active, eventsQuery } = useBazaar();
   const notify = useToast();
@@ -48,15 +54,15 @@ export default function BazaarHistory() {
   const showPrevious = admin && (!status || status === 'completed');
   const selected = events.find((item) => item.id === dialog?.id);
   const create = (sourceEventId) => setDialog({ mode:'create', requestId:crypto.randomUUID(), sourceEventId });
-  return <><Header title="Bazaar History" subtitle="Start a bazaar, review past events, and trace their sales and collections.">
-    {admin && <><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add Previous Bazaar</button><button className="button primary" onClick={() => create()}><Plus size={17} /> Create Bazaar</button></>}
-  </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search bazaar dates" /><Select label="Status" empty="All statuses" options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
+  return <><Header title={t("Bazaar History")} subtitle={t("Start a bazaar, review past events, and trace their sales and collections.")}>
+    {admin && <><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', requestId:crypto.randomUUID() })}><Plus size={17} />{t(" Add Previous Bazaar")}</button><button className="button primary" onClick={() => create()}><Plus size={17} />{t(" Create Bazaar")}</button></>}
+  </Header><div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search bazaar dates")} /><Select label="Status" empty={t("All statuses")} translateOptions options={states} value={status} onChange={(e) => setStatus(e.target.value)} /></div>
   <Load query={eventsQuery}>{() => <Load query={totals}>{(summaries) => {
     const summaryMap = indexBy(summaries);
     const visible = events.filter((event) => (!status || status === event.status) && matchesBazaar(search,event));
     if (!visible.length) {
-      if (showPrevious && (previous.loading || previous.data?.some((event) => matchesBazaar(search,event)))) return null;
-      return <EmptyState title="No matching bazaars">{admin ? 'Add a bazaar or record a previous one.' : 'Events will appear when an administrator creates them.'}</EmptyState>;
+      if (showPrevious && (previous.loading || previous.data?.some((event) => matchesBazaarDate(search,event)))) return null;
+      return <EmptyState title={t("No matching bazaars")}>{admin ? t("Add a bazaar or record a previous one.") : t("Events will appear when an administrator creates them.")}</EmptyState>;
     }
     return <div className="event-grid">{visible.map((event) => {
       const summary = summaryMap.get(event.id);
@@ -68,26 +74,26 @@ export default function BazaarHistory() {
           ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit)],['Unpaid balance',money(summary.unpaid)],['Orders',number(summary.orders)],['Items sold',number(summary.items)],
           ['Outstanding Abono',money(summary.outstanding_reimbursements ?? 0)],
         ]} />}
-        <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'view', id:event.id })}>View Bazaar Details</button>
-          {admin && event.status === 'completed' && <button className="button secondary" onClick={() => create(event.id)}>Use Products for New Bazaar</button>}
-          {admin && event.status === 'upcoming' && <button className="button primary" disabled={Boolean(active)} title={active ? 'Complete the current bazaar first' : undefined} onClick={() => setDialog({ mode:'start', id:event.id })}>Start Bazaar</button>}
-          {admin && event.status === 'active' && <button className="button primary" onClick={() => setDialog({ mode:'complete', id:event.id })}>Complete Bazaar</button>}
-          {admin && event.inventory_isolated && <button className="button danger" onClick={() => setDialog({ mode:'delete', id:event.id })}>Delete Bazaar</button>}
+        <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'view', id:event.id })}>{t("View Bazaar Details")}</button>
+          {admin && event.status === 'completed' && <button className="button secondary" onClick={() => create(event.id)}>{t("Use Products for New Bazaar")}</button>}
+          {admin && event.status === 'upcoming' && <button className="button primary" disabled={Boolean(active)} title={active ? t("Complete the current bazaar first") : undefined} onClick={() => setDialog({ mode:'start', id:event.id })}>{t("Start Bazaar")}</button>}
+          {admin && event.status === 'active' && <button className="button primary" onClick={() => setDialog({ mode:'complete', id:event.id })}>{t("Complete Bazaar")}</button>}
+          {admin && event.inventory_isolated && <button className="button danger" onClick={() => setDialog({ mode:'delete', id:event.id })}>{t("Delete Bazaar")}</button>}
         </div>
       </article>;
     })}</div>;
   }}</Load>}</Load>
   {showPrevious && <Load query={previous}>{(records) => {
-    const visible = records.filter((event) => matchesBazaar(search,event));
+    const visible = records.filter((event) => matchesBazaarDate(search,event));
     if (!visible.length) return null;
-    return <section><div className="section-heading"><h2>Previous Bazaars</h2></div><div className="event-grid">{visible.map((event) => <article className="event-card" key={event.id}>
+    return <section><div className="section-heading"><h2>{t("Previous Bazaars")}</h2></div><div className="event-grid">{visible.map((event) => <article className="event-card" key={event.id}>
       <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value="Completed" /></div>
-      <h2>{event.name}</h2>
-      <Details entries={[[ 'Bazaar date',dateOnly(event.event_date) ],['Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Imported financial summary' : 'Imported profit only'],
+      <h2>{dateOnly(event.event_date)}</h2>
+      <Details entries={[[ 'Net profit',money(event.net_profit) ],['Recording method',event.recording_method === 'complete' ? 'Imported financial summary' : 'Imported profit only'],
         ...(event.profit_deposits?.length ? [['Available Funds','Net profit added']] : [])]}/>
-      <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>View event</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>Edit</button>
-        {Number(event.net_profit)>0 && event.event_date<=day() && !event.profit_deposits?.length && <button className="button secondary" onClick={() => setDialog({ mode:'previous-deposit', id:event.id })}>Add to Available Funds</button>}
-        <button className="button danger" onClick={() => setDialog({ mode:'previous-delete', id:event.id })}>Delete</button>
+      <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'previous-view', id:event.id })}>{t("View event")}</button><button className="button secondary" onClick={() => setDialog({ mode:'previous-edit', id:event.id })}>{t("Edit")}</button>
+        {Number(event.net_profit)>0 && event.event_date<=day() && !event.profit_deposits?.length && <button className="button secondary" onClick={() => setDialog({ mode:'previous-deposit', id:event.id })}>{t("Add to Available Funds")}</button>}
+        <button className="button danger" onClick={() => setDialog({ mode:'previous-delete', id:event.id })}>{t("Delete")}</button>
       </div>
     </article>)}</div></section>;
   }}</Load>}
@@ -101,34 +107,39 @@ export default function BazaarHistory() {
     await depositPreviousProfit(previousRecord.id,cash,gcash);
     notify('Net profit added to Available Funds.'); close(); previous.reload();
   }} />}
-  {admin && dialog?.mode === 'previous-delete' && previousRecord && <FormDialog title="Delete Previous Bazaar" submit="Delete Previous Bazaar" danger onClose={close} onSubmit={async () => {
+  {admin && dialog?.mode === 'previous-delete' && previousRecord && <FormDialog title={t("Delete Previous Bazaar")} submit={t("Delete Previous Bazaar")} danger onClose={close} onSubmit={async () => {
     await deletePreviousBazaar(previousRecord.id);
     notify('Previous bazaar deleted.'); close(); previous.reload(); totals.reload();
   }}>
-    <p className="full"><strong>{previousRecord.name}</strong></p>
-    <p className="notice danger-note full">This permanently deletes this recorded previous bazaar. It can only be deleted if its profit has not been added to Available Funds and it has no capital transfer.</p>
+    <p className="full"><strong>{dateOnly(previousRecord.event_date)}</strong></p>
+    <p className="notice danger-note full">{t("This permanently deletes this recorded previous bazaar.")}</p>
+    {previousRecord.profit_deposits?.length > 0 && <div className="full">
+      <p>{t("The posted profit will be deducted from Available Funds.")}</p>
+      <Details entries={previousRecord.profit_deposits.map((deposit) => [deposit.payment_method,money(deposit.amount)])} />
+    </div>}
   </FormDialog>}
   {dialog?.mode === 'create' && <CreateBazaarDialog events={events} requestId={dialog.requestId} sourceEventId={dialog.sourceEventId} onClose={close} onSaved={() => {
     notify('Bazaar created.'); close(); eventsQuery.reload();
   }} />}
-  {dialog?.mode === 'start' && selected && <FormDialog title="Start Bazaar" onClose={close} submit="Start Bazaar" onSubmit={async () => {
+  {dialog?.mode === 'start' && selected && <FormDialog title={t("Start Bazaar")} onClose={close} submit={t("Start Bazaar")} onSubmit={async () => {
     await setEventStatus(selected.id,'active'); notify('Bazaar started.'); close(); eventsQuery.reload();
-  }}><p className="full"><strong>{selected.name}</strong></p><p className="full">New orders will be recorded under this bazaar.</p></FormDialog>}
+  }}><p className="full"><strong>{selected.name}</strong></p><p className="full">{t("New orders will be recorded under this bazaar.")}</p></FormDialog>}
   {dialog?.mode === 'complete' && selected && <CompleteBazaarDialog event={selected} events={events} onClose={close} onSaved={() => {
     notify('Bazaar completed.'); close(); eventsQuery.reload(); totals.reload();
   }} />}
-  {admin && dialog?.mode === 'delete' && selected?.inventory_isolated && <FormDialog title="Delete Bazaar" submit="Delete Bazaar" danger onClose={close} onSubmit={async () => {
+  {admin && dialog?.mode === 'delete' && selected?.inventory_isolated && <FormDialog title={t("Delete Bazaar")} submit={t("Delete Bazaar")} danger onClose={close} onSubmit={async () => {
     await deleteEvent(selected.id);
     notify('Bazaar deleted.'); close(); eventsQuery.reload();
   }}>
     <p className="full"><strong>{selected.name}</strong></p>
-    <p className="notice danger-note full">This permanently removes this bazaar’s orders, payments, expenses, funds, and inventory. Use this for testing only.</p>
+    <p className="notice danger-note full">{t("This permanently removes this bazaar’s orders, payments, expenses, funds, and inventory. Use this for testing only.")}</p>
   </FormDialog>}
   {dialog?.mode === 'view' && selected && <EventDetails key={selected.id} event={selected} admin={admin} events={events} onClose={close} onChanged={totals.reload} />}
   </>;
 }
 
 function EventDetails({ event, admin, events, onClose, onChanged }) {
+  useLanguage();
   const [tab,setTab] = useState('Overview');
   const [open,setOpen] = useState(null);
   const completed = event.status === 'completed';
@@ -151,7 +162,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
   },[admin,completed,event.id,event.inventory_isolated,event.closed_at]);
   const query = useData(load,admin ? 'catalog customers orders finance inventory openings' : 'catalog customers orders');
   if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
-  const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
+  const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Product Performance','Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
   return <Load query={query}>{(data) => {
     const scoped = scopeData(data,{ event:event.id });
     const expenseCapital = sumMoney([...scoped.expenses,...scoped.capital.filter((row) => !row.opening_funds_id)],'amount');
@@ -167,14 +178,14 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Bazaar date',dateOnly(event.event_date)],['Started',dateTime(event.started_at)],['Completed',dateTime(event.closed_at)]]} />
         {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital}>
-          <StatCard label="Opening Balance" value={data.opening ? money(amount(cents(data.opening.cash) + cents(data.opening.gcash))) : 'Not set'} icon={Coins}
+          <StatCard label={t("Opening Balance")} value={data.opening ? money(amount(cents(data.opening.cash) + cents(data.opening.gcash))) : 'Not set'} icon={Coins}
             detail={Number(data.opening?.gcash) > 0 ? 'Cash ' + money(data.opening.cash) + ' · GCash ' + money(data.opening.gcash) : undefined} />
           <StatCard label="Cash on Hand" value={data.cashOnHand == null ? '—' : money(data.cashOnHand)} icon={Banknote}
             detail={data.opening && (completed ? 'Unused opening cash at completion' : 'Unused opening cash')} />
         </ReportMetrics> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
       </>}
-      {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty="No products were assigned to this bazaar" columns={[
-        { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(item.price) },
+      {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty={t("No products were assigned to this bazaar")} columns={[
+        { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(sellingPrice(item)) },
         { key:'stock',label:event.status === 'completed' ? 'Stock at completion' : 'Available stock',render:(item) => item.closing_stock ?? item.stock },
         ...(admin ? [{ key:'value',label:'Stock value',render:(item) => money(data.values.get(item.id)?.stock_value ?? 0) },{ key:'cost',label:'Remaining stock cost per serving',render:(item) => {
           const qty = item.closing_stock ?? item.stock;
@@ -183,34 +194,35 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
         } }] : []),
       ]} />}
       {tab === 'Product lineup' && !event.inventory_isolated && <>
-        <p className="muted">Products and prices come from recorded orders. Event inventory balances were unavailable for legacy shared stock.</p>
-        <DataTable rows={scoped.sales.flatMap((sale) => sale.sale_items)} empty="No product prices recorded in orders" columns={[
+        <p className="muted">{t("Products and prices come from recorded orders. Event inventory balances were unavailable for legacy shared stock.")}</p>
+        <DataTable rows={scoped.sales.flatMap((sale) => sale.sale_items)} empty={t("No product prices recorded in orders")} columns={[
           { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },
           { key:'quantity',label:'Quantity' },{ key:'unit_price',label:'Recorded price',render:(item) => money(item.unit_price) },
         ]} />
       </>}
       {['Transactions','Outstanding balances'].includes(tab) && <SalesTable compact orders={tab === 'Transactions' ? scoped.orders : scoped.sales.filter((sale) => sale.balance > 0)} events={events} paymentsByOrder={payments} onView={onView} onPay={onPay} />}
       {tab === 'Products sold' && <DataTable rows={productSales(scoped.sales)} columns={[{ key:'name',label:'Product' },{ key:'quantity',label:'Servings sold' },{ key:'sales',label:'Amount',render:(row) => money(row.sales) }]} />}
+      {tab === 'Product Performance' && admin && <ProductPerformance event={event} />}
       {tab === 'Payment history' && <DataTable rows={scoped.payments} columns={[
-        { key:'sale_id',label:'Order',render:(row) => orderNumber(orderMap.get(row.sale_id)) },{ key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'paid_at',label:'Collected at',render:(row) => dateTime(row.paid_at) },{ key:'reference',label:'Reference' },{ key:'collection_event_id',label:'Collection bazaar',render:(row) => events.find((item) => item.id === row.collection_event_id)?.name },{ key:'actions',label:'Actions',render:(row) => <button className="text-button" onClick={() => onView(orderMap.get(row.sale_id))}>View order</button> },
+        { key:'sale_id',label:'Order',render:(row) => orderNumber(orderMap.get(row.sale_id)) },{ key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'paid_at',label:'Collected at',render:(row) => dateTime(row.paid_at) },{ key:'reference',label:'Reference' },{ key:'collection_event_id',label:'Collection bazaar',render:(row) => events.find((item) => item.id === row.collection_event_id)?.name },{ key:'actions',label:'Actions',render:(row) => <button className="text-button" onClick={() => onView(orderMap.get(row.sale_id))}>{t("View order")}</button> },
       ]} />}
       {tab === 'Inventory movements' && <DataTable rows={scoped.movements} columns={[
-        { key:'product_id',label:'Product',render:(row) => productMap.get(row.product_id)?.product_name },{ key:'kind',label:'Movement',render:(row) => humanize(row.kind) },{ key:'quantity',label:'Quantity' },{ key:'delta',label:'Stock change' },{ key:'stock_after',label:'Stock after' },{ key:'reason',label:'Reason' },{ key:'created_at',label:'Date',render:(row) => dateTime(row.created_at) },
+        { key:'product_id',label:'Product',render:(row) => productMap.get(row.product_id)?.product_name },{ key:'kind',label:'Movement',render:(row) => t(humanize(row.kind)) },{ key:'quantity',label:'Quantity' },{ key:'delta',label:'Stock change' },{ key:'stock_after',label:'Stock after' },{ key:'reason',label:'Reason' },{ key:'created_at',label:'Date',render:(row) => dateTime(row.created_at) },
       ]} />}
       {tab === 'Capital contributions' && <DataTable rows={scoped.capitalRecords} columns={[
-        { key:'contributor',label:'Record' },{ key:'kind',label:'Type',render:(row) => row.kind === 'transfer' ? (row.source_event_id === event.id ? 'Transfer sent' : 'Transfer received') : humanize(row.kind) },{ key:'amount',label:'Amount',render:(row) => money(row.kind === 'return' || row.source_event_id === event.id ? -Number(row.amount) : row.amount) },{ key:'method',label:'Method' },{ key:'record_date',label:'Date',render:(row) => dateOnly(row.record_date) },
+        { key:'contributor',label:'Record' },{ key:'kind',label:'Type',render:(row) => t(row.kind === 'transfer' ? (row.source_event_id === event.id ? 'Transfer sent' : 'Transfer received') : humanize(row.kind)) },{ key:'amount',label:'Amount',render:(row) => money(row.kind === 'return' || row.source_event_id === event.id ? -Number(row.amount) : row.amount) },{ key:'method',label:'Method' },{ key:'record_date',label:'Date',render:(row) => dateOnly(row.record_date) },
       ]} />}
       {tab === 'Expenses' && <DataTable rows={scoped.expenses} columns={[
         { key:'name',label:'Expense' },{ key:'category_id',label:'Category',render:(row) => categoryMap.get(row.category_id)?.name },{ key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'record_date',label:'Date',render:(row) => dateOnly(row.record_date) },
       ]} />}
       {tab === 'Reimbursements' && <>
         <Details entries={[[ 'Reimbursements paid',money(data.summary.reimbursement_outflows) ],['Outstanding Abono',money(data.summary.outstanding_reimbursements)]]} />
-        <DataTable rows={scoped.reimbursements} empty="No reimbursements paid for this bazaar" columns={[
+        <DataTable rows={scoped.reimbursements} empty={t("No reimbursements paid for this bazaar")} columns={[
           { key:'contributor',label:'Contributor',render:(row) => scoped.expenses.find((expense) => expense.id === row.expense_id)?.advance_contributor },
           { key:'payment_date',label:'Payment date',render:(row) => dateOnly(row.payment_date) },
           { key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'reference',label:'Reference' },
         ]} />
-        <div className="form-actions"><Link className="button secondary" to={'/finance?tab=reimbursements&event=' + event.id}>Open Reimbursements / Abono</Link></div>
+        <div className="form-actions"><Link className="button secondary" to={'/finance?tab=reimbursements&event=' + event.id}>{t("Open Reimbursements / Abono")}</Link></div>
       </>}
     </Dialog>;
   }}</Load>;

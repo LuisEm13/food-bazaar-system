@@ -8,6 +8,7 @@ const baseline = process.env.KKC_NAVIGATION_BASELINE === 'true';
 const width = Number(process.env.KKC_UI_WIDTH || 1280);
 const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM, headless:true });
 const context = await browser.newContext({ viewport:{width,height:850} });
+await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 const page = await context.newPage();
 const userId = '10000000-0000-4000-8000-000000000004';
 const expiresAt = Math.floor(Date.now()/1000) + 3600;

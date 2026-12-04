@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { FormDialog, Field, Select } from './Ui';
 import { useToast } from '../hooks/useToast';
@@ -7,14 +8,16 @@ import { fromLocal, localTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 
 export function PaymentDetailsFields({ refund = false, children }) {
+  useLanguage();
   return <>
-    <Select label="Payment method" name="method" options={methods} />
+    <Select label={t("Payment method")} name="method" translateOptions options={methods} />
     {children}
-    <Field label={refund ? 'Refund reason' : 'Reference number (optional)'} full><input name="reference" maxLength={160} required={refund} /></Field>
+    <Field label={refund ? t("Refund reason") : 'Reference number (optional)'} full><input name="reference" maxLength={160} required={refund} /></Field>
   </>;
 }
 
 export default function PaymentDialog({ sale, refund = false, onClose, onSaved }) {
+  useLanguage();
   const [initialTime] = useState(() => localTime());
   const [request] = useState(() => crypto.randomUUID());
   const notify = useToast();
@@ -24,11 +27,11 @@ export default function PaymentDialog({ sale, refund = false, onClose, onSaved }
     onSaved();
   }
   const limit = Number(refund ? sale.amount_paid : sale.balance);
-  return <FormDialog title={(refund ? 'Record refund · ' : 'Record payment · ') + orderNumber(sale)} onClose={onClose} onSubmit={submit} submit={refund ? 'Record refund' : 'Save payment'}>
-    <p className="notice full">{sale.customer_name} · {refund ? 'Paid ' : 'Remaining balance '}{money(limit)}</p>
-    <Field label="Amount in ₱"><input type="number" name="amount" min="0.01" max={limit} step="0.01" defaultValue={refund ? '' : limit} required /></Field>
+  return <FormDialog title={(refund ? t("Record refund · ") : t("Record payment · ")) + orderNumber(sale)} onClose={onClose} onSubmit={submit} submit={refund ? t("Record refund") : t("Save payment")}>
+    <p className="notice full">{sale.customer_name} · {refund ? t("Paid ") : t("Remaining balance ")}{money(limit)}</p>
+    <Field label={t("Amount in ₱")}><input type="number" name="amount" min="0.01" max={limit} step="0.01" defaultValue={refund ? '' : limit} required /></Field>
     <PaymentDetailsFields refund={refund}>
-      <Field label="Date and time (Manila)" full><input type="datetime-local" name="paid_at" defaultValue={initialTime} min={localTime(sale.created_at)} max={localTime()} required /></Field>
+      <Field label={t("Date and time (Manila)")} full><input type="datetime-local" name="paid_at" defaultValue={initialTime} min={localTime(sale.created_at)} max={localTime()} required /></Field>
     </PaymentDetailsFields>
   </FormDialog>;
 }

@@ -11,6 +11,7 @@ const event = { id:randomUUID(),event_date:'2026-12-03',status:'active',inventor
 const product = { id:'1',event_id:event.id,product_name:'Squid Ball',stock:2,price:20,is_active:true,created_at:stamp };
 const customer = { id:randomUUID(),name:'Test buyer',created_at:stamp };
 const sales = [];
+let contributorShare = 30;
 const peers = new Map();
 const headers = { 'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'*' };
 const errors = [];
@@ -30,6 +31,7 @@ async function session(role) {
     + Buffer.from(JSON.stringify({ sub:id,exp:expiration,role:'authenticated' })).toString('base64url') + '.dGVzdA';
   const user = { id,email:account.account_email,role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{} };
   const context = await browser.newContext({ viewport:{ width:1280,height:850 } });
+  await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
   const reads = {};
   const joins = [];
   await context.addInitScript((value) => localStorage.setItem('sb-bazaar-test-auth-token',JSON.stringify(value)),
@@ -68,6 +70,24 @@ async function session(role) {
     if (key === 'bazaar_events') return respond([event]);
     if (key === 'customers') return respond([customer]);
     if (key === 'products') return respond([product]);
+    if (key === 'bazaar_product_costs') return respond([{id:product.id,cost_per_serving:12}]);
+    if (key === 'bazaar_inventory_values') return respond([{id:product.id,stock_value:12*product.stock}]);
+    if (key === 'bazaar_product_share_summary') {
+      assert.equal(role,'admin');
+      return respond({rows:[{contributor_share:contributorShare}],product_gross:100,direct_costs_and_losses:0,
+        contributor_shares:contributorShare,product_earnings:100,general_expenses:0,outstanding_advance:200,
+        outstanding_share:0,outstanding_total:200});
+    }
+    if (key === 'adjust_bazaar_selling_price') {
+      assert.equal(role,'admin');
+      const args = request.postDataJSON();
+      assert.equal(args.p_event,event.id);
+      assert.equal(args.p_product,product.id);
+      assert.equal(args.p_confirm_below_cost,true);
+      product.adjusted_price = Number(args.p_new_price);
+      broadcast('realtime:kkc-bazaar','catalog');
+      return respond(null);
+    }
     if (key === 'sales') {
       const selected = url.searchParams.get('id')?.slice(3);
       return respond(selected ? sales.find((sale) => sale.id === selected) : sales);
@@ -75,11 +95,13 @@ async function session(role) {
     if (key === 'create_bazaar_order') {
       const args = request.postDataJSON();
       const quantity = args.p_items[0].quantity;
+      const price = product.adjusted_price ?? product.price;
+      if (args.p_items[0].unit_price !== price) return respond({ code:'BZ001',message:'A product price changed. Refresh and confirm the updated order total.' },400);
       assert.ok(quantity <= product.stock);
       product.stock -= quantity;
       const sale = { id:randomUUID(),order_no:1,event_id:event.id,customer_name:args.p_customer_name,
-        total:product.price*quantity,amount_paid:0,balance:product.price*quantity,status:'unpaid',created_at:stamp,
-        sale_items:[{ id:randomUUID(),product_id:product.id,product_name:product.product_name,quantity,subtotal:product.price*quantity }],
+        total:price*quantity,amount_paid:0,balance:price*quantity,status:'unpaid',created_at:stamp,
+        sale_items:[{ id:randomUUID(),product_id:product.id,product_name:product.product_name,quantity,unit_price:price,subtotal:price*quantity }],
         payments:[] };
       sales.push(sale);
       broadcast('realtime:kkc-bazaar','catalog');
@@ -141,8 +163,52 @@ try {
   broadcast('realtime:kkc-bazaar','orders');
   await viewer.page.getByText('No transactions found',{ exact:true }).waitFor();
   assert.equal(viewer.joins.length,beforeNavigation,'Route changes should keep the existing channel');
+
+  await viewer.page.getByRole('link',{name:'New Order',exact:true}).first().click();
+  await viewer.page.getByRole('button',{name:'Add Squid Ball'}).click();
+  await viewer.page.getByRole('combobox',{name:'Customer name',exact:true}).fill('Price test buyer');
+  await viewer.page.getByRole('button',{name:'Unpaid',exact:true}).click();
+  await cashier.page.getByRole('button',{name:'Start another order',exact:true}).click();
+  await cashier.page.getByRole('link',{name:'Products & Inventory',exact:true}).click();
+  await cashier.page.getByRole('button',{name:'Adjust Selling Price',exact:true}).click();
+  const priceDialog = cashier.page.getByRole('dialog',{name:'Adjust Selling Price',exact:true});
+  await priceDialog.getByLabel('New Selling Price').fill('10');
+  await priceDialog.getByText('The new selling price is below the current cost.').waitFor();
+  await priceDialog.getByRole('button',{name:'Update Price',exact:true}).click();
+  assert.equal(product.adjusted_price,undefined);
+  await priceDialog.getByRole('checkbox',{name:'Confirm below-cost price'}).check();
+  await priceDialog.getByRole('button',{name:'Update Price',exact:true}).click();
+  await priceDialog.waitFor({state:'hidden'});
+  const confirmTotal = viewer.page.getByRole('button',{name:'Confirm updated total'});
+  const completeOrder = viewer.page.getByRole('button',{name:'Complete order',exact:true});
+  await confirmTotal.waitFor();
+  assert.equal(await completeOrder.isDisabled(),true);
+  await confirmTotal.click();
+
+  // A second adjustment arrives at the server before the viewer receives a broadcast.
+  product.adjusted_price = 8;
+  await completeOrder.click();
+  await confirmTotal.waitFor();
+  assert.equal(sales.length,0);
+  await confirmTotal.click();
+  await completeOrder.click();
+  await viewer.page.getByRole('dialog',{name:/Order saved/}).waitFor();
+  assert.equal(sales[0].sale_items[0].unit_price,8);
+  assert.equal(sales[0].balance,8);
+
+  const manager = await session('admin');
+  await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/')));
+  await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));
+  const shareValue = (page,value) => page.locator('dd').filter({hasText:new RegExp('^₱'+value)}).first();
+  await Promise.all([cashier.page,manager.page].map((page) => shareValue(page,'30\\.00$').waitFor()));
+  const summaryReads = manager.reads.bazaar_product_share_summary;
+  contributorShare = 50;
+  broadcast('realtime:kkc-bazaar-admin','finance');
+  await Promise.all([cashier.page,manager.page].map((page) => shareValue(page,'50\\.00$').waitFor()));
+  assert.equal(manager.reads.bazaar_product_share_summary,summaryReads+1);
+  assert.equal(viewer.reads.bazaar_product_share_summary,undefined);
   assert.deepEqual(errors,[]);
-  console.log('Passed: two independent browser sessions, private topics, stock and order updates, batched reload, offline recovery, and route changes.');
+  console.log('Passed: multi-session stock, orders and profit shares, private topics, offline recovery, route changes, below-cost pricing, and cart price confirmation.');
 } finally {
   await browser.close();
 }

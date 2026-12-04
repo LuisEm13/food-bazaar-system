@@ -1,3 +1,6 @@
 import { rows, save } from './api';
 export const listCustomers = () => rows('customers');
+export const listOrderCustomers = (signal) => rows('customers','id,name,contact','created_at',{
+  filter:(query) => query.eq('archived',false),signal,
+});
 export const saveCustomer = (values, id) => save('customers', values, id);

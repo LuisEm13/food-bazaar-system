@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Ellipsis } from 'lucide-react';
+import { translate as t, useLanguage } from '../localization/language';
 
 export default function RowActions({ label, actions }) {
+  useLanguage();
   const id = useId();
   const popover = useRef(null);
   const [open, setOpen] = useState(false);
@@ -42,7 +44,7 @@ export default function RowActions({ label, actions }) {
         <button type="button" key={action.label} className={action.danger ? 'row-action-danger' : undefined} onClick={() => {
           popover.current.hidePopover();
           action.onSelect();
-        }}>{action.label}</button>
+        }}>{t(action.label)}</button>
       ))}
     </div>
   </>;

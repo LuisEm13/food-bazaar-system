@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { Dialog } from '../components/ConfirmDialog';
 import { Details, Field, FormDialog, Header, Load, Panel, SearchField, Tabs } from '../components/Ui';
 import CategoryManager from '../components/CategoryManager';
 import DataTable from '../components/DataTable';
+import LanguageSelect from '../components/LanguageSelect';
 import { dateTime } from '../utils/formatDate';
 import { matches } from '../utils/calculations';
 import { download } from '../utils/exportCsv';
@@ -27,11 +29,13 @@ const exportFields = {
   inventory_movements:'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text',
 };
 export default function Settings() {
+  useLanguage();
   const { profile,user,reloadProfile } = useAuth();
   const { settingsQuery, active } = useBazaar();
   const admin = profile.role === 'admin';
   const [tab,setTab] = useState(admin ? 'General' : 'Account');
-  return <><Header title="Settings" subtitle="Manage your account and bazaar preferences." />
+  return <><Header title="Settings" subtitle={t("Manage your account and bazaar preferences.")} />
+    <div className="toolbar card-toolbar"><LanguageSelect /></div>
     <Tabs items={admin ? ['General','Account',...(profile.is_super_admin ? ['Users'] : []),'Product Settings','Bazaar Settings','Data Management'] : ['Account']} value={tab} onChange={setTab} />
     {tab === 'Account' && <Account profile={profile} user={user} reload={reloadProfile} />}
     {profile.is_super_admin && tab === 'Users' && <Navigate replace to="/users" />}
@@ -42,13 +46,14 @@ export default function Settings() {
 }
 
 function Account({ profile,user,reload }) {
+  useLanguage();
   const notify = useToast();
   const [mode,setMode] = useState(null);
   const close = () => setMode(null);
-  return <Panel title="Your account">
+  return <Panel title={t("Your account")}>
     <Details entries={[[ 'Name',profile.display_name ],['Email address',user.email],['Joined',dateTime(profile.created_at)]]} />
-    <div className="actions wrap"><button className="button secondary" onClick={() => setMode('profile')}>Edit display name</button><button className="button secondary" onClick={() => setMode('email')}>Change email</button><button className="button secondary" onClick={() => setMode('password')}>Change password</button></div>
-    {mode && <FormDialog title={mode === 'password' ? 'Change password' : mode === 'email' ? 'Change email' : 'Edit display name'} onClose={close} onSubmit={async (form) => {
+    <div className="actions wrap"><button className="button secondary" onClick={() => setMode('profile')}>{t("Edit display name")}</button><button className="button secondary" onClick={() => setMode('email')}>{t("Change email")}</button><button className="button secondary" onClick={() => setMode('password')}>{t("Change password")}</button></div>
+    {mode && <FormDialog title={mode === 'password' ? t("Change password") : mode === 'email' ? t("Change email") : t("Edit display name")} onClose={close} onSubmit={async (form) => {
       if (mode === 'password') {
         if (form.get('password') !== form.get('confirm')) throw new Error('The passwords must match.');
         await updateAccount({ password:form.get('password') }); notify('Password updated.');
@@ -59,13 +64,14 @@ function Account({ profile,user,reload }) {
       }
       reload(); close();
     }}>
-      {mode === 'password' ? <><Field full label="New password"><input type="password" name="password" required minLength={8} /></Field><Field full label="Confirm new password"><input type="password" name="confirm" required minLength={8} /></Field></> :
-        mode === 'email' ? <Field full label="New email address"><input type="email" name="email" defaultValue={user.email} required /></Field> : <Field full label="Display name"><input name="name" defaultValue={profile.display_name} maxLength={120} required /></Field>}
+      {mode === 'password' ? <><Field full label={t("New password")}><input type="password" name="password" required minLength={8} /></Field><Field full label={t("Confirm new password")}><input type="password" name="confirm" required minLength={8} /></Field></> :
+        mode === 'email' ? <Field full label={t("New email address")}><input type="email" name="email" defaultValue={user.email} required /></Field> : <Field full label={t("Display name")}><input name="name" defaultValue={profile.display_name} maxLength={120} required /></Field>}
     </FormDialog>}
   </Panel>;
 }
 
 function Preferences({ type,settings,active,reload }) {
+  useLanguage();
   const [edit,setEdit] = useState(false);
   const [removal,setRemoval] = useState(null);
   const notify = useToast();
@@ -80,7 +86,7 @@ function Preferences({ type,settings,active,reload }) {
     await saveSettings(values,type === 'general' ? form : null);
     notify('Settings saved.'); setEdit(false); reload();
   }
-  return <Panel title={title} action={<button className="button secondary" onClick={() => setEdit(true)}>Edit settings</button>}>
+  return <Panel title={t(title)} action={<button className="button secondary" onClick={() => setEdit(true)}>{t("Edit settings")}</button>}>
     <Details entries={type === 'general' ? [[ 'System name',settings.system_name ],['Organization',settings.organization],['Currency','Philippine peso (PHP)'],['Timezone','Asia/Manila'],['Receipt footer',settings.receipt_footer || '—']] : type === 'bazaar'
       ? [[ 'Active bazaar',active?.name || 'None' ],['Default location',settings.default_location || '—']]
       : [['Default low-stock threshold',settings.default_threshold]]} />
@@ -88,35 +94,36 @@ function Preferences({ type,settings,active,reload }) {
       const path = settings[`${asset}_path`];
       if (!path) return null;
       return <figure key={asset}>
-        {settings[asset] ? <img src={settings[asset]} alt={'Current ' + asset} /> : <span className="muted">Preview unavailable</span>}
-        <figcaption>{asset}<button type="button" className="text-button" aria-label={'Remove ' + brandingAssets[asset].toLowerCase()} onClick={() => setRemoval({ asset, path })}>Remove</button></figcaption>
+        {settings[asset] ? <img src={settings[asset]} alt={t('Current ' + asset)} /> : <span className="muted">{t("Preview unavailable")}</span>}
+        <figcaption>{t(asset)}<button type="button" className="text-button" aria-label={t("Remove ") + t(brandingAssets[asset].toLowerCase())} onClick={() => setRemoval({ asset, path })}>{t("Remove")}</button></figcaption>
       </figure>;
     })}</div>}
-    {type === 'bazaar' && <Link className="button secondary" to="/bazaars">Manage bazaar events</Link>}
+    {type === 'bazaar' && <Link className="button secondary" to="/bazaars">{t("Manage bazaar events")}</Link>}
     {type === 'general' && settings.public_balance_checker_enabled != null && <Details entries={[
       ['Public customer balance checker',settings.public_balance_checker_enabled ? 'Enabled' : 'Disabled'],
     ]} />}
-    {edit && <FormDialog title={title} onClose={() => setEdit(false)} onSubmit={submit}>{type === 'general' ? <>
-      <Field label="System name"><input name="system_name" maxLength={120} defaultValue={settings.system_name} required /></Field><Field label="Organization"><input name="organization" maxLength={120} defaultValue={settings.organization} required /></Field>
-      <Field label="Receipt footer" full><textarea name="receipt_footer" defaultValue={settings.receipt_footer} maxLength={500} /></Field>
+    {edit && <FormDialog title={t(title)} onClose={() => setEdit(false)} onSubmit={submit}>{type === 'general' ? <>
+      <Field label={t("System name")}><input name="system_name" maxLength={120} defaultValue={settings.system_name} required /></Field><Field label={t("Organization")}><input name="organization" maxLength={120} defaultValue={settings.organization} required /></Field>
+      <Field label={t("Receipt footer")} full><textarea name="receipt_footer" defaultValue={settings.receipt_footer} maxLength={500} /></Field>
       {settings.public_balance_checker_enabled != null && <div className="full">
-        <label className="remember-me"><input type="checkbox" name="public_balance_checker_enabled" defaultChecked={settings.public_balance_checker_enabled} aria-describedby="balance-privacy" /> Enable public customer balance checking</label>
-        <p className="muted" id="balance-privacy">Anyone who searches a customer name can view matching purchase and payment history. The checker does not verify identity.</p>
+        <label className="remember-me"><input type="checkbox" name="public_balance_checker_enabled" defaultChecked={settings.public_balance_checker_enabled} aria-describedby="balance-privacy" />{t(" Enable public customer balance checking")}</label>
+        <p className="muted" id="balance-privacy">{t("Anyone who searches a customer name can view matching purchase and payment history. The checker does not verify identity.")}</p>
       </div>}
       {Object.entries(brandingAssets).map(([key,label]) => <Field key={key} label={label}><input type="file" name={key} accept="image/png,image/jpeg,image/webp" /></Field>)}
     </> : type === 'bazaar'
-      ? <Field label="Default location" full><input name="location" defaultValue={settings.default_location} maxLength={200} /></Field>
-      : <Field label="Default low-stock threshold (servings)" full><input type="number" min="0" step="1" name="threshold" required defaultValue={settings.default_threshold} /></Field>}</FormDialog>}
-    {removal && <FormDialog title={'Remove ' + removalName} submit="Remove" danger onClose={() => setRemoval(null)} onSubmit={async () => {
+      ? <Field label={t("Default location")} full><input name="location" defaultValue={settings.default_location} maxLength={200} /></Field>
+      : <Field label={t("Default low-stock threshold (servings)")} full><input type="number" min="0" step="1" name="threshold" required defaultValue={settings.default_threshold} /></Field>}</FormDialog>}
+    {removal && <FormDialog title={t("Remove ") + removalName} submit={t("Remove")} danger onClose={() => setRemoval(null)} onSubmit={async () => {
       await removeBrandingImage(removal.asset,removal.path);
       setRemoval(null);
       reload();
       notify('Image removed.');
-    }}><p className="full">The {removalName} will be removed from the bazaar. You can upload a replacement in Edit settings.</p></FormDialog>}
+    }}><p className="full">{t("The ")}{removalName}{t(" will be removed from the bazaar. You can upload a replacement in Edit settings.")}</p></FormDialog>}
   </Panel>;
 }
 
 function DataManagement() {
+  useLanguage();
   const query = useData(loadLogs);
   const [search,setSearch] = useState('');
   const [record,setRecord] = useState(null);
@@ -133,14 +140,14 @@ function DataManagement() {
     download('kkc-bazaar-records.json',JSON.stringify({ exported_at:new Date().toISOString(),data },null,2),'application/json');
     setConfirm(false); notify('Database records exported.');
   }
-  return <><Panel title="Data export"><div className="actions wrap"><button className="button secondary" onClick={() => setConfirm(true)}><Download size={17} /> Export database records</button><Link className="button secondary" to="/reports">Export financial reports</Link></div></Panel>
-    <Panel title="Audit history"><div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Table name, record ID, or action" /></div><Load query={query}>{(records) => <DataTable rows={records.filter((row) => matches(search,row.table_name,row.record_id,row.action))} columns={[
+  return <><Panel title={t("Data export")}><div className="actions wrap"><button className="button secondary" onClick={() => setConfirm(true)}><Download size={17} />{t(" Export database records")}</button><Link className="button secondary" to="/reports">{t("Export financial reports")}</Link></div></Panel>
+    <Panel title={t("Audit history")}><div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Table name, record ID, or action")} /></div><Load query={query}>{(records) => <DataTable rows={records.filter((row) => matches(search,row.table_name,row.record_id,row.action))} columns={[
       { key:'created_at',label:'Date',render:(row) => dateTime(row.created_at) },{ key:'table_name',label:'Table' },{ key:'record_id',label:'Record ID' },{ key:'action',label:'Action' },{ key:'actor_id',label:'Actor' },
-      { key:'actions',label:'Details',render:(row) => <button className="text-button" onClick={() => setRecord(row)}>View audit record</button> },
+      { key:'actions',label:'Details',render:(row) => <button className="text-button" onClick={() => setRecord(row)}>{t("View audit record")}</button> },
     ]} />}</Load></Panel>
     {record && <Dialog title={record.action + ' · ' + record.table_name} onClose={() => setRecord(null)} wide><Details entries={[[ 'Record ID',record.record_id ],['Actor',record.actor_id],['Date',dateTime(record.created_at)]]} />
-      <div className="audit-values"><div><h3>Before</h3><pre>{JSON.stringify(record.before_values,null,2)}</pre></div><div><h3>After</h3><pre>{JSON.stringify(record.after_values,null,2)}</pre></div></div>
+      <div className="audit-values"><div><h3>{t("Before")}</h3><pre>{JSON.stringify(record.before_values,null,2)}</pre></div><div><h3>{t("After")}</h3><pre>{JSON.stringify(record.after_values,null,2)}</pre></div></div>
     </Dialog>}
-    {confirm && <FormDialog title="Export database records" submit="Confirm export" onClose={() => setConfirm(false)} onSubmit={exportData}><p className="full">This file contains private customer, staff, and financial information. Save it in a location authorized for bazaar records.</p></FormDialog>}
+    {confirm && <FormDialog title={t("Export database records")} submit={t("Confirm export")} onClose={() => setConfirm(false)} onSubmit={exportData}><p className="full">{t("This file contains private customer, staff, and financial information. Save it in a location authorized for bazaar records.")}</p></FormDialog>}
   </>;
 }

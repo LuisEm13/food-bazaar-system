@@ -9,6 +9,7 @@ const height = Number(process.env.KKC_UI_HEIGHT || 844);
 const reducedMotion = process.env.KKC_REDUCED_MOTION === 'true';
 const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM, headless:true });
 const context = await browser.newContext({ viewport:{ width,height }, reducedMotion:reducedMotion ? 'reduce' : 'no-preference' });
+await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 const page = await context.newPage();
 const splash = page.locator('#startup-splash');
 const entryScript = /\/assets\/index-[\w-]+\.js$/;

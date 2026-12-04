@@ -5,11 +5,21 @@ export const listPurchaseBatches = () => rows('inventory_purchase_batches');
 export const receivePurchase = (requestId, productId, batch) => rpc('receive_bazaar_purchase', {
   p_id:requestId, p_product:productId, p_batch:batch,
 });
-export function withPersonalAdvance(form, save) {
+export async function withPersonalAdvance(form, save) {
   if (form.get('purchase_funding') !== 'personal') return save(null);
+  const percentage = form.get('profit_share_percentage') || '0';
+  if (Number(percentage) > 0) {
+    try {
+      await rpc('bazaar_product_share_summary', { p_event:null });
+    } catch (error) {
+      if (error.cause?.code === 'PGRST202') throw new Error('Profit sharing will be available after the database update.', { cause:error });
+      throw error;
+    }
+  }
   return withImages('bazaar-receipts', { receipt:form.get('advance_receipt') }, (images) => save({
     contributor:String(form.get('advance_contributor')).trim(), date:form.get('advance_date'),
     description:String(form.get('advance_description')).trim(), notes:String(form.get('advance_notes')).trim(),
+    profit_share_percentage:percentage, confirm_product_share:form.has('confirm_product_share'),
     ...images,
   }));
 }

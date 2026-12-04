@@ -1,3 +1,4 @@
+import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useRef, useState } from 'react';
 import { AlertCircle, CalendarDays, Search } from 'lucide-react';
 import { Dialog } from './ConfirmDialog';
@@ -9,42 +10,52 @@ export function Header({ title, subtitle, children }) {
 export function Panel({ title, children, action, className = '' }) {
   return <section className={'panel ' + className}>{title && <div className="panel-head"><h2>{title}</h2>{action}</div>}{children}</section>;
 }
-export function Load({ query, children }) {
+export function Load({ query, children, hideStale = false }) {
+  useLanguage();
   if (query.loading && !query.data) return <LoadingSpinner />;
-  return <>{query.error && <div className="notice error" role="alert"><AlertCircle size={18} /><span>{query.error}</span><button className="button secondary" onClick={query.reload}>Retry</button></div>}{query.data ? children(query.data) : null}</>;
+  return <>{query.error && <div className="notice error" role="alert"><AlertCircle size={18} /><span>{translateError(query.error)}</span><button className="button secondary" onClick={query.reload}>{t("Retry")}</button></div>}{query.data && (!hideStale || !query.error) ? children(query.data) : null}</>;
 }
 export function Status({ value }) {
+  useLanguage();
   const label = String(value || 'unknown').replaceAll('_', ' ');
-  return <span className={'status status-' + String(value).replaceAll(' ', '-').toLowerCase()}>{label}</span>;
+  return <span className={'status status-' + String(value).replaceAll(' ', '-').toLowerCase()}>{t(label)}</span>;
 }
 export function Tabs({ items, value, onChange }) {
-  return <div className="tabs" aria-label="View options">{items.map((item) => {
+  useLanguage();
+  return <div className="tabs" aria-label={t("View options")}>{items.map((item) => {
     const [id, text] = typeof item === 'string' ? [item, item] : item;
-    return <button type="button" aria-pressed={value === id} key={id} onClick={() => onChange(id)}>{text}</button>;
+    return <button type="button" aria-pressed={value === id} key={id} onClick={() => onChange(id)}>{t(text)}</button>;
   })}</div>;
 }
 export function Field({ label, children, full = false }) {
-  return <label className={'field' + (full ? ' full' : '')}><span>{label}</span>{children}</label>;
+  useLanguage();
+  return <label className={'field' + (full ? ' full' : '')}><span>{t(label)}</span>{children}</label>;
 }
 export function SearchField({ value, onChange, placeholder = 'Search records' }) {
-  return <label className="search"><Search size={17} /><input aria-label={placeholder} placeholder={placeholder} type="search" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} /></label>;
+  useLanguage();
+  return <label className="search"><Search size={17} /><input aria-label={t(placeholder)} placeholder={t(placeholder)} type="search" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} /></label>;
 }
-export function Select({ label, options, empty, ...props }) {
-  return <Field label={label}><select {...props}>{empty !== undefined && <option value="">{empty}</option>}{options.map((item) => {
+export function Select({ label, options, empty, translateOptions = false, ...props }) {
+  useLanguage();
+  return <Field label={label}><select {...props}>{empty !== undefined && <option value="">{t(empty)}</option>}{options.map((item) => {
     const [value, text] = Array.isArray(item) ? item : [item, item];
-    return <option key={value} value={value}>{text}</option>;
+    return <option key={value} value={value}>{translateOptions ? t(text) : text}</option>;
   })}</select></Field>;
 }
 export function DateRange({ filters, setFilters }) {
-  return <><Field label="From"><input aria-label="From date" type="date" value={filters.from || ''} max={filters.to || undefined} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></Field><Field label="To"><input aria-label="To date" type="date" value={filters.to || ''} min={filters.from || undefined} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></Field></>;
+  useLanguage();
+  return <><Field label={t("From")}><input aria-label={t("From date")} type="date" value={filters.from || ''} max={filters.to || undefined} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></Field><Field label={t("To")}><input aria-label={t("To date")} type="date" value={filters.to || ''} min={filters.from || undefined} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></Field></>;
 }
 export function EventSelect({ events, empty = 'All bazaars', ...props }) {
-  return <Select label="Bazaar date" options={events.map((event) => [event.id, event.name])} empty={empty} {...props} />;
+  useLanguage();
+  return <Select label={t("Bazaar date")} options={events.map((event) => [event.id, event.name])} empty={empty} {...props} />;
 }
 export function ActiveNotice({ event }) {
-  return <div className="notice"><CalendarDays size={19} />{event ? <span>Active bazaar <strong>{event.name}</strong></span> : 'No active bazaar. An administrator can start one in Bazaar History.'}</div>;
+  useLanguage();
+  return <div className="notice"><CalendarDays size={19} />{event ? <span>{t("Active bazaar ")}<strong>{event.name}</strong></span> : t("No active bazaar. An administrator can start one in Bazaar History.")}</div>;
 }
 export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingLabel = 'Saving…', children, wide, formClassName, danger = false }) {
+  useLanguage();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -59,11 +70,12 @@ export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingL
     finally { lock.current = false; setBusy(false); }
   }
   return <Dialog title={title} onClose={onClose} wide={wide} busy={busy}>
-    <form className={formClassName} onSubmit={handleSubmit} autoComplete="off"><div className="form-grid">{children}</div>{error && <p className="notice error" role="alert">{error}</p>}
-      <div className="form-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button><button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{busy ? pendingLabel : submit}</button></div>
+    <form className={formClassName} onSubmit={handleSubmit} autoComplete="off"><div className="form-grid">{children}</div>{error && <p className="notice error" role="alert">{translateError(error)}</p>}
+      <div className="form-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>{t("Cancel")}</button><button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{t(busy ? pendingLabel : submit)}</button></div>
     </form>
   </Dialog>;
 }
 export function Details({ entries }) {
-  return <dl className="details">{entries.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
+  useLanguage();
+  return <dl className="details">{entries.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
 }

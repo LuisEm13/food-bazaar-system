@@ -1,3 +1,5 @@
+import { translate } from '../localization/language';
+
 function cell(value) {
   if (typeof value === 'number') return String(value);
   const content = typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? '');
@@ -15,6 +17,6 @@ export function download(name, text, type = 'text/csv;charset=utf-8') {
 }
 export function csv(name, rows, columns) {
   const headings = columns || Object.keys(rows[0] || {}).map((key) => [key, key]);
-  const lines = [headings.map(([, label]) => cell(label)).join(','), ...rows.map((row) => headings.map(([key]) => cell(typeof key === 'function' ? key(row) : row[key])).join(','))];
+  const lines = [headings.map(([, label]) => cell(columns ? translate(label) : label)).join(','), ...rows.map((row) => headings.map(([key]) => cell(typeof key === 'function' ? key(row) : row[key])).join(','))];
   download(name + '.csv', '\uFEFF' + lines.join('\r\n'));
 }

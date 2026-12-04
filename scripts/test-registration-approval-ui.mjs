@@ -40,6 +40,7 @@ const endpoint = 'https://bazaar-test.supabase.co/**';
 
 async function newPage() {
   const context = await browser.newContext({ viewport:{ width,height:870 }, isMobile:width<600, hasTouch:width<600 });
+  await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
   const page = await context.newPage();
   page.on('pageerror',(error) => errors.push(error.message));
   await context.route(endpoint,async (route) => {

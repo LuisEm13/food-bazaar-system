@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Maximize, Minimize } from 'lucide-react';
 import { useToast } from '../hooks/useToast';
+import { translate as t, useLanguage } from '../localization/language';
 
 const activeElement = () => document.fullscreenElement ?? document.webkitFullscreenElement;
 const unavailable = 'Fullscreen is unavailable in this browser or window.';
 
 export default function FullscreenButton() {
+  useLanguage();
   const notify = useToast();
   const [fullscreen, setFullscreen] = useState(() => Boolean(activeElement()));
   const root = document.documentElement;
@@ -44,7 +46,7 @@ export default function FullscreenButton() {
     }
   }
 
-  const label = fullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+  const label = t(fullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
   const Icon = fullscreen ? Minimize : Maximize;
   return <button type="button" className="icon-button" aria-label={label} title={label} onClick={toggle}>
     <Icon size={20} aria-hidden="true" />

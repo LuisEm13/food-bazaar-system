@@ -1,30 +1,42 @@
-import { useRef, useState } from 'react';
+import { translate as t, translateError, useLanguage } from '../localization/language';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Plus, Minus, Printer, ShoppingBag, Trash2, Utensils } from 'lucide-react';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { catalog } from '../services/productService';
-import { listCustomers } from '../services/customerService';
+import { catalog, sellingPrice } from '../services/productService';
+import { listOrderCustomers } from '../services/customerService';
 import { createOrder, getSale } from '../services/salesService';
 import { Header, Panel, Load, Field, Select, SearchField, ActiveNotice, Tabs } from '../components/Ui';
 import { Dialog } from '../components/ConfirmDialog';
 import CustomerName from '../components/CustomerName';
 import EmptyState from '../components/EmptyState';
 import Receipt from '../components/Receipt';
-import { amount, cents, matches, methods, normalizedName, orderNumber } from '../utils/calculations';
+import { amount, cents, indexBy, matches, methods, normalizedName, orderNumber } from '../utils/calculations';
 import { money } from '../utils/formatCurrency';
 
-async function loadOrderData() {
-  const [menu, customers] = await Promise.all([catalog(), listCustomers()]);
-  return { ...menu, customers };
-}
+const emptyMenu = { products:[],categories:[] };
+const emptyCustomers = [];
 
 export default function NewOrder() {
-  const query = useData(loadOrderData,'catalog customers');
-  return <><Header title="New Order" subtitle="Choose servings, review your cart, and record the payment." /><Load query={query}>{(data) => <OrderDesk data={data} reload={query.reload} />}</Load></>;
+  useLanguage();
+  const { active } = useBazaar();
+  const activeId = active?.id;
+  const isolated = active?.inventory_isolated;
+  const loadMenu = useCallback((signal) => activeId
+    ? catalog({event:{id:activeId,inventory_isolated:isolated},signal}) : emptyMenu,[activeId,isolated]);
+  const loadCustomers = useCallback((signal) => activeId ? listOrderCustomers(signal) : emptyCustomers,[activeId]);
+  const menu = useData(loadMenu,'catalog',{abortable:true});
+  const customers = useData(loadCustomers,'customers',{abortable:true});
+  return <><Header title={t("New Order")} subtitle={t("Choose servings, review your cart, and record the payment.")} />
+    <Load query={menu}>{() => null}</Load><Load query={customers}>{() => null}</Load>
+    <OrderDesk data={menu.data ?? emptyMenu} customers={customers.data ?? emptyCustomers} reload={menu.reload}
+      dataReady={Boolean(menu.data && customers.data && !menu.error && !customers.error)} />
+  </>;
 }
 
-function OrderDesk({ data, reload }) {
+function OrderDesk({ data, customers, reload, dataReady }) {
+  useLanguage();
   const { active, eventsQuery, settings } = useBazaar();
   const notify = useToast();
   const lock = useRef(false);
@@ -32,6 +44,7 @@ function OrderDesk({ data, reload }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [cart, setCart] = useState({});
+  const [rejectedCatalog, setRejectedCatalog] = useState(null);
   const [customerName, setCustomerName] = useState('');
   const [customerId, setCustomerId] = useState(null);
   const [paymentMode, setPaymentMode] = useState('paid');
@@ -42,16 +55,18 @@ function OrderDesk({ data, reload }) {
   const [receipt, setReceipt] = useState(null);
   const [submittedId, setSubmittedId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const catalogProducts = data.products.filter((product) => active
-    && (active.inventory_isolated ? product.event_id === active.id : product.event_id == null));
-  const products = catalogProducts.filter((product) => product.is_active && product.stock > 0);
-  const customers = data.customers.filter((customer) => !customer.archived);
-  const lines = Object.entries(cart).map(([id, input]) => {
+  const catalogProducts = useMemo(() => data.products.filter((product) => active
+    && (active.inventory_isolated ? product.event_id === active.id : product.event_id == null)),[active,data.products]);
+  const productIndex = useMemo(() => indexBy(catalogProducts),[catalogProducts]);
+  const categoryIndex = useMemo(() => indexBy(data.categories),[data.categories]);
+  const products = useMemo(() => catalogProducts.filter((product) => product.is_active && product.stock > 0),[catalogProducts]);
+  const lines = Object.entries(cart).map(([id, { input, quotedPrice }]) => {
     const quantity = Number(input);
-    const product = catalogProducts.find((item) => item.id === id);
+    const product = productIndex.get(id);
     const validCount = Number.isSafeInteger(quantity) && quantity > 0;
-    return { id, input, quantity, product,
-      subtotal:validCount ? cents(product?.price) * quantity : 0,
+    const price = busy || submittedId ? quotedPrice : cents(sellingPrice(product));
+    return { id, input, quantity, product, price, quotedPrice,
+      subtotal:validCount ? price * quantity : 0,
       invalid:!validCount || !product?.is_active || quantity > product.stock };
   });
   const total = lines.reduce((value, line) => value + line.subtotal, 0);
@@ -60,15 +75,16 @@ function OrderDesk({ data, reload }) {
   const applied = paymentMode === 'paid' ? total : tendered;
   const change = Math.max(0, tendered - applied);
   const invalidStock = lines.some((line) => line.invalid);
+  const priceReviewRequired = lines.some((line) => line.product && line.price !== line.quotedPrice) || Boolean(rejectedCatalog && lines.length);
   const invalidPayment = paymentMode === 'paid' ? tendered < total || (method === 'GCash' && tendered !== total) : paymentMode === 'partial' ? tendered <= 0 || tendered >= total : false;
   const frozen = busy || !!submittedId;
   const visible = products.filter((product) => (!category || category === product.category_id) && matches(search, product.product_name, product.description));
   function updateQuantity(id, update) {
     setCart((old) => {
-      const next = update(old[id]);
+      const next = update(old[id]?.input);
       const updated = { ...old };
       if (next === null) delete updated[id];
-      else updated[id] = next;
+      else updated[id] = { input:next, quotedPrice:old[id]?.quotedPrice ?? cents(sellingPrice(catalogProducts.find((item) => item.id === id))) };
       return updated;
     });
   }
@@ -79,14 +95,22 @@ function OrderDesk({ data, reload }) {
       return next <= 0 ? null : next;
     });
   }
+  function acceptPrices() {
+    setCart(Object.fromEntries(lines.map(({ id,input,price }) => [id,{ input,quotedPrice:price }])));
+    setRejectedCatalog(null);
+    setError('');
+  }
+  function clearCart() {
+    setCart({}); setRejectedCatalog(null);
+  }
   function reset() {
-    setCart({}); setPaidInput(null); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerName(''); setCustomerId(null); setError(''); reload(); eventsQuery.reload();
+    clearCart(); setPaidInput(null); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerName(''); setCustomerId(null); setError(''); reload(); eventsQuery.reload();
   }
   async function checkout(event) {
     event.preventDefault();
     if (lock.current) return;
     const form = new FormData(event.currentTarget);
-    if (!submittedId && (!active || !lines.length || invalidPayment || invalidStock)) return;
+    if (!submittedId && (!active || !dataReady || !lines.length || invalidPayment || invalidStock || priceReviewRequired)) return;
     const exact = customers.filter((customer) => normalizedName(customer.name) === normalizedName(customerName));
     if (!submittedId && (!customerName.trim() || (!customerId && exact.length > 1))) {
       setError(customerName.trim() ? 'Choose the correct customer from the suggestions.' : 'Enter the customer name.');
@@ -96,7 +120,7 @@ function OrderDesk({ data, reload }) {
     lock.current = true; setBusy(true); setError('');
     try {
       const id = submittedId || await createOrder({
-        p_request: request, p_items: lines.map(({ id, quantity, product }) => ({ id, quantity, unit_price: product.price })),
+        p_request: request, p_items: lines.map(({ id, quantity, price }) => ({ id, quantity, unit_price: amount(price) })),
         p_event: active.id, p_customer: existingCustomer,
         p_customer_name: existingCustomer ? null : customerName.trim(), p_contact: null,
         p_notes: form.get('notes'), p_method: method, p_payment: amount(applied), p_tendered: amount(tendered), p_reference: form.get('reference'),
@@ -104,24 +128,28 @@ function OrderDesk({ data, reload }) {
       setSubmittedId(id);
       setReceipt(await getSale(id));
       notify('Order saved.');
-    } catch (problem) { setError(problem.message); }
+    } catch (problem) {
+      if (problem.cause?.code === 'BZ001') { setRejectedCatalog(data); reload(); }
+      setError(problem.message);
+    }
     finally { lock.current = false; setBusy(false); }
   }
   return <><ActiveNotice event={active} /><div className="pos-grid">
-    <section className="pos-menu"><div className="panel-head"><h2>Product menu</h2>{settings?.menu && <button className="button secondary" onClick={() => setMenuOpen(true)}>View menu poster</button>}</div><div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search products" /><Select label="Category" empty="All categories" options={data.categories.filter((item) => item.kind === 'product' && item.active).map((item) => [item.id, item.name])} value={category} onChange={(event) => setCategory(event.target.value)} /></div>
-      {visible.length ? <div className="product-cards">{visible.map((product) => <article className="product-card" key={product.id}><div className="product-image">{product.image ? <img src={product.image} alt="" /> : <Utensils size={35} />}</div><div className="product-body"><small>{data.categories.find((item) => item.id === product.category_id)?.name || 'Uncategorized'}</small><h3>{product.product_name}</h3><p>{product.serving_size || 'Serving'} · {product.stock} available</p><div><strong>{money(product.price)}</strong><button type="button" className="icon-button add-product" aria-label={'Add ' + product.product_name} disabled={frozen || product.stock <= (cart[product.id] || 0)} onClick={() => quantity(product.id, 1)}><Plus size={20} /></button></div></div></article>)}</div> : <EmptyState title="No products match this view" />}
+    <section className="pos-menu"><div className="panel-head"><h2>{t("Product menu")}</h2>{settings?.menu && <button className="button secondary" onClick={() => setMenuOpen(true)}>{t("View menu poster")}</button>}</div><div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search products")} /><Select label={t("Category")} empty={t("All categories")} options={data.categories.filter((item) => item.kind === 'product' && item.active).map((item) => [item.id, item.name])} value={category} onChange={(event) => setCategory(event.target.value)} /></div>
+      {visible.length ? <div className="product-cards">{visible.map((product) => <article className="product-card" key={product.id}><div className="product-image">{product.image ? <img src={product.image} loading="lazy" decoding="async" alt="" /> : <Utensils size={35} />}</div><div className="product-body"><small>{categoryIndex.get(product.category_id)?.name || t("Uncategorized")}</small><h3>{product.product_name}</h3><p>{product.serving_size || t('Serving')} · {t('{count} available',{count:product.stock})}</p><div><strong>{money(sellingPrice(product))}</strong><button type="button" className="icon-button add-product" aria-label={t("Add ") + product.product_name} disabled={frozen || product.stock <= Number(cart[product.id]?.input || 0)} onClick={() => quantity(product.id, 1)}><Plus size={20} /></button></div></div></article>)}</div> : dataReady && <EmptyState title={t("No products match this view")} />}
     </section>
-    <Panel className="cart-panel" title="Order cart" action={<button type="button" className="text-button" onClick={() => setCart({})} disabled={!lines.length || frozen}>Clear cart</button>}>
+    <Panel className="cart-panel" title={t("Order cart")} action={<button type="button" className="text-button" onClick={clearCart} disabled={!lines.length || frozen}>{t("Clear cart")}</button>}>
       <form key={request} onSubmit={checkout} autoComplete="off">
         <fieldset disabled={frozen} className="pos-fieldset">
-        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, subtotal, invalid }) => {
+        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, price, quotedPrice, subtotal, invalid }) => {
           const name = product?.product_name || 'Unavailable product';
           return <li key={id}>
-            <div><strong>{name}</strong><small>{money(product?.price || 0)} per serving</small></div>
+            <div><strong>{name}</strong><small>{money(amount(price))}{t(" per serving")}</small>
+              {!frozen && product && price !== quotedPrice && <small>{t("Previously ")}{money(amount(quotedPrice))}</small>}</div>
             <div className="quantity">
-              <button type="button" className="icon-button" aria-label={'Decrease quantity for ' + name} onClick={() => quantity(id, -1)}><Minus size={14} /></button>
+              <button type="button" className="icon-button" aria-label={t("Decrease quantity for ") + name} onClick={() => quantity(id, -1)}><Minus size={14} /></button>
               <input type="text" inputMode="numeric" maxLength={10} value={input}
-                aria-label={'Quantity for ' + name} aria-invalid={invalid || undefined}
+                aria-label={t("Quantity for ") + name} aria-invalid={invalid || undefined}
                 onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => {
                   const value = event.target.value;
@@ -133,37 +161,41 @@ function OrderDesk({ data, reload }) {
                     event.currentTarget.blur();
                   }
                 }} />
-              <button type="button" className="icon-button" aria-label={'Increase quantity for ' + name} disabled={qty >= (product?.stock || 0)} onClick={() => quantity(id, 1)}><Plus size={14} /></button>
+              <button type="button" className="icon-button" aria-label={t("Increase quantity for ") + name} disabled={qty >= (product?.stock || 0)} onClick={() => quantity(id, 1)}><Plus size={14} /></button>
             </div>
             <strong>{money(amount(subtotal))}</strong>
-            <button type="button" className="icon-button remove" aria-label={'Remove ' + name} onClick={() => updateQuantity(id, () => null)}><Trash2 size={16} /></button>
+            <button type="button" className="icon-button remove" aria-label={t("Remove ") + name} onClick={() => updateQuantity(id, () => null)}><Trash2 size={16} /></button>
           </li>;
-        })}</ul> : <EmptyState title="Your cart is empty">Add a product to start an order.</EmptyState>}
-        <div className="cart-total"><span>Grand total</span><strong>{money(amount(total))}</strong></div>
+        })}</ul> : <EmptyState title={t("Your cart is empty")}>{t("Add a product to start an order.")}</EmptyState>}
+        <div className="cart-total"><span>{t("Grand total")}</span><strong>{money(amount(total))}</strong></div>
+        {!frozen && priceReviewRequired && <div className="notice wrap" role="status">
+          <span>{t("Product prices changed. Confirm the updated order total before checkout.")}</span>
+          <button type="button" className="button secondary" onClick={acceptPrices} disabled={rejectedCatalog === data}>{t("Confirm updated total")}</button>
+        </div>}
         <fieldset className="pos-fieldset"><legend>Customer</legend>
           <CustomerName customers={customers} value={customerName}
             onType={(name) => { setCustomerName(name); setCustomerId(null); }}
             onSelect={(customer) => { setCustomerName(customer.name); setCustomerId(customer.id); }} />
-          <Field label="Order notes (optional)"><input name="notes" maxLength={500} /></Field>
+          <Field label={t("Order notes (optional)")}><input name="notes" maxLength={500} /></Field>
         </fieldset>
-        <fieldset className="pos-fieldset"><legend>Payment</legend>
+        <fieldset className="pos-fieldset"><legend>{t("Payment")}</legend>
           <Tabs items={[[ 'paid','Paid' ],['partial','Partially Paid'],['unpaid','Unpaid']]} value={paymentMode} onChange={(mode) => { setPaymentMode(mode); setPaidInput(null); }} />
           {paymentMode !== 'unpaid' && <div className="form-grid">
-            <fieldset className="order-payment-method"><legend>Method</legend><div className="order-payment-options">
+            <fieldset className="order-payment-method"><legend>{t("Method")}</legend><div className="order-payment-options">
               {methods.map((option) => <label key={option}><input type="radio" name="payment_method" value={option} checked={method === option} onChange={() => { setMethod(option); setPaidInput(null); }} />{option}</label>)}
             </div></fieldset>
-            <Field label="Amount received (₱)"><input type="number" min="0" step="0.01" value={amountReceived} placeholder="0.00" onChange={(event) => setPaidInput(event.target.value)} /></Field>
+            <Field label={t("Amount received (₱)")}><input type="number" min="0" step="0.01" value={amountReceived} placeholder="0.00" onChange={(event) => setPaidInput(event.target.value)} /></Field>
             {method === 'GCash' && <Field label="GCash reference (optional)" full><input name="reference" maxLength={160} /></Field>}
           </div>}
-          <div className="payment-preview"><span>Remaining balance <strong>{money(amount(Math.max(0, total - applied)))}</strong></span>{method === 'Cash' && paymentMode === 'paid' && <span>Change <strong>{money(amount(change))}</strong></span>}</div>
+          <div className="payment-preview"><span>{t("Remaining balance ")}<strong>{money(amount(Math.max(0, total - applied)))}</strong></span>{method === 'Cash' && paymentMode === 'paid' && <span>{t("Change ")}<strong>{money(amount(change))}</strong></span>}</div>
         </fieldset>
         </fieldset>
-        {invalidStock && !submittedId && <p className="notice error">Enter a whole quantity from 1 up to the available stock, or remove unavailable items.</p>}
-        {invalidPayment && lines.length > 0 && !submittedId && <p className="notice error">{paymentMode === 'partial' ? 'Enter a payment below the grand total and above ₱0.' : 'Enter enough cash or match the total for GCash.'}</p>}
-        {error && <div className="notice error" role="alert">{error}{!submittedId && <button type="button" className="text-button" onClick={() => { reload(); eventsQuery.reload(); }}>Refresh menu</button>}</div>}
-        <button className="button primary checkout" disabled={busy || Boolean(receipt) || (!submittedId && (!active || !lines.length || invalidStock || invalidPayment))}><ShoppingBag size={18} /> {busy ? 'Saving…' : submittedId ? 'Open saved receipt' : 'Complete order'}</button>
+        {invalidStock && !submittedId && <p className="notice error">{t("Enter a whole quantity from 1 up to the available stock, or remove unavailable items.")}</p>}
+        {invalidPayment && lines.length > 0 && !submittedId && <p className="notice error">{paymentMode === 'partial' ? t("Enter a payment below the grand total and above ₱0.") : t("Enter enough cash or match the total for GCash.")}</p>}
+        {error && <div className="notice error" role="alert">{translateError(error)}{!submittedId && <button type="button" className="text-button" onClick={() => { reload(); eventsQuery.reload(); }}>{t("Refresh menu")}</button>}</div>}
+        <button className="button primary checkout" disabled={busy || Boolean(receipt) || (!submittedId && (!dataReady || !active || !lines.length || invalidStock || invalidPayment || priceReviewRequired))}><ShoppingBag size={18} /> {busy ? t("Saving…") : submittedId ? t("Open saved receipt") : t("Complete order")}</button>
       </form>
     </Panel>
-  </div>{receipt && <Dialog title={'Order saved · ' + orderNumber(receipt)} onClose={reset}><Receipt sale={receipt} /><div className="form-actions wrap"><button className="button secondary" onClick={() => window.print()}><Printer size={16} /> Print receipt</button><button className="button primary" onClick={reset}>Start another order</button></div></Dialog>}
-  {menuOpen && <Dialog title="Menu poster" onClose={() => setMenuOpen(false)} wide><img className="menu-poster" src={settings.menu} alt="KKC Food Bazaar menu poster" /></Dialog>}</>;
+  </div>{receipt && <Dialog title={t("Order saved · ") + orderNumber(receipt)} onClose={reset}><Receipt sale={receipt} /><div className="form-actions wrap"><button className="button secondary" onClick={() => window.print()}><Printer size={16} />{t(" Print receipt")}</button><button className="button primary" onClick={reset}>{t("Start another order")}</button></div></Dialog>}
+  {menuOpen && <Dialog title={t("Menu poster")} onClose={() => setMenuOpen(false)} wide><img className="menu-poster" src={settings.menu} alt={t("KKC Food Bazaar menu poster")} /></Dialog>}</>;
 }

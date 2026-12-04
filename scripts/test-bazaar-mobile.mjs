@@ -9,7 +9,9 @@ const width = Number(process.env.KKC_UI_WIDTH || 390);
 const height = Number(process.env.KKC_UI_HEIGHT || 844);
 const touch = process.env.KKC_UI_TOUCH === 'true' || width < 600;
 const keyboardTest = process.env.KKC_KEYBOARD_TEST;
+const languageTest = process.env.KKC_LANGUAGE_TEST === 'true';
 const context = await browser.newContext({ viewport:{ width,height }, isMobile:touch, hasTouch:touch, deviceScaleFactor:1 });
+if (!languageTest) await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 if (keyboardTest === 'layout') {
   await context.addInitScript(() => Object.defineProperty(window,'visualViewport',{value:undefined}));
 }
@@ -23,6 +25,8 @@ const fakeUser = { id:userId,email:'admin@example.test',role:'authenticated',aud
 const access = Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({ sub:userId, exp:expiresAt })).toString('base64url')+'.dGVzdA';
 const errors = [];
 const calls = [];
+let pricingMigrationPending = false;
+let sharingMigrationPending = false;
 const dateRow = (id,date,status) => ({ id,event_date:date,status,name:'Fixture bazaar',inventory_isolated:true });
 const events = [dateRow(upcoming,'2026-12-13','upcoming'),dateRow(active,'2026-12-06','active'),dateRow(complete,'2026-11-29','completed')];
 const product = (id,event_id,product_name,stock = 0) => ({ id,event_id,product_name,price:30,stock,description:'',is_active:true,low_stock_threshold:5,configuration:{} });
@@ -30,8 +34,15 @@ const products = [{ ...product('1',active,'French Fries',12), template_id:'templ
 const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
 const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
+const shareFixture = (event_id,expense_id,product_id,product_name,finalized_at = null) => ({
+  event_id,expense_id,product_id,product_name,finalized_at,contributor:'Member A',percentage:50,original_advance:200,
+  actual_sales:400,cogs:200,gross_profit:200,distributable_profit:200,contributor_share:100,retained_profit:100,
+  total_payable:finalized_at ? 300 : 200,reimbursed:0,remaining:finalized_at ? 300 : 200,
+});
+const shareDraft = shareFixture(active,'fixture-active-advance','1','French Fries');
+const shareFinal = shareFixture(complete,'fixture-review-advance','3','Archived Cup','2026-11-29T10:00:00Z');
 const branding = { logo_path:'logo.png',banner_path:'banner.png',menu_path:'menu.png' };
-const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event_date:'2026-11-29',net_profit:4000,recording_method:'profit_only',profit_deposits:[] };
+const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event_date:'2026-11-29',net_profit:4000,reported_profit:4000,recording_method:'profit_only',profit_deposits:[] };
 const financeEntry = { event_id:active,record_date:'2026-11-30',created_at:'2026-11-30T02:00:00Z',method:'Cash' };
 const orderProducts = ['Squid Ball','Penoy','Kwek-kwek','Kikiam'];
 const resources = {
@@ -41,10 +52,17 @@ const resources = {
   capital_contributions:[{ ...financeEntry,id:'fixture-capital',contributor:'Capital fixture',kind:'initial',amount:500 }],
   expenses:[{ ...financeEntry,id:'fixture-expense',name:'Expense fixture',accounting_type:'operating',amount:150 }],
   customers:[{ id:'fixture-customer',name:'Order fixture',created_at:financeEntry.created_at }],
+  bazaar_reimbursement_payables:[shareDraft,shareFinal].map((share) => ({
+    ...share,id:share.expense_id,name:share.product_name,advanced:200,advance_remaining:200,record_date:'2026-11-29',
+    recorded_at:financeEntry.created_at,share_percentage:50,profit_share:share.finalized_at ? 100 : 0,
+    profit_share_remaining:share.finalized_at ? 100 : 0,status:'Unpaid',
+  })),
+  bazaar_reimbursement_payments:[],
   sales:[{ id:'fixture-sale',order_no:6,customer_id:'fixture-customer',customer_name:'Order fixture',event_id:active,created_at:financeEntry.created_at,
     total:80,amount_paid:0,balance:80,status:'unpaid',
     sale_items:orderProducts.map((product_name,index) => ({ id:'line-'+index,product_id:String(index+1),product_name,quantity:1 })) }],
 };
+if (languageTest) resources.profiles[0].is_super_admin = true;
 if (keyboardTest) {
   resources.customers.push(...Array.from({length:7}, (_, index) => ({
     id:`keyboard-customer-${index}`,name:`Order fixture ${index}`,created_at:financeEntry.created_at,
@@ -61,6 +79,9 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     'access-control-allow-headers':'*',
   };
   if (request.method() === 'OPTIONS') return route.fulfill({ status:204,headers });
+  if (pricingMigrationPending && path === '/rest/v1/products' && new URL(request.url()).searchParams.get('select')?.includes('adjusted_price')) {
+    return route.fulfill({status:400,headers,json:{code:'42703',message:'column products.adjusted_price does not exist'}});
+  }
   let body = [];
   if (path === '/auth/v1/token') {
     body = { access_token:access,refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:fakeUser };
@@ -88,21 +109,54 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       const gcash = 30 + (previousBazaar.profit_deposits.find((item) => item.payment_method === 'GCash')?.amount ?? 0);
       body = { cash,gcash,available:cash+gcash,outstanding_reimbursements:0 };
     } else if (action === 'deposit_previous_bazaar_profit') {
-      previousBazaar.profit_deposits = [['Cash',input.p_cash],['GCash',input.p_gcash]].map(([payment_method,amount]) => ({payment_method,amount:Number(amount)}));
+      previousBazaar.profit_deposits = [['Cash',input.p_cash],['GCash',input.p_gcash]].map(([payment_method,amount]) => ({payment_method,amount:Number(amount),movement_date:'2026-11-30'}));
       body = null;
     } else if (action === 'bazaar_inventory_values') {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
+    } else if (action === 'bazaar_product_share_summary') {
+      if (sharingMigrationPending) return route.fulfill({status:404,headers,json:{code:'PGRST202',message:'Function missing from the schema cache'}});
+      const share = [shareDraft,shareFinal].find((item) => item.event_id === input.p_event);
+      body = share ? { rows:[share],product_gross:200,direct_costs_and_losses:0,contributor_shares:100,product_earnings:200,
+        general_expenses:20,outstanding_advance:200,outstanding_share:share.finalized_at ? 100 : 0,outstanding_total:share.remaining } : { rows:[] };
+    } else if (action === 'record_bazaar_contributor_payment') {
+      const amount = Number(input.p_amount);
+      resources.bazaar_reimbursement_payments.push({ id:input.p_id,expense_id:input.p_expense,amount,profit_share_amount:amount,
+        method:input.p_method,payment_date:input.p_date,recorded_by:userId });
+      body = null;
+    } else if (action === 'bazaar_product_performance') {
+      if (pricingMigrationPending) return route.fulfill({status:404,headers,json:{code:'PGRST202',message:'Function missing from the schema cache'}});
+      assert.equal(input.p_event,complete);
+      body = { rows:[{ id:'3',product_name:'Archived Cup',prepared:10,units_sold:3,remaining:7,remaining_value:70,
+        purchase_cost:100,sales_revenue:70,cogs:30,gross_profit:40,margin:57.14,profit_after_direct:40,
+        waste_units:0,donated_units:0,deducted_units:0,carried_in_value:0,carried_out_value:0,direct_expenses:0,purchase_corrections:0 }],
+        incomplete_orders:0,shared_inventory:false };
     } else if (action === 'complete_date_bazaar') {
       body = null;
     } else if (action === 'delete_test_bazaar') {
       const index = events.findIndex((event) => event.id === input.p_event);
       if (index !== -1) events.splice(index,1);
       body = null;
+    } else if (action === 'delete_previous_bazaar') {
+      const previous = resources.previous_bazaar_summaries;
+      const index = previous.findIndex((record) => record.id === input.p_previous);
+      if (index !== -1) {
+        previous[index].profit_deposits = [];
+        previous.splice(index,1);
+      }
+      body = null;
     } else if (action === 'search_customer_balances') {
       body = { matches:resources.customers.map(({id,name}) => ({selection:id,name})) };
     }
   } else {
     body = resources[path.split('/').at(-1)] ?? [];
+    if (path === '/rest/v1/previous_bazaar_summaries' && request.method() === 'POST') {
+      const input = request.postDataJSON();
+      calls.push({action:'save_previous_bazaar',input});
+      const existing = resources.previous_bazaar_summaries.find((record) => record.id === input.id);
+      const record = Object.assign(existing ?? {profit_deposits:[]},input,{net_profit:Number(input.reported_profit)});
+      if (!existing) resources.previous_bazaar_summaries.push(record);
+      body = [record];
+    }
     if (path === '/rest/v1/bazaar_product_templates' && request.method() === 'POST') {
       calls.push({action:'save_template',input:request.postDataJSON()});
       body = [{ id:'new-template', ...request.postDataJSON() }];
@@ -267,6 +321,8 @@ async function testKeyboard() {
 async function testBazaar() {
   const dashboard = page.getByRole('main');
   await visible(dashboard.getByText('Total Sales',{ exact:true }));
+  await visible(dashboard.getByText('Bazaar earnings after expenses and sharing',{exact:true}));
+  await visible(dashboard.locator('dd').getByText('₱80.00',{exact:true}));
   for (const shortcut of ['New Order','Add Expense','Open Balance','Record Payment']) {
     assert.equal(await dashboard.getByRole('link',{ name:shortcut,exact:true }).count(),0);
   }
@@ -285,6 +341,22 @@ async function testBazaar() {
   await visible(exitFullscreen);
   await page.evaluate(() => document.exitFullscreen());
   await visible(enterFullscreen);
+
+  pricingMigrationPending = true;
+  await page.goto(app+'/products');
+  await visible(page.getByText('French Fries',{exact:true}));
+  await visible(page.getByText('Selling price adjustments will be available after the database update.',{exact:true}));
+  assert.equal(await page.getByRole('button',{name:'Adjust Selling Price',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Product Performance',exact:true}).click();
+  await visible(page.getByText('Product Performance will be available after the database update.',{exact:true}));
+  await page.goto(app+'/orders/new');
+  await visible(page.getByRole('article').filter({hasText:'French Fries'}).getByText('₱30.00',{exact:true}));
+  await page.goto(app+'/reports?tab=unpaid');
+  await checkProductLines();
+  pricingMigrationPending = false;
+  await page.goto(app+'/products');
+  await visible(page.getByRole('button',{name:'Adjust Selling Price',exact:true}).first());
+
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Create Bazaar',exact:true}).click();
   let modal = page.getByRole('dialog');
@@ -331,9 +403,31 @@ async function testBazaar() {
   await assertCompactControl(saveTemplate);
   await modal.getByText('Save as reusable product template',{exact:true}).click();
   assert.equal(await saveTemplate.isChecked(),true);
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  const funding = modal.locator('select[name="purchase_funding"]');
+  const percentage = modal.locator('input[name="profit_share_percentage"]');
+  assert.equal(await percentage.count(),0);
+  await funding.selectOption('personal');
+  assert.equal(await percentage.inputValue(),'0');
+  await percentage.fill('100.01');
+  assert.ok(await percentage.evaluate((input) => input.validity.rangeOverflow));
+  await percentage.fill('-1');
+  assert.ok(await percentage.evaluate((input) => input.validity.rangeUnderflow));
+  await percentage.fill('30');
+  await visible(modal.getByText(/Bazaar share 70%/));
+  assert.equal(await modal.getByLabel('Original advance',{exact:true}).inputValue(),'₱240.00');
+  await modal.locator('[name="advance_contributor"]').fill('Member A');
+  await modal.locator('[name="confirm_product_share"]').check();
+  sharingMigrationPending = true;
+  await modal.getByRole('button',{name:'Save',exact:true}).click();
+  await visible(modal.getByText('Profit sharing will be available after the database update.',{exact:true}));
+  assert.ok(!calls.some(({action,input}) => action === 'save_bazaar_catalog_product' && input.p_batch?.advance));
+  sharingMigrationPending = false;
+  await modal.getByRole('button',{name:'Save',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(calls.find(({action,input}) => action === 'save_bazaar_catalog_product' && input.p_batch?.advance).input.p_batch.advance.profit_share_percentage,'30');
   await page.getByRole('button',{name:'Add product',exact:true}).click();
   modal = page.getByRole('dialog');
+  await modal.getByLabel('Product Name',{exact:true}).fill('Fixture Mango');
   await modal.locator('select[name="category"]').selectOption('drinks');
   await modal.getByLabel('Ingredient 1 name').fill('Mango');
   await modal.getByLabel('Ingredient 1 cost').fill('60');
@@ -343,7 +437,17 @@ async function testBazaar() {
   await modal.getByLabel('Additional costs').fill('10');
   await visible(modal.getByText('₱7.00',{exact:true}));
   await assertCompactControl(saveTemplate);
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await percentage.count(),0);
+  await funding.selectOption('personal');
+  assert.equal(await percentage.inputValue(),'0');
+  await percentage.fill('50');
+  await visible(modal.getByText(/Bazaar share 50%/));
+  assert.equal(await modal.getByLabel('Original advance',{exact:true}).inputValue(),'₱70.00');
+  await modal.locator('[name="advance_contributor"]').fill('Member A');
+  await modal.locator('[name="confirm_product_share"]').check();
+  await modal.getByRole('button',{name:'Save',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(calls.find(({action}) => action === 'save_bazaar_produced_product').input.p_advance.profit_share_percentage,'50');
   await page.getByRole('row',{name:/French Fries/}).getByRole('button',{name:'Edit',exact:true}).click();
   const updateTemplate = modal.getByRole('checkbox',{name:'Update Product Master Template'});
   await assertCompactControl(updateTemplate);
@@ -437,6 +541,22 @@ async function testBazaar() {
   await visible(page.getByText('Archived Cup',{exact:true}));
   assert.equal(await page.getByRole('button',{name:'Add product',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Add stock',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Adjust Selling Price',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Product Performance',exact:true}).click();
+  await visible(page.getByRole('cell',{name:'₱40.00',exact:true}));
+  await noPageOverflow();
+  await page.goto(app+'/reports?tab=product-performance&event='+complete);
+  await visible(page.getByRole('cell',{name:'Archived Cup',exact:true}));
+  await visible(page.getByRole('columnheader',{name:'Remaining at close',exact:true}));
+  await visible(page.getByText('Archived Cup · Member A · Finalized',{exact:true}));
+  await page.goto(app+'/reports?tab=profit&event='+complete);
+  await visible(page.getByText('Total contributor shares',{exact:true}));
+  await page.goto(app+'/bazaars');
+  const completedCard = page.locator('.event-card').filter({has:page.getByRole('heading',{name:'Bazaar — November 29, 2026',exact:true})});
+  await completedCard.getByRole('button',{name:'View Bazaar Details',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Product Performance',exact:true}).click();
+  await visible(page.getByRole('dialog').getByRole('cell',{name:'₱40.00',exact:true}));
+  await visible(page.getByRole('dialog').getByText('Archived Cup · Member A · Finalized',{exact:true}));
   await page.goto(app+'/finance');
   const funds = page.getByRole('region',{name:'Funds summary'});
   for (const label of ['Overall Cash','Overall GCash','Total available funds']) {
@@ -457,6 +577,22 @@ async function testBazaar() {
   await visible(capitalEntry);
   await financeTabs.getByRole('button',{ name:'Reimbursements / Abono',exact:true }).click();
   await visible(page.getByText('Outstanding Reimbursement Balance',{ exact:true }));
+  await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption('');
+  await visible(page.getByText('Member A · Remaining payable ₱500.00',{exact:true}));
+  const payableRow = page.getByRole('row',{name:/Archived Cup/});
+  await visible(payableRow.getByRole('cell',{name:'₱100.00',exact:true}));
+  await payableRow.getByRole('button',{name:'Reimburse',exact:true}).click();
+  const reimbursement = page.getByRole('dialog');
+  await reimbursement.getByLabel('Payment allocation').selectOption('share');
+  await reimbursement.locator('[name="amount"]').fill('65');
+  await reimbursement.getByLabel('Payment method').selectOption('GCash');
+  await visible(reimbursement.getByText('The selected fund is insufficient. The amount remains payable.',{exact:true}));
+  await reimbursement.getByLabel('Payment method').selectOption('Cash');
+  await reimbursement.getByRole('button',{name:'Record payment',exact:true}).click();
+  await visible(reimbursement.getByRole('cell',{name:'₱65.00',exact:true}).first());
+  const payout = calls.find(({action}) => action === 'record_bazaar_contributor_payment').input;
+  assert.deepEqual([payout.p_expense,payout.p_method,payout.p_amount,payout.p_allocation],['fixture-review-advance','Cash','65','share']);
+  await reimbursement.getByRole('button',{name:'Close dialog',exact:true}).click();
   await financeTabs.getByRole('button',{ name:'Capital/Expenses',exact:true }).click();
   await visible(capitalEntry);
   await visible(expenseEntry);
@@ -483,6 +619,11 @@ async function testBazaar() {
   await page.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
   modal = page.getByRole('dialog');
   await visible(modal.getByText('Actual product purchases',{exact:true}));
+  await modal.locator('fieldset').filter({hasText:'French Fries'}).locator('select').first().selectOption('waste');
+  await modal.getByLabel('Quantity',{exact:true}).fill('2');
+  await modal.getByLabel('Reason',{exact:true}).fill('Fixture closing loss');
+  await visible(modal.locator('dd').getByText('₱85.00',{exact:true}).first());
+  await modal.locator('[name="confirm_profit_sharing"]').check();
   const reviewedCheckbox = modal.getByRole('checkbox',{name:/reviewed the remaining stock/});
   await assertCompactControl(reviewedCheckbox);
   await modal.getByText('I reviewed the remaining stock and financial summary.',{exact:true}).click();
@@ -492,7 +633,11 @@ async function testBazaar() {
   const reviewed = calls.find((call) => call.action === 'complete_date_bazaar').input;
   assert.equal(reviewed.p_event,active);
   assert.equal(reviewed.p_review['1'].expected,12);
-  assert.equal(reviewed.p_review['1'].action,'keep');
+  assert.equal(reviewed.p_review['1'].action,'waste');
+  assert.equal(reviewed.p_review.confirm_profit_sharing,true);
+  assert.deepEqual(reviewed.p_review.reviewed_profit_shares['1'],{
+    expense:shareDraft.expense_id,percentage:50,mixed:false,profit:170,paid:0,payable:200,
+  });
   assert.ok(!calls.some(({ action }) => action === 'bazaar_unallocated_funds'));
   const testBazaar = page.locator('article').filter({ has:page.getByRole('heading',{name:'Bazaar — December 20, 2026',exact:true}) });
   await testBazaar.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
@@ -503,7 +648,21 @@ async function testBazaar() {
   await modal.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
   await testBazaar.waitFor({state:'hidden',timeout:10000});
   assert.equal(calls.find(({ action }) => action === 'delete_test_bazaar').input.p_event,created.p_id);
-  const importedBazaar = page.locator('article').filter({ has:page.getByRole('heading',{name:'Imported test bazaar',exact:true}) });
+  const importedBazaar = page.locator('article').filter({ has:page.getByRole('heading',{name:'Nov 29, 2026',exact:true}) });
+  await importedBazaar.getByRole('button',{name:'View event',exact:true}).click();
+  await visible(modal.getByRole('heading',{name:'Nov 29, 2026',exact:true}));
+  await modal.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await importedBazaar.getByRole('button',{name:'Edit',exact:true}).click();
+  assert.equal(await modal.locator('[name="event_date"]').inputValue(),'2026-11-29');
+  assert.equal(await modal.locator('[name="name"]').count(),0);
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Add Previous Bazaar',exact:true}).click();
+  await modal.locator('[name="event_date"]').fill('2026-11-22');
+  await modal.locator('[name="reported_profit"]').fill('200');
+  await modal.getByRole('button',{name:'Save previous bazaar',exact:true}).click();
+  await visible(page.getByRole('heading',{name:'Nov 22, 2026',exact:true}));
+  const imported = calls.find(({action}) => action === 'save_previous_bazaar').input;
+  assert.deepEqual([imported.event_date,imported.name],['2026-11-22','2026-11-22']);
   await importedBazaar.getByRole('button',{name:'Add to Available Funds',exact:true}).click();
   await modal.getByLabel('Cash (₱)',{exact:true}).fill('1500');
   await modal.getByRole('button',{name:'Add net profit',exact:true}).click();
@@ -515,8 +674,25 @@ async function testBazaar() {
   assert.deepEqual(calls.find(({ action }) => action === 'deposit_previous_bazaar_profit').input,{
     p_previous:previousBazaar.id,p_cash:'1500',p_gcash:'2500',
   });
+  await importedBazaar.getByRole('button',{name:'Edit',exact:true}).click();
+  const importedDate = modal.locator('[name="event_date"]');
+  assert.equal(await importedDate.getAttribute('max'),'2026-11-30');
+  await importedDate.fill('2026-11-28');
+  await modal.getByRole('button',{name:'Save changes',exact:true}).click();
+  const correctedBazaar = page.locator('article').filter({has:page.getByRole('heading',{name:'Nov 28, 2026',exact:true})});
+  await visible(correctedBazaar.getByText('Net profit added',{exact:true}));
+  assert.equal(calls.filter(({action}) => action === 'deposit_previous_bazaar_profit').length,1);
   await page.goto(app+'/finance');
   await visible(funds.getByText('₱4,150.00',{exact:true}));
+  await page.goto(app+'/bazaars');
+  await correctedBazaar.getByRole('button',{name:'Delete',exact:true}).click();
+  await visible(modal.getByText('The posted profit will be deducted from Available Funds.',{exact:true}));
+  await visible(modal.getByText('₱1,500.00',{exact:true}));
+  await visible(modal.getByText('₱2,500.00',{exact:true}));
+  await modal.getByRole('button',{name:'Delete Previous Bazaar',exact:true}).click();
+  await correctedBazaar.waitFor({state:'hidden',timeout:10000});
+  await page.goto(app+'/finance');
+  await visible(funds.getByText('₱150.00',{exact:true}).first());
   await page.goto(app+'/settings');
   await visible(page.getByRole('img',{name:'Current logo'}));
   await visible(page.getByText('Preview unavailable',{exact:true}));
@@ -552,20 +728,105 @@ async function testBazaar() {
   await noPageOverflow();
 }
 
-try {
+async function testLocalization() {
+  const publicPages = [
+    ['/login','Magandang araw!','Welcome back'], ['/sign-up','Mag-sign Up','Sign up'],
+    ['/forgot-password','Nakalimutan ang Password Mo?','Forgot your password?'],
+    ['/reset-password','Ilagay ang Password Mo','Set your password'],
+    ['/check-balance','Tingnan ang Iyong Utang','Check Your Balance'],
+    ['/account-approval','Aprubahan ang Account','Approve Account'],
+    ['/account-pending','Naghihintay ng Approval','Account Pending Approval'],
+    ['/unauthorized','Walang access','Access unavailable'],
+  ];
+  const managementPages = [
+    ['/orders/new','Bagong Order','New Order'], ['/transactions','Mga Transaksyon','Transactions'],
+    ['/customers','Mga Customer','Customers'], ['/products','Produkto at Stocks','Products & Inventory'],
+    ['/payments','Bayad at Utang','Payments & Unpaid Orders'], ['/finance','Puhunan at Gastos','Capital & Expenses'],
+    ['/bazaars','Mga Nakaraang Bazaar','Bazaar History'], ['/reports','Ulat ng Benta at Kita','Sales & Financial Reports'],
+    ['/settings','Settings','Settings'], ['/users','Mga Account','User Management'],
+  ];
+  async function checkPages(pages, language) {
+    for (const [route, filipino, english] of pages) {
+      await page.goto(app+route);
+      await visible(page.getByRole('heading',{level:1,name:language === 'fil' ? filipino : english,exact:true}));
+      assert.equal(await page.locator('html').getAttribute('lang'),language + '-PH');
+      await noPageOverflow();
+    }
+  }
+  await checkPages(publicPages,'fil');
   await page.goto(app+'/login');
+  const initialDocument = await page.evaluate(() => performance.timeOrigin);
+  await page.getByLabel('Wika',{exact:true}).selectOption('en');
+  await visible(page.getByRole('heading',{name:'Welcome back',exact:true}));
+  assert.equal(await page.evaluate(() => performance.timeOrigin),initialDocument);
+  await checkPages(publicPages,'en');
+
+  await page.goto(app+'/login');
+  await page.getByLabel('Language',{exact:true}).selectOption('fil');
   await page.getByLabel('Email address').fill('admin@example.test');
   await page.locator('input[name="password"]').fill('fixture-password');
-  await page.getByText('Remember me').click();
-  assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByText('Tandaan Ako').click();
+  await page.getByRole('button',{name:'Mag-login',exact:true}).click();
   await page.waitForURL(app+'/');
-  if (keyboardTest) {
-    await testKeyboard();
-    console.log(`Passed keyboard layout at ${width}×${height} (${touch ? keyboardTest : 'desktop'}).`);
+  await visible(page.getByText('Kabuuang Benta',{exact:true}).first());
+  await checkPages(managementPages,'fil');
+  await page.goto(app+'/products');
+  await page.getByRole('button',{name:'Baguhin ang Presyo',exact:true}).first().click();
+  const priceDialog = page.getByRole('dialog',{name:'Baguhin ang Presyo',exact:true});
+  await visible(priceDialog.getByText('Orihinal na Presyo ng Benta',{exact:true}));
+  await priceDialog.getByLabel('Bagong Presyo ng Benta',{exact:true}).fill('10');
+  await visible(priceDialog.getByText('Posibleng Benta sa Natitirang Stocks',{exact:true}));
+  await priceDialog.getByRole('button',{name:'Kanselahin',exact:true}).click();
+  await priceDialog.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Magdagdag ng Produkto',exact:true}).click();
+  const productDialog = page.getByRole('dialog');
+  await visible(productDialog.getByText('Pinagmulan ng Pera',{exact:true}));
+  const funding = productDialog.locator('select[name="purchase_funding"]');
+  assert.equal(await funding.locator('option[value="personal"]').textContent(),'Abono');
+  await funding.selectOption('personal');
+  await productDialog.getByLabel('Share ng Nag-abono sa Tubo (%)',{exact:true}).fill('50');
+  await visible(productDialog.getByText(/Kabuuang Hatian sa Tubo.*Share ng Bazaar 50%/));
+  await productDialog.getByRole('button',{name:'Kanselahin',exact:true}).click();
+  await page.goto(app+'/bazaars');
+  await page.getByRole('button',{name:'I-delete ang Bazaar',exact:true}).first().click();
+  const deleteDialog = page.getByRole('dialog',{name:'I-delete ang Bazaar',exact:true});
+  await visible(deleteDialog.getByText(/Permanenteng aalisin ang mga order, bayad, gastos, pondo, at stocks/));
+  await deleteDialog.getByRole('button',{name:'Kanselahin',exact:true}).click();
+  await page.goto(app+'/transactions');
+  await visible(page.getByRole('cell',{name:'Order fixture',exact:true}));
+  await visible(page.getByRole('columnheader',{name:'Customer',exact:true}));
+  await visible(page.getByRole('cell',{name:'Hindi pa Bayad',exact:true}));
+  await page.goto(app+'/reports?tab=product-performance&event='+complete);
+  await visible(page.getByRole('heading',{name:'Kita sa Bawat Produkto',exact:true}));
+  await visible(page.getByRole('columnheader',{name:'Gastos sa Nabenta',exact:true}));
+
+  await page.goto(app+'/settings');
+  await page.getByLabel('Wika',{exact:true}).selectOption('en');
+  await page.reload();
+  await visible(page.getByLabel('Language',{exact:true}));
+  assert.equal(await page.getByLabel('Language',{exact:true}).inputValue(),'en');
+  await checkPages(managementPages,'en');
+  console.log('Passed Filipino default, English switching and persistence, public and management pages, translated report labels, and preserved customer names at ' + width + 'px.');
+}
+
+try {
+  if (languageTest) {
+    await testLocalization();
   } else {
-    await testBazaar();
-    console.log('Passed at ' + width + '×' + height + ': fullscreen, product lists, ordering, inventory, finance, Bazaar History, and settings.');
+    await page.goto(app+'/login');
+    await page.getByLabel('Email address').fill('admin@example.test');
+    await page.locator('input[name="password"]').fill('fixture-password');
+    await page.getByText('Remember me').click();
+    assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await page.waitForURL(app+'/');
+    if (keyboardTest) {
+      await testKeyboard();
+      console.log(`Passed keyboard layout at ${width}×${height} (${touch ? keyboardTest : 'desktop'}).`);
+    } else {
+      await testBazaar();
+      console.log('Passed at ' + width + '×' + height + ': fullscreen, product lists, ordering, inventory, finance, Bazaar History, and settings.');
+    }
   }
   assert.deepEqual(errors,[]);
 } finally {

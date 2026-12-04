@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
@@ -17,6 +18,7 @@ import { money } from '../utils/formatCurrency';
 import { groupBy, matches, orderNumber, sumMoney, validSales } from '../utils/calculations';
 
 export default function Customers() {
+  useLanguage();
   const { profile } = useAuth();
   const { events, active } = useBazaar();
   const notify = useToast();
@@ -29,8 +31,8 @@ export default function Customers() {
   const admin = profile.role === 'admin';
   const close = () => setDialog(null);
   const saved = () => { close(); query.reload(); };
-  return <><Header title="Customers" subtitle="Find customer details, order history, and unpaid balances."><button className="button primary" onClick={() => setDialog({ mode:'edit' })}><Plus size={17} /> Add customer</button></Header>
-    <div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Search customer name" /><Select label="Show customers" value={scope} onChange={(event) => setScope(event.target.value)} options={[[ 'active','Active customers' ],['unpaid','Outstanding balance'],['archived','Archived customers'],['all','All customers']]} /></div>
+  return <><Header title={t("Customers")} subtitle={t("Find customer details, order history, and unpaid balances.")}><button className="button primary" onClick={() => setDialog({ mode:'edit' })}><Plus size={17} />{t(" Add customer")}</button></Header>
+    <div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search customer name")} /><Select label={t("Show customers")} value={scope} onChange={(event) => setScope(event.target.value)} options={[[ 'active',t("Active customers") ],['unpaid',t("Outstanding balance")],['archived',t("Archived customers")],['all',t("All customers")]]} /></div>
     <Load query={query}>{(data) => {
       const byCustomer = groupBy(data.sales,'customer_id');
       const payByOrder = groupBy(data.payments,'sale_id');
@@ -51,29 +53,29 @@ export default function Customers() {
         && (scope === 'all' || (scope === 'archived' && customer.archived) || (scope === 'unpaid' && customer.balance > 0) || (scope === 'active' && !customer.archived)));
       const selected = clients.find((customer) => customer.id === dialog?.id);
       const activeOrder = order && data.sales.find((sale) => sale.id === order.id);
-      return <><DataTable rows={visible} empty="No matching customers" columns={[
+      return <><DataTable rows={visible} empty={t("No matching customers")} columns={[
         { key:'name', label:'Customer', render:(item) => <strong>{item.name}</strong> }, { key:'count', label:'Orders' },
         { key:'total', label:'Purchases', render:(item) => money(item.total) }, { key:'paid', label:'Payments', render:(item) => money(item.paid) },
         { key:'balance', label:'Outstanding', render:(item) => <strong className={item.balance > 0 ? 'red-text' : ''}>{money(item.balance)}</strong> },
         { key:'latest', label:'Latest order', render:(item) => dateTime(item.latest) },
-        { key:'actions', label:'Actions', render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>View</button>{(admin || !item.archived) && <button className="text-button" onClick={() => setDialog({ mode:'edit', id:item.id })}>Edit</button>}</div> },
+        { key:'actions', label:'Actions', render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>{t("View")}</button>{(admin || !item.archived) && <button className="text-button" onClick={() => setDialog({ mode:'edit', id:item.id })}>{t("Edit")}</button>}</div> },
       ]} />
-      {dialog?.mode === 'edit' && <FormDialog title={selected ? 'Edit customer' : 'Add customer'} onClose={close} onSubmit={async (form) => {
+      {dialog?.mode === 'edit' && <FormDialog title={selected ? t("Edit customer") : t("Add customer")} onClose={close} onSubmit={async (form) => {
         await saveCustomer({ name:String(form.get('name')).trim(), notes:String(form.get('notes')).trim() }, selected?.id);
         notify(selected ? 'Customer updated.' : 'Customer added.'); saved();
-      }}><Field label="Customer name" full><input name="name" defaultValue={selected?.name} required maxLength={160} /></Field><Field label="Notes" full><textarea name="notes" defaultValue={selected?.notes} maxLength={500} /></Field></FormDialog>}
-      {dialog?.mode === 'archive' && selected && <FormDialog title={selected.archived ? 'Restore customer' : 'Archive customer'} onClose={close} submit="Confirm" onSubmit={async () => { await saveCustomer({ archived:!selected.archived }, selected.id); notify(selected.archived ? 'Customer restored.' : 'Customer archived.'); saved(); }}><p className="full">{selected.archived ? 'This customer will appear in the new-order selector.' : 'This customer will be hidden from the new-order selector. Their order and payment history will remain available.'}</p></FormDialog>}
+      }}><Field label={t("Customer name")} full><input name="name" defaultValue={selected?.name} required maxLength={160} /></Field><Field label="Notes" full><textarea name="notes" defaultValue={selected?.notes} maxLength={500} /></Field></FormDialog>}
+      {dialog?.mode === 'archive' && selected && <FormDialog title={selected.archived ? t("Restore customer") : t("Archive customer")} onClose={close} submit={t("Confirm")} onSubmit={async () => { await saveCustomer({ archived:!selected.archived }, selected.id); notify(selected.archived ? 'Customer restored.' : 'Customer archived.'); saved(); }}><p className="full">{selected.archived ? t("This customer will appear in the new-order selector.") : t("This customer will be hidden from the new-order selector. Their order and payment history will remain available.")}</p></FormDialog>}
       {dialog?.mode === 'view' && selected && !activeOrder && <Dialog title={selected.name} onClose={close} wide>
         <Details entries={[[ 'Registered',dateTime(selected.created_at) ],['Notes',selected.notes || '—'],['Orders',selected.count],
           ['Purchases',money(selected.total)],['Recorded payments',money(selected.paid)],['Total outstanding',money(selected.balance)],
           ['Current bazaar outstanding',money(selected.currentOutstanding)],['Previous bazaar outstanding',money(selected.previousOutstanding)],['Latest order',dateTime(selected.latest)]]} />
-        <h3 className="section-label">Order history</h3><SalesTable orders={selected.orders} compact paymentsByOrder={payByOrder} events={events} onView={(sale) => setOrder({ id:sale.id, mode:'view' })} onPay={(sale) => setOrder({ id:sale.id, mode:'pay' })} />
-        <h3 className="section-label">Imported previous balances</h3>
+        <h3 className="section-label">{t("Order history")}</h3><SalesTable orders={selected.orders} compact paymentsByOrder={payByOrder} events={events} onView={(sale) => setOrder({ id:sale.id, mode:'view' })} onPay={(sale) => setOrder({ id:sale.id, mode:'pay' })} />
+        <h3 className="section-label">{t("Imported previous balances")}</h3>
         <PreviousBalanceTable rows={selected.imports} customers={data.customers} events={events} onAction={setPrevious} />
-        <h3 className="section-label">Payment history</h3><DataTable rows={selected.payments} empty="No payments recorded" columns={[
+        <h3 className="section-label">{t("Payment history")}</h3><DataTable rows={selected.payments} empty={t("No payments recorded")} columns={[
           { key:'order', label:'Source', render:(item) => item.balance_id ? 'Imported balance · ' + dateOnly(item.bazaar_date) : orderNumber(data.sales.find((sale) => sale.id === item.sale_id)) },
           { key:'paid_at', label:'Date', render:(item) => dateTime(item.paid_at) },{ key:'method', label:'Method' },{ key:'amount', label:'Amount', render:(item) => money(item.amount) },{ key:'reference', label:'Reference' },
-        ]} />{admin && <div className="form-actions"><button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? 'Restore customer' : 'Archive customer'}</button></div>}
+        ]} />{admin && <div className="form-actions"><button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? t("Restore customer") : t("Archive customer")}</button></div>}
       </Dialog>}
       {activeOrder && <OrderDetails sale={activeOrder} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={order.mode} onClose={() => setOrder(null)} onSaved={query.reload} />}
       {previous && <PreviousBalanceDialog action={previous} data={data} onClose={() => setPrevious(null)} onChanged={query.reload} />}

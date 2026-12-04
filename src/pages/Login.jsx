@@ -1,3 +1,4 @@
+import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound, Wallet } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -6,8 +7,8 @@ import { useToast } from '../hooks/useToast';
 import { register, requestReset, resendSignupVerification, signIn, signOut, updateAccount, verificationCooldownSeconds, verificationRetryAfter } from '../services/authService';
 import { Field } from '../components/Ui';
 import LoadingSpinner from '../components/LoadingSpinner';
-import loginArtwork from '../assets/login page backround.png';
-import logo from '../assets/LOGO.png';
+import LanguageSelect from '../components/LanguageSelect';
+import logo from '../assets/branding/logo.webp';
 
 const copy = {
   login: { title: 'Welcome back', description: 'Sign in to manage your bazaar.', submit: 'Sign in' },
@@ -54,6 +55,7 @@ async function saveBrowserPassword(email, password) {
 }
 
 export default function Login({ mode = 'login' }) {
+  useLanguage();
   const auth = useAuth();
   const notify = useToast();
   const location = useLocation();
@@ -212,18 +214,18 @@ export default function Login({ mode = 'login' }) {
   }
 
   const feedback = <>
-    {message && <p className="notice success" role="status">{message}</p>}
-    {error && <p className="notice error" role="alert">{error}</p>}
+    {message && <p className="notice success" role="status">{t(message)}</p>}
+    {error && <p className="notice error" role="alert">{translateError(error)}</p>}
   </>;
   const resendButton = <button type="button" className="text-button auth-resend" disabled={busy || resending || resendCoolingDown} aria-busy={resending} onClick={resendVerification}>
-    {resending ? 'Requesting verification email…' : resendSeconds ? `Resend verification email in ${resendSeconds}s` : 'Resend verification email'}
+    {resending ? t("Requesting verification email…") : resendSeconds ? t('Resend verification email in {seconds}s',{ seconds:resendSeconds }) : t("Resend verification email")}
   </button>;
 
-  return <main className="auth-page" style={{ '--login-art': `url("${loginArtwork}")` }}>
+  return <main className="auth-page">
     <section className="auth-form-side"><div className="auth-content">
-      <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
-      <h1>{pendingSignup ? 'Check your email' : copy[mode].title}</h1>
-      <p className="auth-description">{pendingSignup?.email ?? copy[mode].description}</p>
+      <div className="auth-brand"><span className="brand-mark"><img src={logo} width="400" height="267" alt={t("KKC Food Bazaar logo")} /></span></div>
+      <h1>{pendingSignup ? t("Check your email") : t(copy[mode].title)}</h1>
+      <p className="auth-description">{pendingSignup?.email ?? t(copy[mode].description)}</p>
       {pendingSignup ? <div className="auth-form">
         {feedback}
         {resendButton}
@@ -231,33 +233,34 @@ export default function Login({ mode = 'login' }) {
           setPendingSignup(null);
           setMessage('');
           setError('');
-        }}>Use a different email</button>
-        {pendingSignup.status === 'existing' && <p className="auth-switch">Already verified? <Link to="/login" state={{ from, verificationEmail: pendingSignup.email }}>Sign in</Link></p>}
-      </div> : reset && auth.loading ? <LoadingSpinner /> : expired ? <p className="notice error">This link is invalid or expired. Request a new link to set your password.</p> : <form className="auth-form" id={mode + '-form'} name={mode + '-form'} onSubmit={submit} autoComplete="off">
-        {signUp && <Field label="Full Name"><div className="input-icon"><UserRound size={18} /><input name="name" placeholder="Enter your full name" maxLength={120} required /></div></Field>}
+        }}>{t("Use a different email")}</button>
+        {pendingSignup.status === 'existing' && <p className="auth-switch">{t("Already verified? ")}<Link to="/login" state={{ from, verificationEmail: pendingSignup.email }}>{t("Sign in")}</Link></p>}
+      </div> : reset && auth.loading ? <LoadingSpinner /> : expired ? <p className="notice error">{t("This link is invalid or expired. Request a new link to set your password.")}</p> : <form className="auth-form" id={mode + '-form'} name={mode + '-form'} onSubmit={submit} autoComplete="off">
+        {signUp && <Field label={t("Full Name")}><div className="input-icon"><UserRound size={18} /><input name="name" placeholder={t("Enter your full name")} maxLength={120} required /></div></Field>}
         {(login || signUp || forgot) && <Field label="Email address"><div className="input-icon"><Mail size={18} /><input ref={login || signUp ? emailInput : undefined} id={mode + '-email'} type="email" name={signUp ? 'signup_email' : 'email'} value={login ? loginEmail : undefined} onChange={login || (signUp && location.state?.signupError) ? (event) => {
           setLoginEmail(event.target.value);
           setNow(Date.now());
           if (login && rememberMe) saveRememberedEmail(event.target.value);
-        } : undefined} disabled={resending} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Enter your email address" required /></div></Field>}
-        {!forgot && <Field label="Password"><div className="input-icon"><LockKeyhole size={18} /><input ref={login ? passwordInput : undefined} id={mode + '-password'} type={visible ? 'text' : 'password'} name={signUp ? 'signup_password' : 'password'} autoComplete={signUp ? 'new-password' : 'off'} placeholder="Enter your password" minLength={signUp || reset ? 8 : undefined} required /><button type="button" className="icon-button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
-        {signUp && <Field label="Confirm Password"><div className="input-icon"><LockKeyhole size={18} /><input id="signup-confirm-password" type={visible ? 'text' : 'password'} name="signup_confirm" autoComplete="new-password" placeholder="Re-enter your password" minLength={8} required /></div></Field>}
-        {reset && <Field label="Confirm password"><input type="password" name="confirm" minLength={8} placeholder="Re-enter your new password" required /></Field>}
+        } : undefined} disabled={resending} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={t("Enter your email address")} required /></div></Field>}
+        {!forgot && <Field label="Password"><div className="input-icon"><LockKeyhole size={18} /><input ref={login ? passwordInput : undefined} id={mode + '-password'} type={visible ? 'text' : 'password'} name={signUp ? 'signup_password' : 'password'} autoComplete={signUp ? 'new-password' : 'off'} placeholder={t("Enter your password")} minLength={signUp || reset ? 8 : undefined} required /><button type="button" className="icon-button" aria-label={visible ? t("Hide password") : t("Show password")} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div></Field>}
+        {signUp && <Field label={t("Confirm Password")}><div className="input-icon"><LockKeyhole size={18} /><input id="signup-confirm-password" type={visible ? 'text' : 'password'} name="signup_confirm" autoComplete="new-password" placeholder={t("Re-enter your password")} minLength={8} required /></div></Field>}
+        {reset && <Field label={t("Confirm password")}><input type="password" name="confirm" minLength={8} placeholder={t("Re-enter your new password")} required /></Field>}
         {login && <div className="auth-options">
-          <label className="remember-me"><input type="checkbox" name="remember_me" checked={rememberMe} onChange={toggleRememberMe} disabled={busy} /> Remember me</label>
-          <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>
+          <label className="remember-me"><input type="checkbox" name="remember_me" checked={rememberMe} onChange={toggleRememberMe} disabled={busy} />{t(" Remember me")}</label>
+          <Link className="forgot-link" to="/forgot-password">{t("Forgot password?")}</Link>
         </div>}
         {feedback}
         {signUp && location.state?.signupError && resendButton}
-        <button className="button primary" disabled={busy || resending}>{busy ? 'Please wait…' : copy[mode].submit}</button>
+        <button className="button primary" disabled={busy || resending}>{busy ? t("Please wait…") : t(copy[mode].submit)}</button>
       </form>}
-      {login && <p className="auth-switch">Need an account? <Link to="/sign-up" state={{ ...location.state, pendingVerificationEmail: verificationEmail === unverifiedEmail ? unverifiedEmail : '' }}>Sign up</Link></p>}
+      {login && <p className="auth-switch">{t("Need an account? ")}<Link to="/sign-up" state={{ ...location.state, pendingVerificationEmail: verificationEmail === unverifiedEmail ? unverifiedEmail : '' }}>{t("Sign up")}</Link></p>}
       {login && <div className="customer-login-access">
-        <div className="customer-login-divider">For customers</div>
-        <Link className="button secondary customer-balance-link" to="/check-balance"><Wallet size={18} aria-hidden="true" /> Check My Balance</Link>
-        <p>View your purchases and remaining balance. No login required.</p>
+        <div className="customer-login-divider">{t("For customers")}</div>
+        <Link className="button secondary customer-balance-link" to="/check-balance"><Wallet size={18} aria-hidden="true" />{t(" Check My Balance")}</Link>
+        <p>{t("View your purchases and remaining balance. No login required.")}</p>
       </div>}
-      {!login && !pendingSignup && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? 'Request a new link' : 'Back to sign in'}</Link>}
+      {login && <LanguageSelect />}
+      {!login && !pendingSignup && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? t("Request a new link") : t("Back to sign in")}</Link>}
     </div></section>
     <div className="auth-art" aria-hidden="true" />
   </main>;

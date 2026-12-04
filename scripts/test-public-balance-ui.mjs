@@ -7,6 +7,7 @@ const app = process.env.KKC_TEST_APP || 'http://127.0.0.1:4180';
 const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM, headless:true });
 const width = Number(process.env.KKC_UI_WIDTH || 390);
 const context = await browser.newContext({ viewport:{ width,height:850 }, isMobile:width < 600, hasTouch:width < 600 });
+await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 const page = await context.newPage();
 const calls = [];
 const errors = [];

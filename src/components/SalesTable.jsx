@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import DataTable from './DataTable';
 import OrderProducts from './OrderProducts';
 import RowActions from './RowActions';
@@ -26,12 +27,13 @@ function orderColumns({ events, paymentsByOrder, recorders, onView, onPay, compa
     const options = [];
     if (onView) options.push({ label:'View', onSelect:() => onView(row) });
     if (onPay && !row.voided_at && Number(row.balance) > 0) options.push({ label:'Record payment', onSelect:() => onPay(row) });
-    if (actionMenu && options.length) return <RowActions label={'Actions for ' + orderNumber(row)} actions={options} />;
+    if (actionMenu && options.length) return <RowActions label={t("Actions for ") + orderNumber(row)} actions={options} />;
     return <div className="table-actions">{options.map(({ label,onSelect }) =>
-      <button key={label} className="text-button" onClick={onSelect}>{label}</button>)}</div>;
+      <button key={label} className="text-button" onClick={onSelect}>{t(label)}</button>)}</div>;
   } }] : [];
   return [...(compact ? columns.filter((column) => !['quantity','method','recorded_by'].includes(column.key)) : columns), ...actions];
 }
 export default function SalesTable({ orders, empty, ...options }) {
-  return <DataTable rows={orders} columns={orderColumns(options)} empty={empty || 'No transactions found'} />;
+  useLanguage();
+  return <DataTable rows={orders} columns={orderColumns(options)} empty={empty || t("No transactions found")} />;
 }

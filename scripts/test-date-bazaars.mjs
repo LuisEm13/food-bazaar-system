@@ -6,6 +6,8 @@ import { testPublicCustomerBalances } from './test-public-balance-db.mjs';
 import { testRegistrationApproval } from './test-registration-approval-db.mjs';
 import { testUserDeletion } from './test-user-deletion-db.mjs';
 import { testPreviousBazaarBalances } from './test-previous-bazaar-balances-db.mjs';
+import { testProductPerformance } from './test-product-performance-db.mjs';
+import { testProfitSharing } from './test-profit-sharing-db.mjs';
 import { testDbBootstrap } from './test-db-bootstrap.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
@@ -271,7 +273,19 @@ try {
   assert.equal(balanceAfterProfit.gcash,balanceBeforeProfit.gcash+25);
   assert.equal(balanceAfterProfit.available,balanceBeforeProfit.available+75);
   await assert.rejects(postProfit(imported,75,0),/already added/);
-  await assert.rejects(query('update public.previous_bazaar_summaries set reported_profit=80 where id=$1',[imported]),/are fixed/);
+  await assert.rejects(query('update public.previous_bazaar_summaries set reported_profit=80 where id=$1',[imported]),/is fixed/);
+  const postedFunds = () => query(`select id,amount,payment_method,movement_date from public.bazaar_available_funds_ledger
+    where previous_bazaar_id=$1 order by payment_method`,[imported]);
+  const originalPostings = await postedFunds();
+  const correctedImport = await one("update public.previous_bazaar_summaries set event_date='2026-11-16' where id=$1 returning event_date::text",[imported]);
+  assert.equal(correctedImport.event_date,'2026-11-16');
+  await postProfit(imported,50,25);
+  assert.deepEqual(await postedFunds(),originalPostings);
+  assert.deepEqual(await funds(),balanceAfterProfit);
+  assert.deepEqual(await query(`select before_values->>'event_date' as old_date,after_values->>'event_date' as new_date
+    from public.audit_logs where table_name='previous_bazaar_summaries' and record_id=$1 and action='UPDATE'`,[imported]),[
+    { old_date:'2026-11-15',new_date:'2026-11-16' },
+  ]);
   await query("update public.previous_bazaar_summaries set notes='Verified' where id=$1",[imported]);
   const transfer = (id) => query(`insert into public.capital_contributions(contributor,kind,amount,record_date,method,event_id,source_previous_id,source_funding)
     values('Imported capital','transfer',10,'2026-11-30','Cash',$1,$2,'capital')`,[disposable,id]);
@@ -280,6 +294,24 @@ try {
     values('Already transferred','2026-11-20','profit_only',30,30) returning id`)).id;
   await transfer(transferred);
   await assert.rejects(postProfit(transferred,30,0),/already has a capital transfer/);
+  const deletePrevious = (id) => query('select public.delete_previous_bazaar($1)',[id]);
+  await assert.rejects(deletePrevious(transferred),/linked to a capital transfer/);
+  const beforeReversal = await funds();
+  const beforeUnallocated = (await one('select public.bazaar_unallocated_funds()::numeric as total')).total;
+  await deletePrevious(imported);
+  await deletePrevious(imported);
+  assert.equal(await one('select id from public.previous_bazaar_summaries where id=$1',[imported]),undefined);
+  const afterReversal = await funds();
+  assert.deepEqual([afterReversal.cash,afterReversal.gcash],[beforeReversal.cash-50,beforeReversal.gcash-25]);
+  assert.equal(Number((await one('select public.bazaar_unallocated_funds() as total')).total),Number(beforeUnallocated)-75);
+  assert.deepEqual(await query(`select ledger.payment_method,adjustment.cash_delta,adjustment.gcash_delta,ledger.previous_bazaar_id
+    from public.bazaar_available_funds_ledger ledger join public.bazaar_funds_adjustments adjustment on adjustment.reversed_deposit_id=ledger.id
+    where ledger.id in ($1,$2) order by ledger.payment_method`,originalPostings.map((row) => row.id)),[
+    {payment_method:'Cash',cash_delta:'-50.00',gcash_delta:'0.00',previous_bazaar_id:null},
+    {payment_method:'GCash',cash_delta:'0.00',gcash_delta:'-25.00',previous_bazaar_id:null},
+  ]);
+  assert.equal((await one(`select before_values->>'event_date' as event_date from public.audit_logs
+    where table_name='previous_bazaar_summaries' and record_id=$1 and action='DELETE'`,[imported])).event_date,'2026-11-16');
   const loss = (await one(`insert into public.previous_bazaar_summaries(name,event_date,recording_method,reported_profit)
     values('Loss','2026-11-20','profit_only',-5) returning id`)).id;
   await assert.rejects(postProfit(loss,0,0),/Only positive net profit/);
@@ -290,7 +322,19 @@ try {
     await db.exec('reset role');
     await query("update public.bazaar_opening_funds set effective_date=(now() at time zone 'Asia/Manila')::date where event_id is null");
     await db.exec('set role authenticated');
+    await db.exec('savepoint opening_cutoff_check');
     await assert.rejects(postProfit(sameDay,25,0),/after the opening balance date/);
+    await db.exec('rollback to savepoint opening_cutoff_check');
+    await db.exec('reset role');
+    await query(`insert into public.bazaar_available_funds_ledger(kind,amount,recorded_by,payment_method,movement_date,previous_bazaar_id)
+      values ('deposit',25,$1,'Cash','2026-11-21',$2)`,[admin,sameDay]);
+    await db.exec('set role authenticated');
+    await db.exec('savepoint original_posting_date_check');
+    await assert.rejects(query("update public.previous_bazaar_summaries set event_date='2026-11-22' where id=$1",[sameDay]),/on or before the profit deposit date/);
+    await db.exec('rollback to savepoint original_posting_date_check');
+    const openingCash = (await funds()).cash;
+    await deletePrevious(sameDay);
+    assert.equal((await funds()).cash,openingCash-25);
   } finally {
     await db.exec('rollback');
   }
@@ -306,7 +350,9 @@ try {
   await query("update public.profiles set active=true,approval_status='approved',role='staff' where id=$1",[unverified]);
   await db.exec('set role authenticated');
   await assert.rejects(deleteBazaar(disposable),/Access denied/);
+  await assert.rejects(deletePrevious(transferred),/Access denied/);
   await assert.rejects(postProfit(imported,50,25),/Access denied/);
+  assert.deepEqual(await query("update public.previous_bazaar_summaries set event_date='2026-11-14' where id=$1 returning id",[transferred]),[]);
 
   await testPublicCustomerBalances(db, admin);
   await testRegistrationApproval(db, admin);
@@ -332,6 +378,8 @@ try {
   await query("select set_config('request.jwt.claim.sub',$1,false)",[unverified]);
   assert.deepEqual(await query('select event from realtime.messages'),[]);
   await db.exec('reset role');
+  await testProductPerformance(db,admin,unverified,finalStockEvent);
+  await testProfitSharing(db,admin,unverified);
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useData } from '../hooks/useData';
@@ -31,6 +32,7 @@ function paymentPreview(targets, paidAmount) {
 }
 
 function BalanceForm({ row, customers, onClose, onSave }) {
+  useLanguage();
   const previous = useData(listPreviousBazaars);
   const [id] = useState(() => row?.id ?? crypto.randomUUID());
   const [customer, setCustomer] = useState(() => customers.find((person) => person.id === row?.customer_id));
@@ -58,38 +60,39 @@ function BalanceForm({ row, customers, onClose, onSave }) {
     onSave(row ? 'Previous balance updated.' : 'Previous balance saved.');
   }
 
-  return <FormDialog title={row ? 'Edit Previous Balance' : 'Add Previous Balance'} onClose={onClose}
-    onSubmit={submit} submit={row ? 'Confirm Correction' : 'Save Previous Balance'}>
-    {row ? <p className="notice full">{customer?.name} · {money(row.collected)} collected since entry</p> : <>
-      <Select label="Customer record" value={customerMode} options={[[ 'existing','Existing customer' ],['new','Create new customer']]}
+  return <FormDialog title={row ? t("Edit Previous Balance") : t("Add Previous Balance")} onClose={onClose}
+    onSubmit={submit} submit={row ? t("Confirm Correction") : t("Save Previous Balance")}>
+    {row ? <p className="notice full">{customer?.name} · {money(row.collected)}{t(" collected since entry")}</p> : <>
+      <Select label={t("Customer record")} value={customerMode} options={[[ 'existing',t("Existing customer") ],['new',t("Create new customer")]]}
         onChange={(event) => { setCustomerMode(event.target.value); setCustomer(undefined); setName(''); }} />
-      {customerMode === 'new' ? <Field label="New customer name"><input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></Field> :
+      {customerMode === 'new' ? <Field label={t("New customer name")}><input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></Field> :
         <CustomerName customers={customers} value={name} onType={(value) => { setName(value); setCustomer(undefined); }}
           onSelect={(person) => { setCustomer(person); setName(person.name); }} />}
     </>}
     <div className="full">
       <Load query={previous}>{(bazaars) => <>
-        <Select label="Previous Bazaar" empty={row ? 'Keep original bazaar · ' + dateOnly(row.bazaar_date) : 'Select a previous bazaar'}
+        <Select label={t("Previous Bazaar")} empty={row ? t("Keep original bazaar · ") + dateOnly(row.bazaar_date) : t("Select a previous bazaar")}
           options={bazaars.map((bazaar) => [bazaar.id,bazaar.name + ' · ' + dateOnly(bazaar.id === row?.previous_bazaar_id ? row.bazaar_date : bazaar.event_date)])}
           value={previousId} disabled={Number(row?.collected) > 0} required={!row} onChange={(event) => setPreviousId(event.target.value)} />
-        {!row && !bazaars.length && <p className="muted">Add a Previous Bazaar in Bazaar History first.</p>}
+        {!row && !bazaars.length && <p className="muted">{t("Add a Previous Bazaar in Bazaar History first.")}</p>}
       </>}</Load>
     </div>
-    <Select label="Amount details" value={detailed ? 'detailed' : 'opening'}
-      options={[[ 'opening','Outstanding balance only' ],['detailed','Original amount and previously paid']]}
+    <Select label={t("Amount details")} value={detailed ? 'detailed' : 'opening'}
+      options={[[ 'opening',t("Outstanding balance only") ],['detailed',t("Original amount and previously paid")]]}
       onChange={(event) => setDetailed(event.target.value === 'detailed')} />
     {detailed ? <>
-      <Field label="Original amount (PHP)"><input {...moneyInput} value={original} onChange={(event) => setOriginal(event.target.value)} /></Field>
-      <Field label="Previously paid (PHP)"><input {...moneyInput} value={previouslyPaid} onChange={(event) => setPreviouslyPaid(event.target.value)} /></Field>
-      <p className="notice full">Opening receivable <strong>{money(calculated)}</strong></p>
-    </> : <Field label="Outstanding at entry (PHP)"><input {...moneyInput} min="0.01" value={opening} onChange={(event) => setOpening(event.target.value)} /></Field>}
-    <Field label="Private notes (optional)" full><textarea name="notes" maxLength={500} defaultValue={row?.notes} /></Field>
-    <Field label="Purchased items shown on Check My Balance (optional)" full><textarea name="items" maxLength={300} defaultValue={row?.purchased_items} /></Field>
-    {row && <Field label="Correction reason" full><textarea name="reason" maxLength={500} required /></Field>}
+      <Field label={t("Original amount (PHP)")}><input {...moneyInput} value={original} onChange={(event) => setOriginal(event.target.value)} /></Field>
+      <Field label={t("Previously paid (PHP)")}><input {...moneyInput} value={previouslyPaid} onChange={(event) => setPreviouslyPaid(event.target.value)} /></Field>
+      <p className="notice full">{t("Opening receivable ")}<strong>{money(calculated)}</strong></p>
+    </> : <Field label={t("Outstanding at entry (PHP)")}><input {...moneyInput} min="0.01" value={opening} onChange={(event) => setOpening(event.target.value)} /></Field>}
+    <Field label={t("Private notes (optional)")} full><textarea name="notes" maxLength={500} defaultValue={row?.notes} /></Field>
+    <Field label={t("Purchased items shown on Check My Balance (optional)")} full><textarea name="items" maxLength={300} defaultValue={row?.purchased_items} /></Field>
+    {row && <Field label={t("Correction reason")} full><textarea name="reason" maxLength={500} required /></Field>}
   </FormDialog>;
 }
 
 function PreviousPayment({ row, balances, name, onClose, onSave }) {
+  useLanguage();
   const [request] = useState(() => crypto.randomUUID());
   const [initialTime] = useState(() => localTime());
   const [paidAt, setPaidAt] = useState(initialTime);
@@ -111,15 +114,15 @@ function PreviousPayment({ row, balances, name, onClose, onSave }) {
     onSave('Previous balance payment recorded.');
   }
 
-  return <FormDialog title="Record Previous Balance Payment" onClose={onClose} onSubmit={submit} submit="Confirm Payment">
-    <p className="notice full">{name} · Eligible outstanding balance {money(limit)}</p>
-    <Select label="Apply payment to" value={mode} onChange={(event) => setMode(event.target.value)}
-      options={[[ 'single','Selected previous balance' ],['oldest','Oldest imported balances first']]} />
-    <Field label="Amount (PHP)"><input {...moneyInput} min="0.01" max={Math.min(limit,maxMoney)} value={paidAmount} onChange={(event) => setPaidAmount(event.target.value)} /></Field>
+  return <FormDialog title={t("Record Previous Balance Payment")} onClose={onClose} onSubmit={submit} submit={t("Confirm Payment")}>
+    <p className="notice full">{name}{t(" · Eligible outstanding balance ")}{money(limit)}</p>
+    <Select label={t("Apply payment to")} value={mode} onChange={(event) => setMode(event.target.value)}
+      options={[[ 'single',t("Selected previous balance") ],['oldest',t("Oldest imported balances first")]]} />
+    <Field label={t("Amount (PHP)")}><input {...moneyInput} min="0.01" max={Math.min(limit,maxMoney)} value={paidAmount} onChange={(event) => setPaidAmount(event.target.value)} /></Field>
     <PaymentDetailsFields>
-      <Field label="Date and time (Manila)"><input type="datetime-local" value={paidAt} onChange={(event) => setPaidAt(event.target.value)} max={localTime()} required /></Field>
+      <Field label={t("Date and time (Manila)")}><input type="datetime-local" value={paidAt} onChange={(event) => setPaidAt(event.target.value)} max={localTime()} required /></Field>
     </PaymentDetailsFields>
-    <div className="full"><h3 className="section-label">Payment allocation preview</h3><DataTable rows={preview} empty="Enter an amount and payment date" columns={[
+    <div className="full"><h3 className="section-label">{t("Payment allocation preview")}</h3><DataTable rows={preview} empty={t("Enter an amount and payment date")} columns={[
       { key:'date', label:'Original bazaar date', render:(entry) => dateOnly(entry.date) },
       { key:'amount', label:'Apply', render:(entry) => money(entry.amount) },
       { key:'left', label:'Remaining', render:(entry) => money(entry.left) },
@@ -128,9 +131,10 @@ function PreviousPayment({ row, balances, name, onClose, onSave }) {
 }
 
 export function PreviousBalanceTable({ rows, customers, events, onAction, actionMenu }) {
+  useLanguage();
   const admin = useAuth().profile.role === 'admin';
   const names = indexBy(customers);
-  return <DataTable rows={rows} empty="No matching imported previous balances" columns={[
+  return <DataTable rows={rows} empty={t("No matching imported previous balances")} columns={[
     { key:'customer', label:'Customer', render:(row) => names.get(row.customer_id)?.name },
     { key:'bazaar_date', label:'Original bazaar date', render:(row) => dateOnly(row.bazaar_date) },
     { key:'event', label:'Recorded bazaar', render:(row) => row.previous_bazaar_name || events.find((event) => event.id === row.event_id)?.name || 'Historical date' },
@@ -147,15 +151,16 @@ export function PreviousBalanceTable({ rows, customers, events, onAction, action
         actions.push({ label:'Edit', onSelect:select('edit') });
         if (Number(row.collected) === 0) actions.push({ label:'Void', onSelect:select('void'), danger:true });
       }
-      if (actionMenu) return <RowActions label={'Actions for ' + (names.get(row.customer_id)?.name ?? 'previous balance') + ' · ' + dateOnly(row.bazaar_date)} actions={actions} />;
+      if (actionMenu) return <RowActions label={t("Actions for ") + (names.get(row.customer_id)?.name ?? t("previous balance")) + ' · ' + dateOnly(row.bazaar_date)} actions={actions} />;
       return <div className="table-actions">{actions.map(({ label,onSelect,danger }) => (
-        <button key={label} className={danger ? 'text-button red-text' : 'text-button'} onClick={onSelect}>{label}</button>
+        <button key={label} className={danger ? 'text-button red-text' : 'text-button'} onClick={onSelect}>{t(label)}</button>
       ))}</div>;
     } },
   ]} />;
 }
 
 export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
+  useLanguage();
   const admin = useAuth().profile.role === 'admin';
   const notify = useToast();
   const row = data.previousBalances.find((entry) => entry.id === action.id);
@@ -166,13 +171,13 @@ export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
   }
   if (!row) return null;
   if (admin && action.mode === 'pay') return <PreviousPayment row={row} balances={data.previousBalances} name={name} onClose={onClose} onSave={saved} />;
-  if (admin && action.mode === 'void') return <FormDialog title="Void Previous Balance" onClose={onClose} submit="Confirm Void" danger
+  if (admin && action.mode === 'void') return <FormDialog title={t("Void Previous Balance")} onClose={onClose} submit={t("Confirm Void")} danger
     onSubmit={async (form) => { await voidPreviousBalance(row.id, String(form.get('reason')).trim()); saved('Previous balance voided.'); }}>
     <p className="notice full">{name} · {dateOnly(row.bazaar_date)} · {money(row.balance)}</p>
-    <Field label="Void reason" full><textarea name="reason" maxLength={500} required /></Field>
+    <Field label={t("Void reason")} full><textarea name="reason" maxLength={500} required /></Field>
   </FormDialog>;
   if (action.mode !== 'history') return null;
-  return <Dialog title="Previous Balance Payment History" onClose={onClose} wide>
+  return <Dialog title={t("Previous Balance Payment History")} onClose={onClose} wide>
     <Details entries={[
       ['Customer',name], ...(row.previous_bazaar_name ? [['Previous Bazaar',row.previous_bazaar_name]] : []),
       ['Original bazaar date',dateOnly(row.bazaar_date)], ['Entered at',dateTime(row.created_at)],
@@ -183,7 +188,7 @@ export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
       ['Purchased items',row.purchased_items || '—'], ['Private notes',row.notes || '—'],
       ['Correction or void reason',row.correction_reason || '—'],
     ]} />
-    <DataTable rows={data.previousCollections.filter((entry) => entry.balance_id === row.id)} empty="No payments recorded since entry" columns={[
+    <DataTable rows={data.previousCollections.filter((entry) => entry.balance_id === row.id)} empty={t("No payments recorded since entry")} columns={[
       { key:'paid_at', label:'Collected at', render:(entry) => dateTime(entry.paid_at) },
       { key:'amount', label:'Amount', render:(entry) => money(entry.amount) },
       { key:'method', label:'Payment method' }, { key:'reference', label:'Reference' },

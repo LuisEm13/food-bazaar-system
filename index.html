@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-PH">
+<html lang="fil-PH">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -77,14 +77,14 @@
     <div id="startup-splash">
       <div class="startup-center">
         <img class="startup-logo" src="/logo-favicon.png?v=2" alt="KKC Food Bazaar" width="128" height="128" fetchpriority="high" />
-        <div class="startup-loading" role="status" aria-label="Loading KKC Food Bazaar"></div>
+        <div class="startup-loading" role="status" aria-label="Naglo-load ang KKC Food Bazaar"></div>
         <div id="startup-failure" hidden>
-          <p class="startup-message" role="alert">KKC Food Bazaar couldn’t load. Check your connection and try again.</p>
-          <button class="startup-retry" type="button">Reload page</button>
+          <p class="startup-message" role="alert">Hindi ma-load ang KKC Food Bazaar. Tingnan ang koneksyon at subukan ulit.</p>
+          <button class="startup-retry" type="button">I-reload ang Page</button>
         </div>
-        <noscript><p class="startup-message">Enable JavaScript and reload to open KKC Food Bazaar.</p></noscript>
+        <noscript><p class="startup-message">I-enable ang JavaScript at i-reload para mabuksan ang KKC Food Bazaar.</p></noscript>
       </div>
-      <p class="startup-footer">Powered by <strong>KKC Food Bazaar</strong></p>
+      <p class="startup-footer"><span>Gawa ng</span> <strong>KKC Food Bazaar</strong></p>
     </div>
     <div id="root" inert></div>
     <script>
@@ -93,6 +93,15 @@
         const loading = splash.querySelector('.startup-loading');
         const failure = document.getElementById('startup-failure');
         const retry = failure.querySelector('button');
+        try {
+          if (window.localStorage.getItem('kkc-language') === 'en') {
+            document.documentElement.lang = 'en-PH';
+            loading.setAttribute('aria-label', 'Loading KKC Food Bazaar');
+            failure.querySelector('.startup-message').textContent = 'KKC Food Bazaar couldn’t load. Check your connection and try again.';
+            retry.textContent = 'Reload page';
+            splash.querySelector('.startup-footer span').textContent = 'Powered by';
+          }
+        } catch { /* The default splash works without browser storage. */ }
 
         function showFailure() {
           window.clearTimeout(deadline);

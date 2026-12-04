@@ -1,36 +1,48 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { Field, Select } from './Ui';
 import { day } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { methods } from '../utils/calculations';
 
-export function AdvanceDetails({ record, purchase = false }) {
+export function AdvanceDetails({ record, purchase = false, productAdvance = false }) {
+  useLanguage();
   return <>
-    <Field label="Contributor name"><input name="advance_contributor" defaultValue={record?.advance_contributor} maxLength={160} required /></Field>
+    <Field label={t(productAdvance ? 'Name of person who advanced funds' : 'Contributor name')}><input name="advance_contributor" defaultValue={record?.advance_contributor} maxLength={160} required /></Field>
     {purchase && <>
-      <Field label="Date of purchase"><input type="date" name="advance_date" defaultValue={day()} max={day()} required /></Field>
-      <Field label="Product or purchase description (optional)" full><input name="advance_description" maxLength={500} placeholder="Defaults to the product name" /></Field>
+      <Field label={t("Date of purchase")}><input type="date" name="advance_date" defaultValue={day()} max={day()} required /></Field>
+      <Field label={t("Product or purchase description (optional)")} full><input name="advance_description" maxLength={500} placeholder={t("Defaults to the product name")} /></Field>
     </>}
-    <Field label="Abono notes (optional)" full><textarea name="advance_notes" maxLength={500} defaultValue={record?.advance_notes} /></Field>
+    <Field label={t("Abono notes (optional)")} full><textarea name="advance_notes" maxLength={500} defaultValue={record?.advance_notes} /></Field>
   </>;
 }
 
 export default function PurchaseFunding({ total, events, eventId, showEvent = false, requiresEvent = false, lockedEvent = false }) {
+  useLanguage();
   const [funding,setFunding] = useState('bazaar');
+  const [percentage,setPercentage] = useState('0');
+  const [selectedEvent,setSelectedEvent] = useState(null);
   const personal = funding === 'personal';
+  const canShare = events.some((event) => event.id === (selectedEvent ?? eventId) && event.inventory_isolated);
+  const rate = Number(percentage);
   return <>
-    <Select label="Funding source" name="purchase_funding" value={funding} options={[
-      ['bazaar','Bazaar Funds'],...(!lockedEvent || eventId ? [['personal','Personal Advance / Abono']] : []),
+    <Select label={t("Funding source")} name="purchase_funding" value={funding} options={[
+      ['bazaar',t("Bazaar Funds")],...(!lockedEvent || eventId ? [['personal',t("Personal Advance / Abono")]] : []),
     ]} onChange={(event) => setFunding(event.target.value)} />
-    {lockedEvent ? <input type="hidden" name="purchase_event" value={eventId || ''} /> : (personal || showEvent) && <Select label="Bazaar date" name="purchase_event" empty="Choose bazaar" options={events.map((event) => [event.id,event.name])} defaultValue={eventId || ''} required={personal || requiresEvent} />}
+    {lockedEvent ? <input type="hidden" name="purchase_event" value={eventId || ''} /> : (personal || showEvent) && <Select label={t("Bazaar date")} name="purchase_event" empty={t("Choose bazaar")} options={events.map((event) => [event.id,event.name])} value={selectedEvent ?? eventId ?? ''} onChange={(event) => { setSelectedEvent(event.target.value); setPercentage('0'); }} required={personal || requiresEvent} />}
     {!personal && <>
-      <Select label="Purchase payment method" name="purchase_method" options={methods} defaultValue="Cash" required />
-      <Field label="Purchase date"><input type="date" name="purchase_date" defaultValue={day()} max={day()} required /></Field>
+      <Select label={t("Purchase payment method")} name="purchase_method" translateOptions options={methods} defaultValue="Cash" required />
+      <Field label={t("Purchase date")}><input type="date" name="purchase_date" defaultValue={day()} max={day()} required /></Field>
     </>}
     {personal && <>
-      <Field label="Total amount advanced" full><input value={total == null ? '—' : money(total)} readOnly /></Field>
-      <AdvanceDetails purchase />
-      <Field label="Receipt (optional)" full><input name="advance_receipt" type="file" accept="image/png,image/jpeg,image/webp" /></Field>
+      <Field label={t("Original advance")} full><input value={total == null ? '—' : money(total)} readOnly /></Field>
+      <AdvanceDetails purchase productAdvance />
+      {canShare && <div className="purchase-summary full">
+        <Field label={t("Contributor profit share (%)")}><input name="profit_share_percentage" type="number" min="0" max="100" step="0.01" value={percentage} onChange={(event) => setPercentage(event.target.value)} required /></Field>
+        {rate >= 0 && rate <= 100 && <p>{t('Profit split')} · {t('Contributor share')} {rate}% · {t('Bazaar share')} {Math.round((100-rate)*100)/100}%</p>}
+        {rate > 0 && <label className="configuration-choice"><input type="checkbox" name="confirm_product_share" required />{t('Apply this share to the actual profit of this product for this bazaar.')}</label>}
+      </div>}
+      <Field label={t("Receipt (optional)")} full><input name="advance_receipt" type="file" accept="image/png,image/jpeg,image/webp" /></Field>
     </>}
   </>;
 }

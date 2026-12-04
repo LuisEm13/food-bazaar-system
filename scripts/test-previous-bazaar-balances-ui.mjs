@@ -8,6 +8,7 @@ const app = process.env.KKC_TEST_APP || 'http://127.0.0.1:4180';
 const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM, headless:true });
 const width = Number(process.env.KKC_UI_WIDTH || 1280);
 const context = await browser.newContext({ viewport:{ width,height:900 }, isMobile:width < 600, hasTouch:width < 600 });
+await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 const stamp = '2022-11-03T00:00:00Z';
 const profile = { id:randomUUID(),display_name:'Fixture Admin',account_email:'admin@example.test',
   email_confirmed_at:stamp,active:true,approval_status:'approved',role:'admin' };
@@ -199,7 +200,7 @@ try {
   assert.equal(await addCustomer.getByLabel('Contact number').count(),0);
   await page.goto(app + '/bazaars');
   await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
-  await page.getByRole('heading',{ name:summary.name,exact:true }).waitFor();
+  await page.getByRole('heading',{ name:'Nov 1, 2022',exact:true }).waitFor();
   assert.equal(await page.getByRole('heading',{ name:'Imported Previous Balances' }).count(),0);
   await page.getByRole('button',{ name:'View Bazaar Details',exact:true }).click();
   const bazaarDetails = page.getByRole('dialog');

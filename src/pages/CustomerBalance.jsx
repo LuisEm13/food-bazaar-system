@@ -1,8 +1,8 @@
+import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import loginArtwork from '../assets/login page backround.png';
-import logo from '../assets/LOGO.png';
+import logo from '../assets/branding/logo.webp';
 import { Details } from '../components/Ui';
 import { getCustomerBalance, searchCustomerBalances } from '../services/publicBalanceService';
 import { money, number } from '../utils/formatCurrency';
@@ -16,7 +16,8 @@ const filters = [
 ];
 
 function PaymentStatus({ status }) {
-  return <span className={'customer-payment-status ' + status}>{statuses[status]}</span>;
+  useLanguage();
+  return <span className={'customer-payment-status ' + status}>{t(statuses[status])}</span>;
 }
 
 function Totals({ record }) {
@@ -28,15 +29,17 @@ function Totals({ record }) {
 }
 
 function HistoryTable({ caption, columns, rows }) {
+  useLanguage();
   return <table className="customer-history-table" aria-label={caption}>
-    <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+    <thead><tr>{columns.map((column) => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={index}>
-      {row.map((cell, column) => <td key={column}><span aria-hidden="true" className="customer-cell-label">{columns[column]}</span>{cell}</td>)}
+      {row.map((cell, column) => <td key={column}><span aria-hidden="true" className="customer-cell-label">{t(columns[column])}</span>{cell}</td>)}
     </tr>)}</tbody>
   </table>;
 }
 
 function BalanceDetails({ balance, onRefresh, onClear }) {
+  useLanguage();
   const [filter, setFilter] = useState('all');
   const visible = (event) => filter === 'all' || (filter === 'paid' ? event.status === 'paid' : event.status !== 'paid');
   const events = balance.events.filter(visible);
@@ -47,16 +50,16 @@ function BalanceDetails({ balance, onRefresh, onClear }) {
         <h2 id="customer-summary-name">{balance.name}</h2>
         <PaymentStatus status={balance.status} />
       </div>
-      <div className="customer-balance-amount"><span><Wallet size={18} aria-hidden="true" /> Remaining balance</span><strong>{money(balance.balance)}</strong></div>
+      <div className="customer-balance-amount"><span><Wallet size={18} aria-hidden="true" />{t(" Remaining balance")}</span><strong>{money(balance.balance)}</strong></div>
       <Details entries={[[ 'Total recorded purchases',money(balance.total) ],[ 'Paid on recorded purchases',money(balance.paid) ]]} />
-      {balance.status === 'paid' && <p className="notice success">You have no outstanding balance. Thank you for supporting our food bazaar!</p>}
+      {balance.status === 'paid' && <p className="notice success">{t("You have no outstanding balance. Thank you for supporting our food bazaar!")}</p>}
       <div className="actions wrap">
-        <button type="button" className="button secondary" onClick={onRefresh}><RefreshCw size={16} aria-hidden="true" /> Refresh Balance</button>
-        <button type="button" className="button secondary" onClick={onClear}><Search size={16} aria-hidden="true" /> Search Another Name</button>
+        <button type="button" className="button secondary" onClick={onRefresh}><RefreshCw size={16} aria-hidden="true" />{t(" Refresh Balance")}</button>
+        <button type="button" className="button secondary" onClick={onClear}><Search size={16} aria-hidden="true" />{t(" Search Another Name")}</button>
       </div>
     </section>
     {historical.length > 0 && <section className="customer-history" aria-labelledby="previous-balances">
-      <h2 id="previous-balances">Previous Bazaar Balances</h2>
+      <h2 id="previous-balances">{t("Previous Bazaar Balances")}</h2>
       {historical.some(visible) ? historical.filter(visible).map((entry, index) => (
         <details className="customer-event" key={entry.event_date + ':' + index} open={index === 0 || undefined}>
           <summary><strong>{dateOnly(entry.event_date)}</strong><PaymentStatus status={entry.status} /><ChevronDown size={18} aria-hidden="true" /></summary>
@@ -69,44 +72,45 @@ function BalanceDetails({ balance, onRefresh, onClear }) {
             ]} />
           </div>
         </details>
-      )) : <p className="customer-empty">No previous balances match this filter.</p>}
+      )) : <p className="customer-empty">{t("No previous balances match this filter.")}</p>}
     </section>}
     <section className="customer-history" aria-labelledby="purchase-history">
       <div className="customer-history-heading">
-        <h2 id="purchase-history">Purchase History</h2>
-        <select aria-label="Filter bazaar events" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          {filters.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+        <h2 id="purchase-history">{t("Purchase History")}</h2>
+        <select aria-label={t("Filter bazaar events")} value={filter} onChange={(event) => setFilter(event.target.value)}>
+          {filters.map(([value,label]) => <option key={value} value={value}>{t(label)}</option>)}
         </select>
       </div>
       {events.length ? events.map((event, index) => <details className="customer-event" key={event.event_date + ':' + index} open={index === 0 || undefined}>
         <summary><strong>{dateOnly(event.event_date)}</strong><PaymentStatus status={event.status} /><ChevronDown size={18} aria-hidden="true" /></summary>
         <div className="customer-event-body">
           <Totals record={event} />
-          {event.items.length ? <HistoryTable caption={'Items purchased at the ' + dateOnly(event.event_date) + ' bazaar'}
+          {event.items.length ? <HistoryTable caption={t('Items purchased at the {date} bazaar',{ date:dateOnly(event.event_date) })}
             columns={['Product','Quantity','Unit price','Subtotal']}
             rows={event.items.map((item) => [item.product_name,number(item.quantity),money(item.unit_price),money(item.subtotal)])} />
-            : <p className="muted">No item details were recorded for this bazaar.</p>}
+            : <p className="muted">{t("No item details were recorded for this bazaar.")}</p>}
         </div>
-      </details>) : <p className="customer-empty">{balance.events.length ? 'No bazaar events match this filter.' : 'No purchases have been recorded.'}</p>}
+      </details>) : <p className="customer-empty">{balance.events.length ? t("No bazaar events match this filter.") : t("No purchases have been recorded.")}</p>}
     </section>
     <section className="customer-history" aria-labelledby="payment-history">
-      <h2 id="payment-history">Payment History</h2>
+      <h2 id="payment-history">{t("Payment History")}</h2>
       {balance.payments.length ? <HistoryTable caption="Recorded payments and refunds"
         columns={['Payment date','Bazaar date','Amount','Method']}
-        rows={balance.payments.map((payment) => [dateTime(payment.paid_at),dateOnly(payment.event_date) + (payment.historical ? ' (previous balance)' : ''),
-          money(payment.amount) + (payment.amount < 0 ? ' (refund)' : ''),payment.method || '—'])} />
-        : <p className="customer-empty">No payments have been recorded.</p>}
+        rows={balance.payments.map((payment) => [dateTime(payment.paid_at),dateOnly(payment.event_date) + (payment.historical ? ' (' + t('previous balance') + ')' : ''),
+          money(payment.amount) + (payment.amount < 0 ? ' (' + t('refund') + ')' : ''),payment.method || '—'])} />
+        : <p className="customer-empty">{t("No payments have been recorded.")}</p>}
     </section>
   </>;
 }
 
 function Skeleton({ message, detail = false }) {
   return <div className={'customer-skeleton' + (detail ? ' customer-skeleton-detail' : '')} role="status">
-    <span>{message}</span><i aria-hidden="true" /><i aria-hidden="true" />
+    <span>{t(message)}</span><i aria-hidden="true" /><i aria-hidden="true" />
   </div>;
 }
 
 export default function CustomerBalance() {
+  useLanguage();
   const input = useRef(null);
   const [name, setName] = useState('');
   const [search, setSearch] = useState(null);
@@ -169,20 +173,20 @@ export default function CustomerBalance() {
     setRefresh((attempt) => attempt + 1);
   }
 
-  return <main className="auth-page customer-balance-page" style={{ '--login-art':'url("' + loginArtwork + '")' }}>
+  return <main className="auth-page customer-balance-page">
     <section className="auth-form-side customer-balance-card">
-      <Link className="back-link" to="/login"><ArrowLeft size={16} aria-hidden="true" /> Back to Login</Link>
+      <Link className="back-link" to="/login"><ArrowLeft size={16} aria-hidden="true" />{t(" Back to Login")}</Link>
       <header className="customer-balance-header">
-        <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
-        <h1>Check Your Balance</h1>
-        <p className="auth-description">Search your name to view your purchases and remaining balance.</p>
+        <div className="auth-brand"><span className="brand-mark"><img src={logo} width="400" height="267" alt={t("KKC Food Bazaar logo")} /></span></div>
+        <h1>{t("Check Your Balance")}</h1>
+        <p className="auth-description">{t("Search your name to view your purchases and remaining balance.")}</p>
       </header>
-      <section className="customer-search" aria-label="Customer search" data-keyboard-autocomplete>
-        <label htmlFor="customer-name">Your name</label>
+      <section className="customer-search" aria-label={t("Customer search")} data-keyboard-autocomplete>
+        <label htmlFor="customer-name">{t("Your name")}</label>
         <div className="input-icon customer-search-input">
           <Search size={18} aria-hidden="true" />
           <input ref={input} id="customer-name" value={name} maxLength={160} autoComplete="off"
-            placeholder="Search your name..." onChange={(event) => updateName(event.target.value)}
+            placeholder={t("Search your name...")} onChange={(event) => updateName(event.target.value)}
             onFocus={() => setSuggestionsOpen(true)} onKeyDown={(event) => {
               if (event.key === 'Escape') setSuggestionsOpen(false);
               if (event.key === 'ArrowDown' && canSearch && suggestionsOpen && matches?.length) {
@@ -190,27 +194,27 @@ export default function CustomerBalance() {
                 document.getElementById('customer-suggestion-first')?.focus();
               }
             }} />
-          {name && <button type="button" className="icon-button" aria-label="Clear search" onClick={clear}><X size={18} aria-hidden="true" /></button>}
+          {name && <button type="button" className="icon-button" aria-label={t("Clear search")} onClick={clear}><X size={18} aria-hidden="true" /></button>}
         </div>
-        {canSearch && suggestionsOpen && (!search ? <Skeleton message="Searching for customers…" /> : search.error ?
-          <div className="customer-search-feedback"><p className="notice error" role="alert">{search.error}</p>
-            <button type="button" className="text-button" onClick={() => { setSearch(null); setSearchAttempt((attempt) => attempt + 1); }}>Try again</button>
-          </div> : matches.length ? <ul className="customer-suggestions" aria-label="Matching customers" onKeyDown={(event) => {
+        {canSearch && suggestionsOpen && (!search ? <Skeleton message={t("Searching for customers…")} /> : search.error ?
+          <div className="customer-search-feedback"><p className="notice error" role="alert">{translateError(search.error)}</p>
+            <button type="button" className="text-button" onClick={() => { setSearch(null); setSearchAttempt((attempt) => attempt + 1); }}>{t("Try again")}</button>
+          </div> : matches.length ? <ul className="customer-suggestions" aria-label={t("Matching customers")} onKeyDown={(event) => {
             if (event.key === 'Escape') { input.current?.focus(); setSuggestionsOpen(false); }
           }}>{matches.map((match,index) => <li key={match.selection}>
             <button type="button" id={index === 0 ? 'customer-suggestion-first' : undefined} onClick={() => select(match)}>
               <span>{match.name}</span>{match.name_number && <small>Record {match.name_number}</small>}
             </button>
-          </li>)}</ul> : <p className="customer-empty" role="status">No customer found. Please check your spelling and try again.</p>)}
+          </li>)}</ul> : <p className="customer-empty" role="status">{t("No customer found. Please check your spelling and try again.")}</p>)}
       </section>
-      {selection && (!result ? <Skeleton message="Loading balance…" detail /> : result.error ?
-        <div className="customer-search-feedback"><p className="notice error" role="alert">{result.error}</p>
+      {selection && (!result ? <Skeleton message={t("Loading balance…")} detail /> : result.error ?
+        <div className="customer-search-feedback"><p className="notice error" role="alert">{translateError(result.error)}</p>
           <div className="actions wrap">
-            <button type="button" className="button secondary" onClick={reloadBalance}>Refresh Balance</button>
-            <button type="button" className="button secondary" onClick={clear}>Search Another Name</button>
+            <button type="button" className="button secondary" onClick={reloadBalance}>{t("Refresh Balance")}</button>
+            <button type="button" className="button secondary" onClick={clear}>{t("Search Another Name")}</button>
           </div>
         </div> : <BalanceDetails balance={result.balance} onRefresh={reloadBalance} onClear={clear} />)}
-      <footer className="customer-balance-footer">For payment concerns or balance discrepancies, please contact the bazaar administrator.</footer>
+      <footer className="customer-balance-footer">{t("For payment concerns or balance discrepancies, please contact the bazaar administrator.")}</footer>
     </section>
   </main>;
 }

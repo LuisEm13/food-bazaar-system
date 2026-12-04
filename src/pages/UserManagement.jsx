@@ -1,3 +1,4 @@
+import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { CircleCheck, CircleX, Clock, PauseCircle, Users } from 'lucide-react';
 import { Dialog } from '../components/ConfirmDialog';
@@ -16,7 +17,7 @@ import { dateTime } from '../utils/formatDate';
 const statuses = [['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['suspended','Suspended'],['deletion_incomplete','Deletion incomplete']];
 const roles = [['staff','Staff'],['admin','Administrator'],['super_admin','Super administrator']];
 const roleValue = (user) => user.is_super_admin ? 'super_admin' : user.role;
-const roleLabel = (user) => roles.find(([role]) => role === roleValue(user))?.[1];
+const roleLabel = (user) => t(roles.find(([role]) => role === roleValue(user))?.[1]);
 const statusValue = (user) => user.deleted_at ? 'deletion_incomplete' : user.approval_status;
 const actionLabels = {
   approve:'Approve Account', reject:'Reject Account', suspend:'Suspend Account', reactivate:'Reactivate Account',
@@ -35,9 +36,10 @@ const statusActions = {
 };
 
 function UserActions({ account, self, onAction }) {
+  useLanguage();
   const actions = ['details',...(statusActions[statusValue(account)] ?? [])];
   if (account.id !== self && !account.is_super_admin) actions.push('delete');
-  return <RowActions label={'Actions for ' + account.display_name} actions={actions.map((action) => ({
+  return <RowActions label={t("Actions for ") + account.display_name} actions={actions.map((action) => ({
     label:action === 'delete' && account.deleted_at ? 'Finish deletion' : actionLabels[action],
     danger:action === 'delete',
     onSelect:() => onAction({ account,action }),
@@ -45,19 +47,20 @@ function UserActions({ account, self, onAction }) {
 }
 
 function UserDetails({ account, users, close }) {
+  useLanguage();
   const load = useCallback(() => registrationDelivery(account.id),[account.id]);
   const delivery = useData(load);
   const actor = (id) => users.find((user) => user.id === id)?.display_name ?? id;
-  return <Dialog title="Account details" onClose={close} wide>
+  return <Dialog title={t("Account details")} onClose={close} wide>
     <Details entries={[
       ['Full name',account.display_name],['Email',account.account_email],['Role',roleLabel(account)],
       ['Account status',<Status value={statusValue(account)} />],['Registered',dateTime(account.created_at)],
       ['Approved',dateTime(account.approved_at)],['Approved by',actor(account.approved_by)],
       ['Rejected',dateTime(account.rejected_at)],['Rejected by',actor(account.rejected_by)],['Rejection reason',account.rejection_reason],
     ]} />
-    <h3 className="section-label">Email delivery</h3>
-    <Load query={delivery}>{(records) => <DataTable rows={records} rowKey={(record) => record.kind} empty="No approval emails have been queued" columns={[
-      { key:'kind',label:'Email',render:(record) => ({ request:'Approval request', approved:'Approval notification', rejected:'Rejection notification' })[record.kind] },
+    <h3 className="section-label">{t("Email delivery")}</h3>
+    <Load query={delivery}>{(records) => <DataTable rows={records} rowKey={(record) => record.kind} empty={t("No approval emails have been queued")} columns={[
+      { key:'kind',label:'Email',render:(record) => t(({ request:'Approval request', approved:'Approval notification', rejected:'Rejection notification' })[record.kind]) },
       { key:'state',label:'Delivery',render:(record) => <Status value={record.state} /> },
       { key:'attempted_at',label:'Last attempt',render:(record) => dateTime(record.attempted_at) },
       { key:'sent_at',label:'Accepted by mail server',render:(record) => dateTime(record.sent_at) },
@@ -66,6 +69,7 @@ function UserDetails({ account, users, close }) {
 }
 
 export default function UserManagement() {
+  useLanguage();
   const query = useData(listUsers);
   const { user, reloadProfile } = useAuth();
   const notify = useToast();
@@ -94,7 +98,7 @@ export default function UserManagement() {
     if (account.id === user.id) reloadProfile();
   }
 
-  return <><Header title="User Management" subtitle="Review registrations and manage account access." />
+  return <><Header title={t("User Management")} subtitle={t("Review registrations and manage account access.")} />
     <Load query={query}>{(users) => {
       const activeAccounts = users.filter((account) => !account.deleted_at);
       const count = (value) => activeAccounts.filter((account) => account.approval_status === value).length;
@@ -102,19 +106,19 @@ export default function UserManagement() {
         && (!status || statusValue(account) === status) && (!role || roleValue(account) === role));
       return <>
         <div className="stat-grid">
-          <StatCard label="Total Users" value={activeAccounts.length} icon={Users} />
-          <StatCard label="Pending Requests" value={count('pending')} icon={Clock} />
-          <StatCard label="Approved Users" value={count('approved')} icon={CircleCheck} />
-          <StatCard label="Rejected Users" value={count('rejected')} icon={CircleX} tone="red" />
-          <StatCard label="Suspended Users" value={count('suspended')} icon={PauseCircle} tone="red" />
+          <StatCard label={t("Total Users")} value={activeAccounts.length} icon={Users} />
+          <StatCard label={t("Pending Requests")} value={count('pending')} icon={Clock} />
+          <StatCard label={t("Approved Users")} value={count('approved')} icon={CircleCheck} />
+          <StatCard label={t("Rejected Users")} value={count('rejected')} icon={CircleX} tone="red" />
+          <StatCard label={t("Suspended Users")} value={count('suspended')} icon={PauseCircle} tone="red" />
         </div>
-        <Panel title="Accounts">
+        <Panel title={t("Accounts")}>
           <div className="toolbar">
-            <SearchField value={search} onChange={setSearch} placeholder="Search name or email" />
-            <Select label="Account status" empty="All statuses" options={statuses} value={status} onChange={(event) => setStatus(event.target.value)} />
-            <Select label="Role" empty="All roles" options={roles} value={role} onChange={(event) => setRole(event.target.value)} />
+            <SearchField value={search} onChange={setSearch} placeholder={t("Search name or email")} />
+            <Select label={t("Account status")} empty={t("All statuses")} translateOptions options={statuses} value={status} onChange={(event) => setStatus(event.target.value)} />
+            <Select label="Role" empty={t("All roles")} translateOptions options={roles} value={role} onChange={(event) => setRole(event.target.value)} />
           </div>
-          <DataTable rows={shown} empty="No accounts match these filters" columns={[
+          <DataTable rows={shown} empty={t("No accounts match these filters")} columns={[
             { key:'display_name',label:'Full name' },{ key:'account_email',label:'Email' },
             { key:'role',label:'Role',render:roleLabel },
             { key:'created_at',label:'Registered',render:(account) => dateTime(account.created_at) },
@@ -123,18 +127,18 @@ export default function UserManagement() {
           ]} />
         </Panel>
         {dialog?.action === 'details' && <UserDetails account={dialog.account} users={users} close={close} />}
-        {dialog && dialog.action !== 'details' && <FormDialog title={actionLabels[dialog.action]} submit={actionLabels[dialog.action]} onClose={close} onSubmit={save}
-          pendingLabel={dialog.action === 'delete' ? 'Deleting…' : undefined}
+        {dialog && dialog.action !== 'details' && <FormDialog title={t(actionLabels[dialog.action])} submit={actionLabels[dialog.action]} onClose={close} onSubmit={save}
+          pendingLabel={dialog.action === 'delete' ? t("Deleting…") : undefined}
           danger={['reject','suspend','delete'].includes(dialog.action)}>
           <p className="full"><strong>{dialog.account.display_name}</strong>{dialog.account.account_email && <> · {dialog.account.account_email}</>}</p>
-          {dialog.action === 'reject' && <Field label="Rejection reason (optional)" full><textarea name="reason" maxLength={500} rows={3} /></Field>}
-          {dialog.action === 'role' && <Select label="New role" options={roles} name="role" defaultValue={roleValue(dialog.account)} />}
-          {dialog.action === 'approve' && <p className="full">The account will be approved as Staff and a notification email will be queued.</p>}
-          {dialog.action === 'suspend' && <p className="full">This account will lose access and its existing sessions will be revoked.</p>}
+          {dialog.action === 'reject' && <Field label={t("Rejection reason (optional)")} full><textarea name="reason" maxLength={500} rows={3} /></Field>}
+          {dialog.action === 'role' && <Select label={t("New role")} translateOptions options={roles} name="role" defaultValue={roleValue(dialog.account)} />}
+          {dialog.action === 'approve' && <p className="full">{t("The account will be approved as Staff and a notification email will be queued.")}</p>}
+          {dialog.action === 'suspend' && <p className="full">{t("This account will lose access and its existing sessions will be revoked.")}</p>}
           {dialog.action === 'resend' && <p className="full">{dialog.account.approval_status === 'pending'
-            ? 'A new request will be sent to the designated super administrator. Previous approval links will expire immediately.'
-            : 'The account decision notification will be sent again.'}</p>}
-          {dialog.action === 'delete' && <p className="notice danger-note full">This permanently deletes the sign-in account. Sales, payments, and audit history are kept. An anonymized profile is retained only if records still reference it.</p>}
+            ? t("A new request will be sent to the designated super administrator. Previous approval links will expire immediately.")
+            : t("The account decision notification will be sent again.")}</p>}
+          {dialog.action === 'delete' && <p className="notice danger-note full">{t("This permanently deletes the sign-in account. Sales, payments, and audit history are kept. An anonymized profile is retained only if records still reference it.")}</p>}
         </FormDialog>}
       </>;
     }}</Load>

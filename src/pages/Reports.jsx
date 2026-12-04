@@ -9,7 +9,7 @@ import { compareEvents, financialSummary } from '../services/reportService';
 import { financialReportData } from '../services/previousBalanceService';
 import { availableFunds } from '../services/fundsService';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
-import { Breakdown, SeriesChart } from '../components/Charts';
+import { Breakdown, SeriesChart } from '../components/DeferredCharts';
 import { DateRange, EventSelect, Header, Load, Panel, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import OrderProducts from '../components/OrderProducts';

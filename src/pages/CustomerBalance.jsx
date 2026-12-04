@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import loginArtwork from '../assets/login page backround.png';
-import logo from '../assets/LOGO.png';
+import logo from '../assets/branding/logo.webp';
 import { Details } from '../components/Ui';
 import { getCustomerBalance, searchCustomerBalances } from '../services/publicBalanceService';
 import { money, number } from '../utils/formatCurrency';
@@ -169,11 +168,11 @@ export default function CustomerBalance() {
     setRefresh((attempt) => attempt + 1);
   }
 
-  return <main className="auth-page customer-balance-page" style={{ '--login-art':'url("' + loginArtwork + '")' }}>
+  return <main className="auth-page customer-balance-page">
     <section className="auth-form-side customer-balance-card">
       <Link className="back-link" to="/login"><ArrowLeft size={16} aria-hidden="true" /> Back to Login</Link>
       <header className="customer-balance-header">
-        <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
+        <div className="auth-brand"><span className="brand-mark"><img src={logo} width="400" height="267" alt="KKC Food Bazaar logo" /></span></div>
         <h1>Check Your Balance</h1>
         <p className="auth-description">Search your name to view your purchases and remaining balance.</p>
       </header>

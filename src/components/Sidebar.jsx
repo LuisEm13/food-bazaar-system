@@ -7,7 +7,7 @@ import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { signOut } from '../services/authService';
 import { pendingRegistrationCount, registrationChanged } from '../services/registrationService';
-import logo from '../assets/LOGO.png';
+import logo from '../assets/branding/logo.webp';
 
 const links = [
   ['/', 'Dashboard', LayoutDashboard], ['/orders/new', 'New Order', ShoppingBag], ['/transactions', 'Transactions', ReceiptText],
@@ -46,7 +46,7 @@ export default function Sidebar({ collapsed, toggle, mobileOpen, close }) {
   return <><button type="button" className={'mobile-backdrop ' + (mobileOpen ? 'visible' : '')} onClick={close} aria-label="Close navigation" tabIndex={mobileOpen ? 0 : -1} />
     <aside id="app-sidebar" className={'sidebar ' + (collapsed ? 'collapsed ' : '') + (mobileOpen ? 'mobile-open' : '')}>
       <div className="sidebar-brand">
-        <NavLink to="/" onClick={close} className="brand" title={settings?.system_name || 'KKC Food Bazaar'}><span className="brand-mark"><img src={logo} alt="" /></span><span className="brand-copy"><strong>{settings?.system_name || 'KKC Food Bazaar'}</strong><small>Management system</small></span></NavLink>
+        <NavLink to="/" onClick={close} className="brand" title={settings?.system_name || 'KKC Food Bazaar'}><span className="brand-mark"><img src={logo} width="400" height="267" alt="" /></span><span className="brand-copy"><strong>{settings?.system_name || 'KKC Food Bazaar'}</strong><small>Management system</small></span></NavLink>
         <button className="sidebar-toggle" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><ChevronLeft size={16} /></button>
         <button ref={closeButton} className="mobile-close icon-button" onClick={close} aria-label="Close navigation"><X size={20} /></button>
       </div>

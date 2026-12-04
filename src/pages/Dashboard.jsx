@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import { CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Coins, HandCoins, Package, ShoppingBag, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import banner from '../assets/branding/food-bazaar-banner.jpg';
+import banner from '../assets/branding/food-bazaar-banner.webp';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
-import { financialSummary, reportData, staffData } from '../services/reportService';
+import { dashboardData, financialSummary } from '../services/reportService';
 import { closingValues } from '../services/productService';
-import { Breakdown, SeriesChart } from '../components/Charts';
+import { Breakdown, SeriesChart } from '../components/DeferredCharts';
 import { DateRange, EventSelect, Load, Panel, Select, Status } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
@@ -18,6 +18,24 @@ import { indexBy, labelFor, orderNumber, sum, sumMoney } from '../utils/calculat
 import { productSales, scopeData, trends } from '../utils/reporting';
 
 const periods = [['current','Current Active Bazaar'],['upcoming','Upcoming Bazaar'],['previous','Previous Bazaar'],['specific','Specific Bazaar Date'],['all','All Bazaars'],['today','Today'],['week','This Week'],['month','This Month'],['custom','Custom Date Range']];
+function DashboardMetrics({totals,scoped}) {
+  const display = (formatter,value) => value == null ? '?' : formatter(value);
+  const metrics = [
+    ['Total Sales',display(money,totals?.sales ?? (scoped && sumMoney(scoped.sales,'total'))),Wallet],
+    ...(totals ? [
+      ['Actual Product Purchases',display(money,totals.purchases),Coins],
+      ['Gross Profit',totals.gross == null ? 'Incomplete' : money(totals.gross),ChartNoAxesColumnIncreasing],
+      ['Net Profit',totals.profit == null ? 'Incomplete' : money(totals.profit),ChartNoAxesColumnIncreasing,'red'],
+    ] : []),
+    ['Total Collected Payments',display(money,totals?.collected ?? (scoped && sumMoney(scoped.payments,'amount'))),HandCoins],
+    ['Total Unpaid Balance',display(money,totals?.unpaid ?? (scoped && sumMoney(scoped.sales,'balance'))),Clock3,'red'],
+    ['Unpaid orders',display(number,totals?.unpaid_orders ?? (scoped && scoped.sales.filter((item) => item.balance > 0).length)),Clock3],
+    ['Total Orders',display(number,totals?.orders ?? scoped?.orders.length),ShoppingBag],
+    ['Total Items Sold',display(number,totals?.items ?? (scoped && sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity'))),Package],
+  ];
+  return <div className="stat-grid dashboard-stats">{metrics.map(([label,value,icon,tone]) => <StatCard key={label} label={label} value={value} icon={icon} tone={tone} />)}</div>;
+}
+
 export default function Dashboard() {
   const admin = useAuth().profile.role === 'admin';
   const { events, active, settings, eventsQuery } = useBazaar();
@@ -32,8 +50,10 @@ export default function Dashboard() {
   const missingScope = hasEventScope && !selected;
   const dates = period === 'custom' ? custom : rangeFor(period);
   const event = selected?.id;
-  const dataEvent = missingScope ? 'missing' : event;
-  const query = useData(admin ? reportData : staffData,admin ? 'catalog customers orders finance inventory' : 'catalog customers orders');
+  const inventoryEvent = selected ? selected.inventory_isolated ? event : null : undefined;
+  const loadData = useCallback((signal) => missingScope ? null
+    : dashboardData({event,inventoryEvent,from:dates.from,to:dates.to,admin,signal}),[admin,event,inventoryEvent,dates.from,dates.to,missingScope]);
+  const query = useData(loadData,admin ? 'catalog orders finance inventory' : 'catalog orders',{abortable:true});
   const loadSummary = useCallback(async () => {
     if (!admin || missingScope) return missingScope ? { profit:0 } : {};
     return financialSummary({ event, from:dates.from, to:dates.to });
@@ -50,9 +70,12 @@ export default function Dashboard() {
       </div>
     </section>
     <div className="dashboard-tools"><div><h2>{hasEventScope ? 'Bazaar overview' : 'Performance overview'}</h2><p>{selected?.name || periods.find(([id]) => id === period)?.[1]}</p>{selected && <Status value={selected.status} />}</div><div className="toolbar"><Select label="Dashboard period" options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'specific' && <EventSelect events={events} value={specific} empty="Choose a bazaar date" onChange={(event) => setSpecific(event.target.value)} />}{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}</div></div>
-    <Load query={eventsQuery}>{() => <Load query={query}>{(data) => <Load query={totalsQuery}>{(totals) => {
-      const scoped = scopeData(data, { event:dataEvent, ...dates });
-      const items = scoped.sales.flatMap((sale) => sale.sale_items);
+    <Load query={eventsQuery}>{() => missingScope
+      ? <EmptyState title={period === 'specific' ? 'Choose a bazaar date' : 'No bazaar for this selection'}>Choose a different date to see sales and collections.</EmptyState>
+      : <>
+    {admin && <Load query={totalsQuery} hideStale>{(totals) => <DashboardMetrics totals={totals} />}</Load>}
+    <Load query={query} hideStale>{(data) => {
+      const scoped = scopeData(data, { event, ...dates });
       const chart = trends(scoped);
       const bestseller = productSales(scoped.sales).slice(0,6).map((item) => ({ name:item.name,value:item.quantity }));
       const products = data.products.filter((item) => item.is_active && !missingScope &&
@@ -64,27 +87,17 @@ export default function Dashboard() {
       const records = [
         ['Orders',scoped.orders.length],['Payments',scoped.payments.length],['Expenses',scoped.expenses.length],
       ];
-      const metrics = [
-        ['Total Sales',money(totals.sales ?? sumMoney(scoped.sales,'total')),Wallet],
-        ...(admin ? [['Actual Product Purchases',money(totals.purchases ?? 0),Coins],['Gross Profit',totals.gross == null ? 'Incomplete' : money(totals.gross),ChartNoAxesColumnIncreasing],['Net Profit',totals.profit == null ? 'Incomplete' : money(totals.profit),ChartNoAxesColumnIncreasing,'red']] : []),
-        ['Total Collected Payments',money(totals.collected ?? sumMoney(scoped.payments,'amount')),HandCoins],
-        ['Total Unpaid Balance',money(totals.unpaid ?? sumMoney(scoped.sales,'balance')),Clock3,'red'],
-        ['Unpaid orders',number(totals.unpaid_orders ?? scoped.sales.filter((item) => item.balance > 0).length),Clock3],
-        ['Total Orders',number(totals.orders ?? scoped.sales.length),ShoppingBag],
-        ['Total Items Sold',number(totals.items ?? sum(items,'quantity')),Package],
-      ];
-      if (missingScope) return <EmptyState title={period === 'specific' ? 'Choose a bazaar date' : 'No bazaar for this selection'}>Choose a different date to see sales and collections.</EmptyState>;
-      return <><div className="stat-grid dashboard-stats">{metrics.map(([label,value,icon,tone,detail]) => <StatCard key={label} label={label} value={value} icon={icon} tone={tone} detail={detail} />)}</div>
+      return <>{!admin && <DashboardMetrics scoped={scoped} />}
       <div className="dashboard-grid">
-        <Panel title="Daily sales"><SeriesChart type="area" data={chart} series={[{ key:'sales',name:'Sales' }]} /></Panel>
-        <Panel title="Payment status"><Breakdown data={[
+        <Panel title="Daily sales"><SeriesChart defer type="area" data={chart} series={[{ key:'sales',name:'Sales' }]} /></Panel>
+        <Panel title="Payment status"><Breakdown defer data={[
           { name:'Paid',value:scoped.sales.filter((sale) => sale.status === 'paid').length,color:'#29804d' },
           { name:'Partially paid',value:scoped.sales.filter((sale) => sale.status === 'partial').length,color:'#d57941' },
           { name:'Unpaid',value:scoped.sales.filter((sale) => sale.status === 'unpaid').length,color:'#AD1014' },
         ]} /></Panel>
-        <Panel title="Sales performance"><SeriesChart data={chart} currency={false} series={[{ key:'orders',name:'Orders',color:'#F5BB0C' }]} /></Panel>
-        <Panel title="Best-selling products"><Breakdown data={bestseller} /></Panel>
-        {admin && <Panel title="Revenue versus expenses"><SeriesChart data={chart} series={[{ key:'sales',name:'Sales revenue' },{ key:'expenses',name:'Expenses' }]} /></Panel>}
+        <Panel title="Sales performance"><SeriesChart defer data={chart} currency={false} series={[{ key:'orders',name:'Orders',color:'#F5BB0C' }]} /></Panel>
+        <Panel title="Best-selling products"><Breakdown defer data={bestseller} /></Panel>
+        {admin && <Panel title="Revenue versus expenses"><SeriesChart defer data={chart} series={[{ key:'sales',name:'Sales revenue' },{ key:'expenses',name:'Expenses' }]} /></Panel>}
         <InventoryOverview products={products} low={low} out={out} eventId={selected?.id} value={closedId && admin && closingQuery.data ? sumMoney(closingQuery.data,'stock_value') : null} />
       </div>
       <div className="section-heading"><h2>Recent activity</h2><span>{records.filter(([,count],i) => count || i < 2).map(([label,count]) => count + ' ' + label.toLowerCase()).join(' · ')}</span></div>
@@ -93,13 +106,13 @@ export default function Dashboard() {
           { key:'order',label:'Order',render:(sale) => <strong>{orderNumber(sale)}</strong> },{ key:'customer_name',label:'Customer' },{ key:'total',label:'Amount',render:(sale) => money(sale.total) },{ key:'status',label:'Status',render:(sale) => <Status value={labelFor(sale.status)} /> },{ key:'created_at',label:'Order date',render:(sale) => dateTime(sale.created_at) },
         ]} /></Panel>
         <Panel title="Recent payments" action={<Link className="text-button" to="/payments?tab=all">All payments</Link>}><DataTable rows={scoped.payments.slice(0,5)} empty="No recent payments" columns={[
-          { key:'sale_id',label:'Order',render:(pay) => orderNumber(salesById.get(pay.sale_id)) },{ key:'method',label:'Method' },{ key:'amount',label:'Amount',render:(pay) => money(pay.amount) },{ key:'paid_at',label:'Collected at',render:(pay) => dateTime(pay.paid_at) },
+          { key:'sale_id',label:'Order',render:(pay) => orderNumber(pay.sale ?? salesById.get(pay.sale_id)) },{ key:'method',label:'Method' },{ key:'amount',label:'Amount',render:(pay) => money(pay.amount) },{ key:'paid_at',label:'Collected at',render:(pay) => dateTime(pay.paid_at) },
         ]} /></Panel>
         {admin && <Panel title="Recent expenses" action={<Link className="text-button" to="/finance?tab=expenses">All expenses</Link>}><DataTable rows={scoped.expenses.slice(0,5)} empty="No recent expenses" columns={[
           { key:'name',label:'Expense' },{ key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'record_date',label:'Date',render:(row) => dateOnly(row.record_date) },
         ]} /></Panel>}
       </div></>;
-    }}</Load>}</Load>}</Load>
+    }}</Load></>}</Load>
   </>;
 }
 

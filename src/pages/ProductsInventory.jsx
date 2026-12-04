@@ -58,8 +58,9 @@ export default function ProductsInventory() {
   const [dialog, setDialog] = useState(null);
   const [kind, setKind] = useState('addition');
   const loader = useCallback(async () => {
+    if (tab !== 'Event Inventory') return null;
     const [menu, costs, movements, recorders, batches, stockValues, historicalValues, templates, prior] = await Promise.all([
-      catalog(), admin ? productCosts() : [], admin ? listMovements() : [], admin ? listRecorders() : [], admin ? listPurchaseBatches() : [],
+      catalog({pictures:(product) => isolated ? product.event_id === selectedId : product.event_id == null}), admin ? productCosts() : [], admin ? listMovements() : [], admin ? listRecorders() : [], admin ? listPurchaseBatches() : [],
       admin ? inventoryValues() : [], admin && closed && isolated ? closingValues(selectedId) : [],
       admin && isolated ? listTemplates() : [], admin && isolated ? previousLineup(events,selectedDate) : null,
     ]);
@@ -70,8 +71,8 @@ export default function ProductsInventory() {
       ...product, cost_per_serving:costMap.get(product.id)?.cost_per_serving, stock_value:valueMap.get(product.id)?.stock_value,
       closing_value:closingMap.get(product.id)?.stock_value,
     })) };
-  }, [admin,closed,isolated,selectedId,events,selectedDate]);
-  const query = useData(loader,admin ? 'catalog inventory templates finance' : 'catalog');
+  }, [admin,closed,isolated,selectedId,events,selectedDate,tab]);
+  const query = useData(loader,tab !== 'Event Inventory' ? '' : admin ? 'catalog inventory templates finance' : 'catalog');
   function saved(message) { notify(message); setDialog(null); query.reload(); }
   return <><Header title="Products & Inventory" subtitle="Manage each bazaar lineup and its stock.">
     {admin && !closed && tab === 'Event Inventory' && <button className="button primary" onClick={() => setDialog({ mode:'edit', requestId:crypto.randomUUID() })}><Plus size={17} /> Add product</button>}
@@ -118,7 +119,8 @@ export default function ProductsInventory() {
         return { ...product, initial:totalFor('opening'), added:totalFor('addition'), deducted:totalFor('deduction'), sold:totalFor('sale') - totalFor('restore'), waste:totalFor('waste') };
       });
       const history = eventMovements.filter((row) => (!filter.kind || filter.kind === row.kind) && (!filter.product || filter.product === row.product_id) && inRange(row.created_at,filter.from,filter.to));
-      const eventBatches = data.batches.filter((row) => eventMovements.some((movement) => movement.id === row.movement_id));
+      const eventMovementIds = new Set(eventMovements.map((movement) => movement.id));
+      const eventBatches = data.batches.filter((row) => eventMovementIds.has(row.movement_id));
       const validBatches = eventBatches.filter((row) => !row.reversal_movement_id);
       const stockById = indexBy(stockSummary);
       const incompleteValue = products.some((item) => item.stock > 0 && item.stock_value == null);

@@ -6,8 +6,7 @@ import { useToast } from '../hooks/useToast';
 import { register, requestReset, resendSignupVerification, signIn, signOut, updateAccount, verificationCooldownSeconds, verificationRetryAfter } from '../services/authService';
 import { Field } from '../components/Ui';
 import LoadingSpinner from '../components/LoadingSpinner';
-import loginArtwork from '../assets/login page backround.png';
-import logo from '../assets/LOGO.png';
+import logo from '../assets/branding/logo.webp';
 
 const copy = {
   login: { title: 'Welcome back', description: 'Sign in to manage your bazaar.', submit: 'Sign in' },
@@ -219,9 +218,9 @@ export default function Login({ mode = 'login' }) {
     {resending ? 'Requesting verification email…' : resendSeconds ? `Resend verification email in ${resendSeconds}s` : 'Resend verification email'}
   </button>;
 
-  return <main className="auth-page" style={{ '--login-art': `url("${loginArtwork}")` }}>
+  return <main className="auth-page">
     <section className="auth-form-side"><div className="auth-content">
-      <div className="auth-brand"><span className="brand-mark"><img src={logo} alt="KKC Food Bazaar logo" /></span></div>
+      <div className="auth-brand"><span className="brand-mark"><img src={logo} width="400" height="267" alt="KKC Food Bazaar logo" /></span></div>
       <h1>{pendingSignup ? 'Check your email' : copy[mode].title}</h1>
       <p className="auth-description">{pendingSignup?.email ?? copy[mode].description}</p>
       {pendingSignup ? <div className="auth-form">

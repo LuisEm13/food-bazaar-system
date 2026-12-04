@@ -9,4 +9,16 @@ export default defineConfig(({ command }) => ({
     base: command === 'serve' || env.VERCEL
         ? '/'
         : '/food-bazaar-system/',
+    build: {
+        rolldownOptions: {
+            output: {
+                codeSplitting: {
+                    groups: [
+                        { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+                        { name: 'supabase', test: /[\\/]node_modules[\\/]@supabase[\\/]/ },
+                    ],
+                },
+            },
+        },
+    },
 }));

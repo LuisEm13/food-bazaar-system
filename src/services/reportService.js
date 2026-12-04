@@ -6,6 +6,32 @@ import { listCategories } from './productService';
 import { salesData } from './salesService';
 import { listReimbursements } from './reimbursementService';
 export const reportProducts = () => rows('products','id:id::text,product_name,price,stock,category_id,is_active,low_stock_threshold,event_id,closing_stock,serving_size');
+export async function dashboardData({event,inventoryEvent,from,to,admin,signal}) {
+  const dateFilter = (column, timestamp = false, transfers = false) => (query) => {
+    if (event) query = transfers ? query.or(`event_id.eq.${event},source_event_id.eq.${event}`) : query.eq('event_id',event);
+    if (from) query = query.gte(column,timestamp ? `${from}T00:00:00+08:00` : from);
+    if (!to) return query;
+    if (!timestamp) return query.lte(column,to);
+    const next = new Date(`${to}T00:00:00+08:00`);
+    next.setUTCDate(next.getUTCDate()+1);
+    return query.lt(column,next.toISOString());
+  };
+  const [sales,payments,expenses,capital,products] = await Promise.all([
+    rows('sales','id,event_id,customer_name,total,balance,status,voided_at,order_no,created_at,sale_items(product_id:product_id::text,product_name,quantity,subtotal)',
+      'created_at',{signal,filter:dateFilter('created_at',true)}),
+    rows('payments','id,sale_id,event_id,method,amount,paid_at,sale:sales(order_no)',
+      'paid_at',{signal,filter:dateFilter('paid_at',true)}),
+    admin ? rows('expenses','id,event_id,name,amount,record_date,voided_at,funding_source','record_date',{signal,filter:dateFilter('record_date')}) : [],
+    admin ? rows('capital_contributions','id,event_id,source_event_id,source_previous_id,kind,amount,record_date,voided_at',
+      'record_date',{signal,filter:dateFilter('record_date',false,true)}) : [],
+    rows('products','id:id::text,event_id,product_name,stock,closing_stock,low_stock_threshold,is_active','created_at',{signal,filter:(query) => {
+      const active = query.eq('is_active',true);
+      if (inventoryEvent === undefined) return active;
+      return inventoryEvent === null ? active.is('event_id',null) : active.eq('event_id',inventoryEvent);
+    }}),
+  ]);
+  return {sales,payments,expenses,capital,products,movements:[]};
+}
 export const financialSummary = ({ event, from, to, collection } = {}) => rpc('bazaar_financial_summary', { p_event:event || null, p_from:from || null, p_to:to || null, p_collection_event:collection || false });
 export async function reportData() {
   const [orders, capital, expenses, movements, products, categories, reimbursements] = await Promise.all([salesData(),listCapital(),listExpenses(),listMovements(),reportProducts(),listCategories(),listReimbursements()]);

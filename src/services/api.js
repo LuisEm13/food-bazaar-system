@@ -9,11 +9,14 @@ export async function result(promise) {
   return data;
 }
 
-export async function rows(table, select = '*', order = 'created_at') {
+export async function rows(table, select = '*', order = 'created_at', { filter, signal } = {}) {
   const records = [];
   const size = 500;
   for (let offset = 0; ; offset += size) {
-    const page = await result(supabase.from(table).select(select).order(order, { ascending: false }).order('id').range(offset, offset + size - 1));
+    const query = supabase.from(table).select(select);
+    const filtered = filter ? filter(query) : query;
+    const request = filtered.order(order, { ascending: false }).order('id').range(offset, offset + size - 1);
+    const page = await result(signal ? request.abortSignal(signal) : request);
     records.push(...page);
     if (page.length < size) return records;
   }
@@ -67,8 +70,25 @@ export async function withImages(bucket, files, persist) {
     throw error;
   }
 }
+const signedImages = new Map();
+
+export function clearSignedImages() {
+  signedImages.clear();
+}
+
 export async function signedImage(bucket, path) {
   if (!path) return null;
-  const { signedUrl } = await result(supabase.storage.from(bucket).createSignedUrl(path, 3600));
-  return signedUrl;
+  const key = `${bucket}/${path}`;
+  const current = signedImages.get(key);
+  if (current && current.expires > Date.now()) return current.url;
+
+  const url = result(supabase.storage.from(bucket).createSignedUrl(path, 3600)).then((data) => data.signedUrl);
+  signedImages.delete(key);
+  signedImages.set(key,{ url,expires:Date.now()+55*60*1000 });
+  if (signedImages.size > 300) signedImages.delete(signedImages.keys().next().value);
+  try { return await url; }
+  catch (error) {
+    if (signedImages.get(key)?.url === url) signedImages.delete(key);
+    throw error;
+  }
 }

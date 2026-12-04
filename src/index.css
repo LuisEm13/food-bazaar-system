@@ -344,7 +344,7 @@ form > .notice { margin-top: 11px; }
 .receipt footer { color: #664936; }
 
 .auth-page { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 100dvh; padding: 24px; overflow: auto; background: #f9d9a9; }
-.auth-page::before { content: ''; position: fixed; z-index: -1; inset: 0; background-image: var(--login-art); background-position: center; background-size: cover; background-repeat: no-repeat; }
+.auth-page::before { content: ''; position: fixed; z-index: -1; inset: 0; background-image: url('./assets/branding/login-background.webp'); background-position: center; background-size: cover; background-repeat: no-repeat; }
 .auth-form-side { position: relative; z-index: 0; width: min(100%, 440px); padding: 30px 32px; background: #fff; border-radius: 22px; box-shadow: 0 0 28px #6e301b38, 0 20px 56px #48201340; }
 .auth-content { text-align: center; }
 .auth-brand { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; margin: 0 0 10px; color: var(--red-deep); text-align: center; }
@@ -494,6 +494,7 @@ form > .notice { margin-top: 11px; }
   .stat strong { font-size: 1rem; }
   .panel { padding: 12px; }
   .auth-page { padding: 22px 16px; }
+  .auth-page::before { background-image: url('./assets/branding/login-background-mobile.webp'); }
   .auth-form-side { padding: 24px clamp(18px, 6vw, 28px); border-radius: 18px; }
   .auth-brand { margin-bottom: 8px; }
   .auth-brand .brand-mark { width: 84px; height: 84px; }

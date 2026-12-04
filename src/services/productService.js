@@ -1,15 +1,27 @@
 import { rows, rpc, save, signedImage, withImages } from './api';
 const productFields = 'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at,event_id,template_id,configuration,closing_stock';
+export const sellingPrice = (product) => product?.adjusted_price ?? product?.price;
 export const listCategories = () => rows('categories');
-export async function listProducts() {
-  const products = await rows('products', productFields);
+export async function readProductRows(fields, options) {
+  try {
+    return { products:await rows('products', fields + ',adjusted_price','created_at',options), priceAdjustmentsAvailable:true };
+  } catch (problem) {
+    const { code, message } = problem.cause ?? {};
+    if ((code !== '42703' && code !== 'PGRST204') || !message?.includes('adjusted_price')) throw problem;
+    return { products:await rows('products', fields,'created_at',options), priceAdjustmentsAvailable:false };
+  }
+}
+
+export async function listProducts({ event, signal, pictures } = {}) {
+  const filter = event ? (query) => event.inventory_isolated ? query.eq('event_id',event.id) : query.is('event_id',null) : undefined;
+  const {products} = await readProductRows(productFields,{filter,signal});
   return Promise.all(products.map(async (product) => ({
     ...product,
-    image: await signedImage('bazaar-product-images', product.image_path).catch(() => null)
+    image: !pictures || pictures(product) ? await signedImage('bazaar-product-images', product.image_path).catch(() => null) : null
   })));
 }
-export async function catalog() {
-  const [products, categories] = await Promise.all([listProducts(), listCategories()]);
+export async function catalog(options) {
+  const [products, categories] = await Promise.all([listProducts(options), listCategories()]);
   return { products, categories };
 }
 export const productCosts = () => rpc('bazaar_product_costs');

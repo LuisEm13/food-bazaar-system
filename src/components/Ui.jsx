@@ -9,9 +9,9 @@ export function Header({ title, subtitle, children }) {
 export function Panel({ title, children, action, className = '' }) {
   return <section className={'panel ' + className}>{title && <div className="panel-head"><h2>{title}</h2>{action}</div>}{children}</section>;
 }
-export function Load({ query, children }) {
+export function Load({ query, children, hideStale = false }) {
   if (query.loading && !query.data) return <LoadingSpinner />;
-  return <>{query.error && <div className="notice error" role="alert"><AlertCircle size={18} /><span>{query.error}</span><button className="button secondary" onClick={query.reload}>Retry</button></div>}{query.data ? children(query.data) : null}</>;
+  return <>{query.error && <div className="notice error" role="alert"><AlertCircle size={18} /><span>{query.error}</span><button className="button secondary" onClick={query.reload}>Retry</button></div>}{query.data && (!hideStale || !query.error) ? children(query.data) : null}</>;
 }
 export function Status({ value }) {
   const label = String(value || 'unknown').replaceAll('_', ' ');

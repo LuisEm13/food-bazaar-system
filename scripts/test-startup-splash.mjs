@@ -28,9 +28,9 @@ async function visible(locator) {
   await locator.waitFor({state:'visible',timeout:10000});
 }
 
-async function verifySplash() {
-  await visible(splash.getByText('Powered by'));
-  await visible(splash.getByRole('status',{name:'Loading KKC Food Bazaar'}));
+async function verifySplash(tagalog = false) {
+  await visible(splash.getByText(tagalog ? 'Gawa ng' : 'Powered by'));
+  await visible(splash.getByRole('status',{name:tagalog ? 'Naglo-load ang KKC Food Bazaar' : 'Loading KKC Food Bazaar'}));
   const logo = splash.getByRole('img',{name:'KKC Food Bazaar',exact:true});
   await page.waitForFunction(() => document.querySelector('.startup-logo')?.naturalWidth > 0);
   const box = await logo.boundingBox();
@@ -51,7 +51,7 @@ try {
   await page.route(appStyles,async (route) => { await styleGate.promise; await route.continue(); });
   const stylesheetRequested = page.waitForRequest((request) => appStyles.test(request.url()));
   await page.goto(app+'/login',{waitUntil:'commit'});
-  await verifySplash();
+  await verifySplash(true);
   if (process.env.KKC_SPLASH_SCREENSHOT) await page.screenshot({path:process.env.KKC_SPLASH_SCREENSHOT});
   assert.equal(await splash.getByRole('status').evaluate((element) => getComputedStyle(element,'::before').animationName),
     reducedMotion ? 'none' : 'startup-progress');
@@ -59,19 +59,19 @@ try {
   assert.equal(await page.locator('#root').evaluate((element) => element.childElementCount),0);
   entryGate.resolve();
   await stylesheetRequested;
-  await verifySplash();
+  await verifySplash(true);
   assert.equal(await page.locator('#root').evaluate((element) => element.childElementCount),0);
   styleGate.resolve();
-  await verifyAppReady('Welcome back');
+  await verifyAppReady('Magandang araw!');
 
   // A module fetch failure must stop the loading animation and offer a working retry.
   await page.route(entryScript,(route) => route.abort(),{times:1});
   await page.reload({waitUntil:'commit'});
-  const retry = splash.getByRole('button',{name:'Reload page'});
+  const retry = splash.getByRole('button',{name:'I-reload ang Page'});
   await visible(retry);
   await splash.getByRole('status').waitFor({state:'hidden'});
   await retry.click();
-  await verifyAppReady('Welcome back');
+  await verifyAppReady('Magandang araw!');
 
   // A silent startup hang also has an escape, without a minimum wait on successful startup.
   const hungPage = await context.newPage();
@@ -80,7 +80,7 @@ try {
   await hungPage.goto(app+'/login',{waitUntil:'commit'});
   await visible(hungPage.locator('#startup-splash').getByRole('status'));
   await hungPage.clock.fastForward(20001);
-  await visible(hungPage.getByRole('button',{name:'Reload page'}));
+  await visible(hungPage.getByRole('button',{name:'I-reload ang Page'}));
   await hungPage.close();
 
   const expiresAt = Math.floor(Date.now()/1000) + 3600;

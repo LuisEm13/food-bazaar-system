@@ -94,7 +94,8 @@
         const failure = document.getElementById('startup-failure');
         const retry = failure.querySelector('button');
         try {
-          if (window.localStorage.getItem('kkc-language') === 'en') {
+          const publicTagalog = /\/(login|check-balance)\/?$/i.test(window.location.pathname);
+          if (!publicTagalog && window.localStorage.getItem('kkc-language') === 'en') {
             document.documentElement.lang = 'en-PH';
             loading.setAttribute('aria-label', 'Loading KKC Food Bazaar');
             failure.querySelector('.startup-message').textContent = 'KKC Food Bazaar couldn’t load. Check your connection and try again.';

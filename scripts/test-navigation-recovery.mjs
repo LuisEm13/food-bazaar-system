@@ -150,11 +150,11 @@ try {
 
     missingBalance = true;
     await page.goto(app+'/check-balance');
-    await visible(heading('KKC Food Bazaar could not open'));
+    await visible(heading('Hindi Mabuksan ang KKC Food Bazaar'));
     await page.locator('#startup-splash').waitFor({state:'detached'});
     missingBalance = false;
-    await page.getByRole('button',{name:'Reload page'}).click();
-    await visible(heading('Check Your Balance'));
+    await page.getByRole('button',{name:'I-reload ang Page'}).click();
+    await visible(heading('Tingnan ang Iyong Utang'));
     assert.equal(documents,5);
     assert.ok(diagnostics.some((message) => message.includes('page load failed')));
     assert.ok(diagnostics.some((message) => message.includes('page render failed')));

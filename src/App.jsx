@@ -1,5 +1,6 @@
 
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { useLayoutEffect } from 'react';
 import AuthProvider from './hooks/AuthProvider';
 import ToastProvider from './hooks/ToastProvider';
 import useKeyboardViewport from './hooks/useKeyboardViewport';
@@ -10,6 +11,7 @@ import Login from './pages/Login';
 import AuthCallback from './pages/AuthCallback';
 import Unauthorized from './pages/Unauthorized';
 import { lazyPage } from './utils/lazyPage';
+import { syncLanguageRoute } from './localization/language';
 
 const Dashboard = lazyPage(() => import('./pages/Dashboard'));
 const NewOrder = lazyPage(() => import('./pages/NewOrder'));
@@ -33,11 +35,18 @@ function FinanceRedirect({ tab }) {
   return <Navigate replace to={{ pathname:'/finance', search:'?' + params.toString() }} />;
 }
 
+function RouteLanguage() {
+  const { pathname } = useLocation();
+  useLayoutEffect(() => syncLanguageRoute(pathname),[pathname]);
+  return null;
+}
+
 export default function App() {
   useKeyboardViewport();
 
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <RouteLanguage />
       <AuthProvider>
         <ToastProvider>
           <Routes>

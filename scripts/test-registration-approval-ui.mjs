@@ -114,7 +114,7 @@ const link = (action,token) => app + '/account-approval#action=' + action + '&to
 async function login(page,email) {
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Password',{ exact:true }).fill('fixture-password');
-  await page.getByRole('button',{ name:'Sign in',exact:true }).click();
+  await page.getByRole('button',{ name:'Mag-login',exact:true }).click();
 }
 const viewportFits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 
@@ -130,7 +130,7 @@ try {
   await wait(page.getByText(applicant.account_email,{ exact:true }));
   assert.ok(await viewportFits(page));
   await page.getByRole('link',{ name:'Back to Login' }).click();
-  await page.getByRole('link',{ name:'Forgot password?' }).click();
+  await page.getByRole('link',{ name:'Nakalimutan ang Password?' }).click();
   await page.getByLabel('Email address').fill(applicant.account_email);
   await page.getByRole('button',{ name:'Send reset link' }).click();
   await wait(page.getByText('If this account exists, a password reset link will arrive by email.'));
@@ -141,7 +141,7 @@ try {
   await page.goto(app + '/orders/new');
   await wait(page.getByRole('heading',{ name:'Account Pending Approval' }));
   await page.getByRole('button',{ name:'Back to Login' }).click();
-  await wait(page.getByRole('heading',{ name:'Welcome back' }));
+  await wait(page.getByRole('heading',{ name:'Magandang araw!' }));
 
   await page.goto(link('approve',first));
   await wait(page.getByRole('link',{ name:'Sign in to continue' }));

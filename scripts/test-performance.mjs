@@ -87,7 +87,7 @@ async function measure(url, signedIn) {
     await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:45,downloadThroughput:1250000,uploadThroughput:625000});
     const start = performance.now();
     await page.goto(url+(signedIn?'/':'/login'),{waitUntil:'commit'});
-    const ready = signedIn ? page.getByText('Total Sales',{exact:true}) : page.getByRole('button',{name:'Sign in',exact:true});
+    const ready = signedIn ? page.getByText('Total Sales',{exact:true}) : page.getByRole('button',{name:/^(Sign in|Mag-login)$/});
     await ready.waitFor();
     const initialMs = performance.now()-start;
     await page.locator('#startup-splash').waitFor({state:'detached'});

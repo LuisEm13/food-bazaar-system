@@ -9,7 +9,10 @@ function savedLanguage() {
   catch { return 'fil'; }
 }
 
-let language = savedLanguage();
+const isPublicTagalogPage = (pathname) => /\/(login|check-balance)\/?$/i.test(pathname);
+let preferredLanguage = savedLanguage();
+let publicTagalog = typeof window !== 'undefined' && isPublicTagalogPage(window.location.pathname);
+let language = publicTagalog ? 'fil' : preferredLanguage;
 export const getLanguage = () => language;
 export const getLocale = () => language === 'en' ? 'en-PH' : 'fil-PH';
 
@@ -20,17 +23,25 @@ function updateLanguage(value) {
   for (const listener of listeners) listener();
 }
 
+export function syncLanguageRoute(pathname) {
+  publicTagalog = isPublicTagalogPage(pathname);
+  updateLanguage(publicTagalog ? 'fil' : preferredLanguage);
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === storageKey || event.key === null) updateLanguage(savedLanguage());
+    if (event.key === storageKey || event.key === null) {
+      preferredLanguage = savedLanguage();
+      if (!publicTagalog) updateLanguage(preferredLanguage);
+    }
   });
 }
 
 export function setLanguage(value) {
-  const next = value === 'en' ? 'en' : 'fil';
-  try { window.localStorage.setItem(storageKey,next); }
+  preferredLanguage = value === 'en' ? 'en' : 'fil';
+  try { window.localStorage.setItem(storageKey,preferredLanguage); }
   catch { /* Language switching also works without persistent storage. */ }
-  updateLanguage(next);
+  if (!publicTagalog) updateLanguage(preferredLanguage);
 }
 
 function subscribe(listener) {

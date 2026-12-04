@@ -308,12 +308,12 @@ async function testKeyboard() {
   assert.ok(Math.abs((await dialog.boundingBox()).height - normalDialogHeight) < 2);
 
   await page.goto(app+'/check-balance');
-  const publicName = page.getByLabel('Your name');
+  const publicName = page.getByLabel('Pangalan Mo');
   await publicName.focus();
   await viewport(true);
   await publicName.fill('Order');
   await aboveKeyboard(publicName);
-  await aboveKeyboard(page.getByRole('list',{name:'Matching customers'}));
+  await aboveKeyboard(page.getByRole('list',{name:'Mga Nahanap na Customer'}));
   await noPageOverflow();
   await viewport(false);
 }
@@ -756,13 +756,16 @@ async function testLocalization() {
   await checkPages(publicPages,'fil');
   await page.goto(app+'/login');
   const initialDocument = await page.evaluate(() => performance.timeOrigin);
-  await page.getByLabel('Wika',{exact:true}).selectOption('en');
-  await visible(page.getByRole('heading',{name:'Welcome back',exact:true}));
+  assert.equal(await page.getByRole('combobox',{name:/^(Wika|Language)$/}).count(),0);
+  await page.getByRole('link',{name:'Tingnan ang Utang Ko',exact:true}).click();
+  await visible(page.getByRole('heading',{name:'Tingnan ang Iyong Utang',exact:true}));
   assert.equal(await page.evaluate(() => performance.timeOrigin),initialDocument);
-  await checkPages(publicPages,'en');
-
+  const tagalogPages = publicPages.filter(([route]) => ['/login','/check-balance'].includes(route));
+  await page.evaluate(() => localStorage.setItem('kkc-language','en'));
+  await checkPages(tagalogPages,'fil');
+  assert.equal(await page.evaluate(() => localStorage.getItem('kkc-language')),'en');
+  await page.evaluate(() => localStorage.setItem('kkc-language','fil'));
   await page.goto(app+'/login');
-  await page.getByLabel('Language',{exact:true}).selectOption('fil');
   await page.getByLabel('Email address').fill('admin@example.test');
   await page.locator('input[name="password"]').fill('fixture-password');
   await page.getByText('Tandaan Ako').click();
@@ -806,7 +809,13 @@ async function testLocalization() {
   await visible(page.getByLabel('Language',{exact:true}));
   assert.equal(await page.getByLabel('Language',{exact:true}).inputValue(),'en');
   await checkPages(managementPages,'en');
-  console.log('Passed Filipino default, English switching and persistence, public and management pages, translated report labels, and preserved customer names at ' + width + 'px.');
+  await checkPages(tagalogPages.filter(([route]) => route === '/check-balance'),'fil');
+  assert.equal(await page.evaluate(() => localStorage.getItem('kkc-language')),'en');
+  await page.getByRole('link',{name:'Bumalik sa Login',exact:true}).click();
+  await page.waitForURL(app+'/');
+  await visible(page.getByText('Total Sales',{exact:true}).first());
+  assert.equal(await page.locator('html').getAttribute('lang'),'en-PH');
+  console.log('Passed Tagalog Login and Check My Balance, English management preference and persistence, translated report labels, and preserved customer names at ' + width + 'px.');
 }
 
 try {
@@ -816,9 +825,9 @@ try {
     await page.goto(app+'/login');
     await page.getByLabel('Email address').fill('admin@example.test');
     await page.locator('input[name="password"]').fill('fixture-password');
-    await page.getByText('Remember me').click();
-    assert.equal(await page.getByRole('button',{name:'Resend verification email'}).count(),0);
-    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await page.getByText('Tandaan Ako').click();
+    assert.equal(await page.getByRole('button',{name:'Ipadala Ulit ang Verification Email'}).count(),0);
+    await page.getByRole('button',{name:'Mag-login',exact:true}).click();
     await page.waitForURL(app+'/');
     if (keyboardTest) {
       await testKeyboard();

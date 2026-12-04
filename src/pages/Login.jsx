@@ -7,7 +7,6 @@ import { useToast } from '../hooks/useToast';
 import { register, requestReset, resendSignupVerification, signIn, signOut, updateAccount, verificationCooldownSeconds, verificationRetryAfter } from '../services/authService';
 import { Field } from '../components/Ui';
 import LoadingSpinner from '../components/LoadingSpinner';
-import LanguageSelect from '../components/LanguageSelect';
 import logo from '../assets/branding/logo.webp';
 
 const copy = {
@@ -259,7 +258,6 @@ export default function Login({ mode = 'login' }) {
         <Link className="button secondary customer-balance-link" to="/check-balance"><Wallet size={18} aria-hidden="true" />{t(" Check My Balance")}</Link>
         <p>{t("View your purchases and remaining balance. No login required.")}</p>
       </div>}
-      {login && <LanguageSelect />}
       {!login && !pendingSignup && <Link className="back-link" to={expired ? '/forgot-password' : '/login'} state={location.state}><ArrowLeft size={16} />{expired ? t("Request a new link") : t("Back to sign in")}</Link>}
     </div></section>
     <div className="auth-art" aria-hidden="true" />

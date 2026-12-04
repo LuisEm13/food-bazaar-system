@@ -85,6 +85,9 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   let body = [];
   if (path === '/auth/v1/token') {
     body = { access_token:access,refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:fakeUser };
+  } else if (path === '/auth/v1/logout') {
+    calls.push({action:'sign_out'});
+    return route.fulfill({status:204,headers});
   } else if (path.startsWith('/storage/v1/object/sign/bazaar-branding/')) {
     if (request.method() === 'GET') {
       return route.fulfill({ status:200,headers,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XcqsAAAAASUVORK5CYII=','base64') });
@@ -727,6 +730,21 @@ async function testBazaar() {
   await visible(page.getByRole('link',{ name:'Account settings',exact:true }));
   assert.equal(await enterFullscreen.count(),0);
   await noPageOverflow();
+
+  const navigation = page.getByRole('button',{name:'Open navigation',exact:true});
+  if (await navigation.isVisible()) await navigation.click();
+  const logout = page.locator('#app-sidebar').getByRole('button',{name:'Logout',exact:true});
+  const confirmation = page.getByRole('dialog',{name:'Logout',exact:true});
+  await logout.click();
+  await visible(confirmation.getByText('Are you sure you want to logout?',{exact:true}));
+  await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await confirmation.waitFor({state:'hidden'});
+  assert.equal(page.url(),app+'/settings');
+  assert.equal(calls.filter(({action}) => action === 'sign_out').length,0);
+  await logout.click();
+  await confirmation.getByRole('button',{name:'Logout',exact:true}).click();
+  await page.waitForURL(app+'/login');
+  assert.equal(calls.filter(({action}) => action === 'sign_out').length,1);
 }
 
 async function testLocalization() {
@@ -769,7 +787,19 @@ async function testLocalization() {
   assert.equal(await page.evaluate(() => localStorage.getItem('kkc-language')),'en');
   await page.evaluate(() => localStorage.setItem('kkc-language','fil'));
   await page.goto(app+'/login');
-  await page.getByLabel('Email address').fill('admin@example.test');
+  const loginEmail = page.getByLabel('Email address');
+  const rememberMe = page.getByRole('checkbox',{name:'Tandaan Ako'});
+  await loginEmail.fill('admin@example.test');
+  await rememberMe.check();
+  await page.reload();
+  assert.equal(await rememberMe.isChecked(),true);
+  assert.equal(await loginEmail.inputValue(),'admin@example.test');
+  await rememberMe.uncheck();
+  assert.equal(await loginEmail.inputValue(),'admin@example.test');
+  await page.reload();
+  assert.equal(await rememberMe.isChecked(),false);
+  assert.equal(await loginEmail.inputValue(),'');
+  await loginEmail.fill('admin@example.test');
   await page.locator('input[name="password"]').fill('fixture-password');
   await page.getByText('Tandaan Ako').click();
   await page.getByRole('button',{name:'Mag-login',exact:true}).click();

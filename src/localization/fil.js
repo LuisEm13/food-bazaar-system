@@ -134,6 +134,7 @@ export default {
   "archive product": "I-archive ang produkto",
   "archived": "Naka-archive",
   "archived customers": "Mga Naka-archive na Customer",
+  "are you sure you want to logout?": "Sigurado ka bang gusto mong mag-logout?",
   "audit history": "Talaan ng mga Pagbabago",
   "automatic computation": "Awtomatikong Computation",
   "available": "available",

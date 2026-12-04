@@ -124,8 +124,8 @@ export default function Login({ mode = 'login' }) {
     if (checked) {
       saveRememberedEmail(emailInput.current?.value ?? '');
     } else {
+      setLoginEmail(emailInput.current?.value ?? loginEmail);
       saveRememberedEmail(null);
-      setLoginEmail('');
       if (passwordInput.current) passwordInput.current.value = '';
       setVisible(false);
       void navigator.credentials?.preventSilentAccess?.().catch(() => {});

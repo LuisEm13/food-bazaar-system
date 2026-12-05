@@ -7,8 +7,6 @@ import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { receiptsData } from '../services/previousBalanceService';
 import { saveCustomer } from '../services/customerService';
-import { issuePaymentCode } from '../services/gcashService';
-import { appUrl } from '../lib/supabase';
 import { Details, Field, FormDialog, Header, Load, SearchField, Select } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import { Dialog } from '../components/ConfirmDialog';
@@ -30,9 +28,8 @@ export default function Customers() {
   const [dialog, setDialog] = useState(null);
   const [order, setOrder] = useState(null);
   const [previous, setPrevious] = useState(null);
-  const [paymentLink,setPaymentLink] = useState('');
   const admin = profile.role === 'admin';
-  const close = () => { setDialog(null); setPaymentLink(''); };
+  const close = () => setDialog(null);
   const saved = () => { close(); query.reload(); };
   return <><Header title={t("Customers")} subtitle={t("Find customer details, order history, and unpaid balances.")}><button className="button primary" onClick={() => setDialog({ mode:'edit' })}><Plus size={17} />{t(" Add customer")}</button></Header>
     <div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search customer name")} /><Select label={t("Show customers")} value={scope} onChange={(event) => setScope(event.target.value)} options={[[ 'active',t("Active customers") ],['unpaid',t("Outstanding balance")],['archived',t("Archived customers")],['all',t("All customers")]]} /></div>
@@ -93,26 +90,8 @@ export default function Customers() {
           { key:'order', label:'Source', render:(item) => item.balance_id ? 'Imported balance · ' + dateOnly(item.bazaar_date) : orderNumber(data.sales.find((sale) => sale.id === item.sale_id)) },
           { key:'paid_at', label:'Date', render:(item) => dateTime(item.paid_at) },{ key:'method', label:'Method' },{ key:'amount', label:'Amount', render:(item) => money(item.amount) },{ key:'reference', label:'Reference' },
         ]} />{admin && <div className="form-actions">
-          {selected.balance>0 && <button className="button secondary" onClick={() => setDialog({mode:'payment-code',id:selected.id})}>{t('Private GCash payment link')}</button>}
           <button className={selected.archived ? 'button secondary' : 'button danger'} onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? t("Restore customer") : t("Remove customer")}</button></div>}
       </Dialog>}
-      {dialog?.mode==='payment-code' && selected && admin && (paymentLink ?
-        <Dialog title={t('Private GCash payment link')} onClose={close}>
-          <p>{t('Share this link privately with the customer. It expires in 30 days.')}</p>
-          <Field label={t('Private GCash payment link')}><input readOnly value={paymentLink} onFocus={(event) => event.target.select()} /></Field>
-          <button type="button" className="button secondary" onClick={async () => {
-            try { await navigator.clipboard.writeText(paymentLink); notify('Payment link copied.'); }
-            catch { notify('Select and copy the link manually.'); }
-          }}>{t('Copy link')}</button>
-        </Dialog> : <FormDialog title={t('Private GCash payment link')} onClose={close} submit={t('Generate link')} onSubmit={async () => {
-          const code=await issuePaymentCode(selected.id);
-          const url=new URL(appUrl('check-balance'));
-          url.hash=new URLSearchParams({gcash_code:code}).toString();
-          setPaymentLink(url.href);
-        }}>
-          <p className="full">{selected.name} · {money(selected.balance)}</p>
-          <p className="full">{t('Generating a new link replaces the last payment access code for this customer.')}</p>
-        </FormDialog>)}
       {activeOrder && <OrderDetails sale={activeOrder} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={order.mode} onClose={() => setOrder(null)} onSaved={query.reload} />}
       {previous && <PreviousBalanceDialog action={previous} data={data} onClose={() => setPrevious(null)} onChanged={query.reload} />}
       </>;

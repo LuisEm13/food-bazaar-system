@@ -12,7 +12,9 @@
 3. Apply [schedule_gcash_mailer.sql](schedule_gcash_mailer.sql). The job polls once per minute and also removes abandoned files. It reuses the existing registration mailer's Vault entries and requires `pg_cron` and `pg_net`.
 4. Deploy the approved frontend changes from `main` to Vercel.
 5. In **Settings → Payment Settings**, upload the supplied `Gcash QR Code.png`. Scan it in GCash and check that the recipient matches the official account before enabling submissions. Enter the account name, add any instructions, and enable online submissions. The QR image is managed through Storage and can be replaced or removed from Settings.
-6. Enable payment email notifications and set the administrator's authorized recipient. Generate a private customer link in **Customers → View → Private GCash payment link**. Share it directly with that customer. Reissuing a link invalidates the previous access code and any upload sessions it opened.
+6. Enable payment email notifications and set the administrator's authorized recipient.
+
+For the direct payment update, apply [20261206090000_direct_gcash_payment.sql](migrations/20261206090000_direct_gcash_payment.sql) before deploying the updated frontend from `main`. The existing Edge Functions support the new upload sessions.
 
 The account approval mailer already deployed can keep running during this rollout. The repository's registration mailer now imports the same SMTP helper as the new worker. Its templates, outbox, endpoint, and secrets are unchanged. Supabase Auth SMTP requires no changes.
 
@@ -31,7 +33,7 @@ The private `payment-proofs` and `payment-qr` buckets accept JPEG, PNG, and WebP
 
 ## Verification and exception handling
 
-- Ask the customer to keep the private receipt link. A name lookup and link must resolve to the same customer before the server will issue a 15-minute upload token.
+- Ask the customer to keep their private receipt link. Selecting their balance in the public checker lets **Magbayad Dito** open the QR and issue a 15-minute session for submitting proof against that balance. The administrator confirms the actual payment before any credit is posted.
 - Verify the actual funds in official GCash transaction history and enter the verified transaction reference when available. The same normalized reference cannot be credited through both the proof workflow and the manual payment workflow. Empty references are supported.
 - Review the oldest-first breakdown before confirming. The database checks the outstanding balances from the time of submission again and posts allocations atomically. Orders created later are outside that submission's scope. Date-based bazaar payments and imported debt collections keep their original source links and actual receipt date. A single verified transfer can therefore appear as several allocation rows without double counting.
 - If the amount exceeds eligible balances or the customer already paid, use **Reconcile Payment** to record the amount, date, reference, and investigation note. Resolve the discrepancy in official GCash history before approving an eligible amount. A reconciliation note alone posts no money. Any excess refund or other settlement happens outside this workflow and should be documented before approval.

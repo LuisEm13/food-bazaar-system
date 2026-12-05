@@ -21,7 +21,8 @@ export async function testGcashPayments(db,admin,staff) {
   const budget=() => value('select public.bazaar_event_budget($1) as value',[event]);
   const status=(key) => value('select public.gcash_payment_status($1) as value',[key]);
   const detail=(id,amount,date) => value('select public.get_gcash_submission($1,$2,$3) as value',[id,amount ?? null,date ?? null]);
-  const portal=(selection,code) => value('select public.open_gcash_payment($1,$2) as value',[selection,code]);
+  const portal=(selection) => value('select public.open_gcash_payment($1) as value',[selection]);
+  const legacyPortal=(selection,code) => value('select public.open_gcash_payment($1,$2) as value',[selection,code]);
   const config=(settings) => value('select public.save_gcash_payment_settings($1) as value',[JSON.stringify(settings)]);
   const submit=(token,id,amount,image,hash) => value('select public.submit_gcash_proof($1,$2,$3,$4,$5) as value',[token,id,amount,image,hash]);
   const approve=(id,amount,stamp,plan,ref,verified=true,decision='approve',note=null) => query(
@@ -48,7 +49,6 @@ export async function testGcashPayments(db,admin,staff) {
   assert.equal((await query("select id from public.bazaar_events where status='active'")).length,0);
   await query("select public.save_previous_bazaar_balance($1,$2,null,null,'2020-04-01',null,0,100,'','',null)",[previous,customer]);
   await query("update public.system_settings set public_balance_checker_enabled=true");
-  const code=await value('select public.issue_gcash_payment_code($1) as value',[customer]);
   const otherCode=await value('select public.issue_gcash_payment_code($1) as value',[other]);
   await assert.rejects(config({qr_path:'missing.png',account_name:'Fixture',enabled:true}),/Upload the official GCash QR/);
   const settings={qr_path:path,account_name:'Authorized Fixture',enabled:true,email_enabled:true,instructions:'Fixture directions'};
@@ -66,15 +66,24 @@ export async function testGcashPayments(db,admin,staff) {
   assert.equal(await status(randomUUID()),null);
   const mySelection=(await value("select public.search_customer_balances('GCash Customer Fixture') as value")).matches[0].selection;
   const otherSelection=(await value("select public.search_customer_balances('Other GCash Fixture') as value")).matches[0].selection;
-  assert.match((await portal(mySelection,otherCode)).error,/invalid or expired/);
-  const mine=await portal(mySelection,code);
+  assert.match((await portal(customer)).error,/invalid or expired/);
+  assert.match((await legacyPortal(mySelection,otherCode)).error,/invalid or expired/);
+  const mine=await portal(mySelection);
   assert.equal(mine.outstanding,150);
   assert.equal(mine.account_name,settings.account_name);
   assert.ok(!('recipient' in mine) && !('id' in mine));
-  const theirs=await portal(otherSelection,otherCode);
+  assert.equal((await portal(mySelection)).token,mine.token);
+  const theirs=await legacyPortal(otherSelection,otherCode);
+  const expired=await portal(otherSelection);
+  await db.exec('reset role');
+  await query("update bazaar_private.balance_selections set expires_at=now()-interval '1 minute' where token=$1",[otherSelection]);
+  await query("update bazaar_private.payment_upload_tokens set expires_at=now()-interval '1 minute' where token=$1",[expired.token]);
+  await logIn('','anon');
+  assert.match((await portal(otherSelection)).error,/invalid or expired/);
 
   await logIn('','service_role');
   await assert.rejects(value('select public.gcash_upload_gate($1,$2,true) as value',[randomUUID(),'fixture']),/session expired/);
+  await assert.rejects(value('select public.gcash_upload_gate($1,$2,true) as value',[expired.token,'fixture']),/session expired/);
   for (let i=0;i<4;i++) assert.equal(await value('select public.gcash_upload_gate($1,$2,true) as value',[mine.token,'fixture']),path);
   await assert.rejects(value('select public.gcash_upload_gate($1,$2,true) as value',[mine.token,'fixture']),/Too many requests/);
   await assert.rejects(submit(mine.token,randomUUID(),151,'fixture-proof.png','a'.repeat(64)),/exceeds/);
@@ -82,6 +91,7 @@ export async function testGcashPayments(db,admin,staff) {
   const sent=await submit(mine.token,request,120,'fixture-proof.png','a'.repeat(64));
   const retry=await submit(mine.token,request,120,'fixture-proof-retry.png','a'.repeat(64));
   assert.deepEqual([retry.id,retry.status_key,retry.used_upload],[sent.id,sent.status_key,false]);
+  await assert.rejects(submit(mine.token,randomUUID(),120,'fixture-proof-retry.png','a'.repeat(64)),/request was already used/);
   const rejected=await submit(theirs.token,randomUUID(),25,'fixture-other.jpg','a'.repeat(64));
   assert.equal(await value('select public.claim_gcash_notification() as value'),null);
   assert.deepEqual(await value('select public.orphaned_gcash_proofs() as value'),['orphan.webp']);
@@ -149,5 +159,5 @@ export async function testGcashPayments(db,admin,staff) {
   assert.deepEqual(await query("select id,public from storage.buckets where id in ('payment-proofs','payment-qr') order by id"),[
     {id:'payment-proofs',public:false},{id:'payment-qr',public:false},
   ]);
-  console.log('Passed: private GCash proof access, upload limits, deduplication, queue retries, rejection, completed-bazaar allocation, manual reference guards, and fixed budget preservation.');
+  console.log('Passed: direct GCash payment with scoped sessions, legacy links, private proof access, expiry, safe retries, deduplication, and accurate funds allocation.');
 }

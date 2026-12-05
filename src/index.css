@@ -517,9 +517,16 @@ form > .notice { margin-top: 11px; }
 .customer-history-table { width: 100%; border-collapse: collapse; font-size: .86rem; text-align: left; }
 .customer-history-table :is(th,td) { padding: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .customer-history-table th { color: var(--ink-muted); background: var(--paper); }
-.payment-qr { display: grid; justify-items: center; gap: 8px; }
-.payment-qr img { width: min(100%,260px); max-height: 300px; object-fit: contain; border-radius: 8px; }
-.payment-instructions { padding-inline-start: 22px; font-size: .87rem; }
+.payment-qr { display: grid; justify-items: center; gap: 8px; padding-block: 4px 14px; border-bottom: 1px solid var(--line); text-align: center; }
+.payment-qr img { width: min(100%,180px); max-height: 245px; object-fit: contain; border-radius: 8px; }
+.payment-qr > span,.payment-qr > p { font-size: .82rem; overflow-wrap: anywhere; }
+.field .payment-screenshot-picker { position: relative; display: grid; justify-items: center; gap: 7px; padding: 16px; text-align: center; border: 1px dashed var(--line); border-radius: 8px; background: var(--paper); }
+.payment-screenshot-picker > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.payment-screenshot-picker:focus-within { outline: 2px solid var(--red-deep); outline-offset: 2px; }
+.payment-screenshot-picker > svg { color: var(--red-deep); }
+.dialog-inner:has(> .gcash-payment-form) > .dialog-head { display: grid; grid-template-columns: 36px minmax(0,1fr) 36px; text-align: center; }
+.dialog-inner:has(> .gcash-payment-form) > .dialog-head h2 { grid-column: 2; }
+.gcash-payment-form .form-actions > button { width: 100%; }
 .payment-proof-preview { margin-block: 8px; max-width: min(100%,360px); max-height: 420px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; }
 .customer-cell-label { display: none; }
 .customer-empty { color: var(--ink-muted); background: var(--paper); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: .86rem; }

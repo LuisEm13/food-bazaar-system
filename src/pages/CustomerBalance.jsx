@@ -245,7 +245,7 @@ function BalanceChecker({ hash }) {
       <button type="button" className="text-button" onClick={() => setPaymentDialog('status')}>{t('Check Payment Status')}</button>
       {paymentDialog && <Suspense fallback={<Skeleton message={t('Loading…')} />}>
         {paymentDialog==='status' ? <GcashStatus statusKey={link.get('payment_status') ?? ''} onClose={() => setPaymentDialog(null)} />
-          : <GcashDialog selection={selection} balance={result.balance} accessCode={link.get('gcash_code') ?? ''} onClose={() => setPaymentDialog(null)} />}
+          : <GcashDialog key={selection} selection={selection} onClose={() => setPaymentDialog(null)} />}
       </Suspense>}
       <footer className="customer-balance-footer">{t("For payment concerns or balance discrepancies, please contact the bazaar administrator.")}</footer>
     </section>

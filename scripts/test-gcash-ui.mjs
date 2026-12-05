@@ -54,8 +54,9 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (endpoint==='get_customer_balance') return send({name:fixture.name,total:130,paid:paid?130:0,balance:paid?0:130,status:paid?'paid':'unpaid',events:[],payments:[]});
   if (endpoint==='gcash_payment_enabled') return send(enabled);
   if (endpoint==='open_gcash_payment') {
-    assert.deepEqual(input,{p_selection:fixture.selection,p_code:fixture.code});
-    return send({token:fixture.token,outstanding:130,account_name:'Authorized Fixture',instructions:''});
+    assert.deepEqual(input,{p_selection:fixture.selection});
+    return send(enabled ? {token:fixture.token,outstanding:130,account_name:'Authorized Fixture',instructions:''}
+      : {error:'Online GCash payments are unavailable.'});
   }
   if (endpoint==='gcash_payment_status') return send(input.p_key===fixture.status_key ? {...fixture,status} : null);
   if (endpoint==='get_gcash_payment_settings') return send(settings);
@@ -78,17 +79,18 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
 try {
   const page=await context.newPage();
   page.on('pageerror',(error) => errors.push(error.message));
-  await page.goto(app+'/check-balance#gcash_code='+fixture.code);
+  await page.goto(app+'/check-balance');
+  await page.getByRole('button',{name:'Pumasok'}).click();
   await page.getByLabel('Pangalan Mo').fill('GCash');
   await page.getByRole('button',{name:fixture.name,exact:true}).click();
   const pay=page.getByRole('button',{name:'Magbayad Dito',exact:true});
   await pay.click();
   let dialog=page.getByRole('dialog');
-  await dialog.locator('[name=code]').waitFor();
-  assert.equal(await dialog.locator('[name=code]').inputValue(),fixture.code);
-  await dialog.getByRole('button',{name:/Continue|Magpatuloy/}).click();
   await dialog.getByRole('img',{name:'Opisyal na GCash QR Code'}).waitFor();
+  assert.equal(await dialog.locator('[name=code]').count(),0);
+  assert.equal(await dialog.getByRole('checkbox').count(),0);
   assert.equal(await dialog.locator('[name=amount]').inputValue(),'130');
+  await dialog.getByText('Mag-upload ng Screenshot',{exact:true}).waitFor();
   const download=page.waitForEvent('download');
   await dialog.getByRole('link',{name:'I-save ang QR Code'}).click();
   assert.equal((await download).suggestedFilename(),'KKC-GCash-QR.png');
@@ -110,7 +112,6 @@ try {
   await dialog.getByRole('img',{name:'Preview ng Screenshot ng Bayad'}).waitFor({state:'hidden'});
   await file.setInputFiles({name:'replacement.webp',mimeType:'image/webp',buffer:Buffer.from(proofs[2].data,'base64')});
   await dialog.locator('[name=amount]').fill('65');
-  await dialog.getByRole('checkbox').check();
   await dialog.getByRole('button',{name:'Isumite ang Bayad'}).click();
   await dialog.getByText('Natanggap na namin ang patunay ng iyong bayad.',{exact:false}).waitFor();
   const upload=calls.find((call) => call.action==='proof');
@@ -129,6 +130,9 @@ try {
   enabled=false;
   await pay.click();
   await page.getByText('Hindi pa available ang online na bayad sa GCash.').waitFor();
+  enabled=true;
+  await dialog.getByRole('button',{name:'Subukan Ulit'}).click();
+  await dialog.getByRole('img',{name:'Opisyal na GCash QR Code'}).waitFor();
   await page.keyboard.press('Escape');
   paid=true;
   await page.getByRole('button',{name:'I-refresh ang Utang'}).click();

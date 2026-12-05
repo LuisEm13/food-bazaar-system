@@ -1,12 +1,10 @@
 import { supabase } from '../lib/supabase';
 import { rpc } from './api';
 
-export const issuePaymentCode = (id) => rpc('issue_gcash_payment_code',{p_customer:id});
 export const getPaymentSettings = () => rpc('get_gcash_payment_settings');
 export const savePaymentSettings = (settings) => rpc('save_gcash_payment_settings',{p_settings:settings});
 export const gcashStatus = (key) => rpc('gcash_payment_status',{p_key:key});
-export const gcashEnabled = () => rpc('gcash_payment_enabled');
-export const openPayment = (selection, code) => rpc('open_gcash_payment',{p_selection:selection,p_code:code});
+export const openPayment = (selection) => rpc('open_gcash_payment',{p_selection:selection});
 export const paymentSubmissionCount = () => rpc('count_pending_gcash_payments');
 export const submissions = ({status,search,bazaar,from,to,page}) => rpc('list_gcash_submissions',{
   p_status:status || null,p_search:search || null,p_bazaar:bazaar || null,p_from:from || null,p_to:to || null,p_offset:page*25,

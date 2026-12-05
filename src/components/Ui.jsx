@@ -54,7 +54,7 @@ export function ActiveNotice({ event }) {
   useLanguage();
   return <div className="notice"><CalendarDays size={19} />{event ? <span>{t("Active bazaar ")}<strong>{event.name}</strong></span> : t("No active bazaar. An administrator can start one in Bazaar History.")}</div>;
 }
-export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingLabel = 'Saving…', children, wide, formClassName, danger = false }) {
+export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingLabel = 'Saving…', children, wide, formClassName, danger = false, showCancel = true }) {
   useLanguage();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -71,7 +71,7 @@ export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingL
   }
   return <Dialog title={title} onClose={onClose} wide={wide} busy={busy}>
     <form className={formClassName} onSubmit={handleSubmit} autoComplete="off"><div className="form-grid">{children}</div>{error && <p className="notice error" role="alert">{translateError(error)}</p>}
-      <div className="form-actions"><button type="button" className="button secondary" onClick={onClose} disabled={busy}>{t("Cancel")}</button><button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{t(busy ? pendingLabel : submit)}</button></div>
+      <div className="form-actions">{showCancel && <button type="button" className="button secondary" onClick={onClose} disabled={busy}>{t("Cancel")}</button>}<button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{t(busy ? pendingLabel : submit)}</button></div>
     </form>
   </Dialog>;
 }

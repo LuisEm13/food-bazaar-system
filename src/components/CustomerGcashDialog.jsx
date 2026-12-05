@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, ImageUp } from 'lucide-react';
+import { CloudUpload, Download } from 'lucide-react';
 import { translate as t, translateError, useLanguage } from '../localization/language';
 import { appUrl } from '../lib/supabase';
-import { gcashEnabled, gcashStatus, openPayment, paymentImage } from '../services/gcashService';
+import { gcashStatus, openPayment, paymentImage } from '../services/gcashService';
 import { money } from '../utils/formatCurrency';
 import { dateTime } from '../utils/formatDate';
 import { Dialog } from './ConfirmDialog';
 import { Details, Field, FormDialog } from './Ui';
 
-const steps = ['Scan or save the GCash QR code.','Pay using GCash.','Enter the amount you paid.',
-  'Upload the payment screenshot.','Submit the payment for verification.'];
 const maxBytes=5*1024*1024;
 const imageTypes=['image/jpeg','image/png','image/webp'];
 const paymentStatuses={pending:'Pending Verification',approved:'Payment Confirmed',rejected:'Payment Not Confirmed'};
 
-export default function CustomerGcashDialog({ selection, balance, accessCode, onClose }) {
+export default function CustomerGcashDialog({ selection, onClose }) {
   useLanguage();
   const [payment,setPayment]=useState(null);
-  const [available,setAvailable]=useState(null);
+  const [loadError,setLoadError]=useState('');
+  const [loadAttempt,setLoadAttempt]=useState(0);
   const [receipt,setReceipt]=useState(null);
   const [photo,setPhoto]=useState(null);
   const [preview,setPreview]=useState('');
@@ -25,19 +24,36 @@ export default function CustomerGcashDialog({ selection, balance, accessCode, on
   const [progress,setProgress]=useState(null);
   const [request,setRequest]=useState(() => crypto.randomUUID());
   const fileInput=useRef(null);
-  const qrUrl=useRef('');
   useEffect(() => {
-    let mounted=true;
-    gcashEnabled().then((enabled) => { if (mounted) setAvailable(Boolean(enabled)); },
-      () => { if (mounted) setAvailable(false); });
-    return () => { mounted=false; };
-  },[]);
-  useEffect(() => () => { if (qrUrl.current) URL.revokeObjectURL(qrUrl.current); },[]);
+    let active=true;
+    let qrUrl;
+    async function loadPayment() {
+      try {
+        const session=await openPayment(selection);
+        if (!active) return;
+        if (!session?.token) throw new Error(session?.error || 'Online GCash payments are unavailable.');
+        const qr=await paymentImage('qr',{token:session.token});
+        if (!active) return;
+        qrUrl=URL.createObjectURL(qr);
+        const ext={'image/jpeg':'jpg','image/webp':'webp'}[qr.type] || 'png';
+        setPayment({...session,qr:qrUrl,ext});
+      } catch (error) {
+        if (active) setLoadError(error.message);
+      }
+    }
+    loadPayment();
+    return () => {
+      active=false;
+      if (qrUrl) URL.revokeObjectURL(qrUrl);
+    };
+  },[selection,loadAttempt]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); },[preview]);
   function choosePhoto(event) {
     const file=event.target.files?.[0];
     if (!file) return;
     if (!imageTypes.includes(file.type) || file.size>maxBytes || !file.size) {
+      setPhoto(null);
+      setPreview('');
       setImageError('Choose a valid JPG, PNG, or WebP image up to 5 MB.');
       event.target.value='';
       return;
@@ -57,21 +73,16 @@ export default function CustomerGcashDialog({ selection, balance, accessCode, on
       <Field label={t('Private status code')}><input readOnly value={receipt.status_key} /></Field>
     </Dialog>;
   }
-  if (!payment && available!==true) return <Dialog title={t('Pay with GCash')} onClose={onClose}>
-    <p role="status">{t(available===null ? 'Checking GCash availability…' : 'Online GCash payments are unavailable.')}</p>
+  if (!payment) return <Dialog title={t('Pay with GCash')} onClose={onClose}>
+    {loadError ? <>
+      <p className="notice error" role="alert">{translateError(loadError)}</p>
+      <button type="button" className="text-button" onClick={() => {
+        setLoadError('');
+        setLoadAttempt((attempt) => attempt+1);
+      }}>{t('Try again')}</button>
+    </> : <p role="status">{t('Loading GCash QR code…')}</p>}
   </Dialog>;
-  if (!payment) return <FormDialog title={t('Pay with GCash')} onClose={onClose} submit={t('Continue')} onSubmit={async (form) => {
-    const token=await openPayment(selection,String(form.get('code')).trim());
-    if (!token || token.error) throw new Error(token?.error || 'Online GCash payments are unavailable.');
-    const qr=await paymentImage('qr',{token:token.token});
-    qrUrl.current=URL.createObjectURL(qr);
-    setPayment({...token,qr:qrUrl.current,ext:{'image/jpeg':'jpg','image/webp':'webp'}[qr.type] || 'png'});
-  }}>
-    <Details entries={[[ 'Customer',balance.name ],['Remaining balance',money(balance.balance)]]} />
-    <Field label={t('Private payment access code')} full><input name="code" defaultValue={accessCode} autoCapitalize="none" maxLength={24} required /></Field>
-    <p className="muted full">{t('Ask the bazaar administrator for your private payment link or access code.')}</p>
-  </FormDialog>;
-  return <FormDialog key="submit-proof" title={t('Pay with GCash')} onClose={onClose} submit={t('Submit Payment')} pendingLabel={t('Submitting payment…')} onSubmit={async (form) => {
+  return <FormDialog title={t('Pay with GCash')} onClose={onClose} submit={t('Submit Payment')} pendingLabel={t('Submitting payment…')} formClassName="gcash-payment-form" showCancel={false} onSubmit={async (form) => {
     if (!photo) throw new Error('Upload your payment screenshot.');
     const amount=String(form.get('amount'));
     if (Number(amount)<=0 || Number(amount)>Number(payment.outstanding)) throw new Error('The payment amount exceeds the current outstanding balance.');
@@ -79,28 +90,29 @@ export default function CustomerGcashDialog({ selection, balance, accessCode, on
     try { setReceipt(await paymentImage('proof',{token:payment.token,requestId:request,amount,file:photo,onProgress:setProgress})); }
     finally { setProgress(null); }
   }}>
-    <div className="full"><Details entries={[[ 'Customer',balance.name ],['Remaining balance',money(payment.outstanding)],['GCash account name',payment.account_name]]} /></div>
     <div className="payment-qr full">
       <img src={payment.qr} alt={t('Official GCash QR code')} />
+      <span className="muted">{payment.account_name}</span>
       <a className="button secondary" href={payment.qr} download={'KKC-GCash-QR.'+payment.ext}><Download size={16} />{t('Save QR Code')}</a>
+      {payment.instructions && <p className="muted">{payment.instructions}</p>}
     </div>
-    <ol className="full payment-instructions">{steps.map((step) => <li key={step}>{t(step)}</li>)}</ol>
-    {payment.instructions && <p className="muted full">{payment.instructions}</p>}
     <Field label={t('Amount Paid (₱)')} full><input type="number" inputMode="decimal" name="amount" min="0.01" max={payment.outstanding} step="0.01" defaultValue={payment.outstanding}
       onChange={() => setRequest(crypto.randomUUID())} required /></Field>
     <Field label={t('Payment screenshot')} full>
-      <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} />
-      <small className="muted">{t('JPG, PNG, or WebP up to 5 MB.')}</small>
+      <span className="payment-screenshot-picker">
+        <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" aria-label={t('Payment screenshot')} onChange={choosePhoto} />
+        <CloudUpload size={25} aria-hidden="true" />
+        <strong>{t(photo ? 'Replace screenshot' : 'Upload screenshot')}</strong>
+        <small className="muted">{t('JPG, PNG, or WebP up to 5 MB.')}</small>
+      </span>
     </Field>
     {photo && <div className="full">
       <img className="payment-proof-preview" src={preview || undefined} alt={t('Payment screenshot preview')} />
-      <div className="table-actions"><button className="text-button" type="button" onClick={() => fileInput.current?.click()}><ImageUp size={15} />{t('Replace screenshot')}</button>
-        <button className="text-button" type="button" onClick={() => { setPhoto(null); setPreview(''); setImageError(''); fileInput.current.value=''; }}>{t('Remove screenshot')}</button></div>
+      <button className="text-button" type="button" onClick={() => { setPhoto(null); setPreview(''); setImageError(''); fileInput.current.value=''; }}>{t('Remove screenshot')}</button>
     </div>}
     {imageError && <p className="notice error full" role="alert">{t(imageError)}</p>}
     {progress!=null && <div className="full"><progress aria-label={t('Uploading screenshot')} max="1" value={progress} /><p role="status">{progress===1 ? t('Saving payment proof…') : t('Uploading screenshot')+' '+Math.round(progress*100)+'%'}</p></div>}
-    <label className="configuration-choice full"><input type="checkbox" required />{t('Apply the payment to the oldest outstanding balances first.')}</label>
-    <p className="muted full">{t('If you paid more than the outstanding balance, contact the administrator before submitting.')}</p>
+    <small className="muted full">{t('Once verified, your payment will go to your oldest unpaid balances first.')}</small>
   </FormDialog>;
 }
 

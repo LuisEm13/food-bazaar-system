@@ -3,7 +3,7 @@ import { translate as t, translateError, useLanguage } from '../localization/lan
 import { useSearchParams } from 'react-router-dom';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { paymentDetail, paymentImage, retryPaymentEmail, reviewPayment, submissions } from '../services/gcashService';
+import { deleteSubmission, paymentDetail, paymentImage, retryPaymentEmail, reviewPayment, submissions } from '../services/gcashService';
 import { dateOnly, dateTime, fromLocal, localTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
 import { Dialog } from './ConfirmDialog';
@@ -68,7 +68,7 @@ function ReviewForm({ row, mode, onBack, onSaved }) {
   </FormDialog>;
 }
 
-function SubmissionDetail({ id, initial, onClose, onChange }) {
+function SubmissionDetail({ id, initial, onClose, onChange, onDelete }) {
   useLanguage();
   const notify=useToast();
   const [mode,setMode]=useState(initial || 'view');
@@ -109,6 +109,7 @@ function SubmissionDetail({ id, initial, onClose, onChange }) {
           try { await retryPaymentEmail(id); query.reload(); onChange(); }
           catch (error) { setEmailError(error.message); }
         }}>{t('Retry notification')}</button>}
+        <button className="button danger" onClick={() => onDelete(record)}>{t('Delete Submission')}</button>
       </div>
       {record.notification_error && <p className="muted">{t(record.notification_error)}</p>}
       {(imageError || emailError) && <p className="notice error" role="alert">{translateError(imageError || emailError)}</p>}
@@ -132,12 +133,14 @@ function SubmissionDetail({ id, initial, onClose, onChange }) {
 
 export default function GcashSubmissions({ onChanged }) {
   useLanguage();
+  const notify=useToast();
   const [params,setParams]=useSearchParams();
   const [filter,setFilter]=useState({status:'',bazaar:'',from:'',to:''});
   const [search,setSearch]=useState('');
   const [term,setTerm]=useState('');
   const [page,setPage]=useState(0);
   const [detail,setDetail]=useState(null);
+  const [deleting,setDeleting]=useState(null);
   const linked=params.get('submission');
   const selected=detail ?? (uuid.test(linked ?? '') ? {id:linked} : null);
   useEffect(() => {
@@ -173,11 +176,25 @@ export default function GcashSubmissions({ onChanged }) {
             {label:'Confirm Payment',onSelect:() => setDetail({id:row.id,mode:'approve'})},
             {label:'Reject Payment',onSelect:() => setDetail({id:row.id,mode:'reject'})},
           ] : []),
+          {label:'Delete Submission',danger:true,onSelect:() => setDeleting(row)},
         ]} />},
       ]} />
       <div className="pagination"><button className="button secondary" disabled={!page} onClick={() => setPage(page-1)}>{t('Previous page')}</button>
         <button className="button secondary" disabled={data.rows.length<25} onClick={() => setPage(page+1)}>{t('Next page')}</button></div>
     </>}</Load>
-    {selected && <SubmissionDetail key={selected.id} id={selected.id} initial={selected.mode} onClose={close} onChange={() => { query.reload(); onChanged(); }} />}
+    {deleting ? <FormDialog title={t('Delete Submission')} submit={t('Delete Submission')} danger onClose={() => setDeleting(null)} onSubmit={async () => {
+      await deleteSubmission(deleting.id,deleting.status);
+      setDeleting(null);
+      close();
+      notify('Payment submission deleted.');
+      if (page>0 && query.data?.rows.length<=1) setPage(page-1);
+      else query.reload();
+    }}>
+      <strong className="full">{deleting.name} · {money(deleting.amount)}</strong>
+      <p className="full">{t(deleting.status==='approved'
+        ? 'Delete this submission from the list? The confirmed payment will remain credited to the customer.'
+        : 'Delete this submission from the list? Review it first if you received the GCash payment.')}</p>
+    </FormDialog> : selected && <SubmissionDetail key={selected.id} id={selected.id} initial={selected.mode} onClose={close}
+      onChange={() => { query.reload(); onChanged(); }} onDelete={setDeleting} />}
   </>;
 }

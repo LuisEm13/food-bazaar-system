@@ -23,7 +23,7 @@ const headers={'access-control-allow-origin':'*','access-control-allow-headers':
 const plan=[{id:randomUUID(),kind:'previous',date:'2026-11-29',balance:50,amount:50},{id:randomUUID(),kind:'order',date:'2026-12-05',balance:80,amount:15}];
 const calls=[];
 const errors=[];
-let enabled=true, paid=false, admin=false, status='pending';
+let enabled=true, paid=false, admin=false, deleted=false, status='pending';
 let settings={enabled:true,account_name:'Authorized Fixture',qr_path:'qr.png',instructions:'Use the official QR.',email_enabled:true,recipient:'fixture@example.test'};
 
 await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
@@ -64,13 +64,18 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     settings={...settings,...input.p_settings};
     return send(settings);
   }
-  if (endpoint==='list_gcash_submissions') return send({pending:status==='pending'?1:0,rows:[
+  if (endpoint==='list_gcash_submissions') return send({pending:!deleted && status==='pending'?1:0,rows:deleted ? [] : [
     {id:fixture.id,name:fixture.name,amount:65,status,dates:['2026-11-29','2026-12-05'],created_at:fixture.created_at,outstanding:130},
   ]});
-  if (endpoint==='get_gcash_submission') return send({...fixture,status,original_plan:plan,
+  if (endpoint==='get_gcash_submission') return send(deleted ? null : {...fixture,status,original_plan:plan,
     outstanding_at_submission:130,notification_status:'sent',plan:{outstanding:130,applied:65,allocations:plan}});
   if (endpoint==='review_gcash_payment') {
     status='approved';
+    return send(null);
+  }
+  if (endpoint==='delete_gcash_submission') {
+    assert.deepEqual(input,{p_id:fixture.id,p_expected_status:'approved'});
+    deleted=true;
     return send(null);
   }
   return send([]);
@@ -162,6 +167,17 @@ try {
   await confirm.getByRole('button',{name:'Confirm Payment',exact:true}).click();
   await dialog.getByText('Payment Confirmed',{exact:true}).waitFor();
   assert.deepEqual(calls.find(({action}) => action==='review_gcash_payment').input.p_expected,plan);
+  await dialog.getByRole('button',{name:'Delete Submission',exact:true}).click();
+  const deletion=page.getByRole('dialog',{name:'Delete Submission'});
+  await deletion.getByText(/confirmed payment will remain credited/).waitFor();
+  await deletion.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(deleted,false);
+  await dialog.getByRole('button',{name:'Close dialog'}).click();
+  await page.getByRole('button',{name:fixture.name,exact:true}).click();
+  await page.getByRole('button',{name:'Delete Submission',exact:true}).click();
+  await deletion.getByRole('button',{name:'Delete Submission',exact:true}).click();
+  await page.getByText('No payment submissions found',{exact:true}).waitFor();
+  assert.equal(deleted,true);
   await page.goto(app+'/settings');
   await page.getByRole('button',{name:'Payment Settings',exact:true}).click();
   await page.getByRole('button',{name:'Preview QR Code',exact:true}).click();
@@ -174,7 +190,7 @@ try {
   await form.waitFor({state:'hidden'});
   assert.deepEqual([settings.qr_path,settings.recipient],['replacement.png','new@example.test']);
   assert.deepEqual(errors,[]);
-  console.log('Passed: public QR and download, JPG/PNG/WebP validation, screenshot replacement, status, verified admin navigation, private preview, approval and settings at width '+width+'.');
+  console.log('Passed: public QR, screenshot validation, payment status, admin review, deletion with confirmation, and settings at width '+width+'.');
 } finally {
   await browser.close();
 }

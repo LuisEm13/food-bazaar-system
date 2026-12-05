@@ -13,6 +13,7 @@ export const paymentDetail = (id,amount = null,received = null) => rpc('get_gcas
   p_id:id,p_amount:amount || null,p_received:received || null,
 });
 export const reviewPayment = (details) => rpc('review_gcash_payment',details);
+export const deleteSubmission = (id,status) => rpc('delete_gcash_submission',{p_id:id,p_expected_status:status});
 export const retryPaymentEmail = (id) => rpc('retry_gcash_notification',{p_id:id});
 
 export async function paymentImage(action,{file,token,requestId,amount,id,onProgress} = {}) {

@@ -30,7 +30,10 @@ let sharingMigrationPending = false;
 const dateRow = (id,date,status) => ({ id,event_date:date,status,name:'Fixture bazaar',inventory_isolated:true });
 const events = [dateRow(upcoming,'2026-12-13','upcoming'),dateRow(active,'2026-12-06','active'),dateRow(complete,'2026-11-29','completed')];
 const product = (id,event_id,product_name,stock = 0) => ({ id,event_id,product_name,price:30,stock,description:'',is_active:true,low_stock_threshold:5,configuration:{} });
-const products = [{ ...product('1',active,'French Fries',12), template_id:'template' },product('2',upcoming,'Upcoming Hotdog',5),product('3',complete,'Archived Cup',7),product('4',active,'Pending product')];
+const products = [
+  { ...product('1',active,'French Fries',12), template_id:'template', category_id:'packs', serving_size:'5 pieces', image_path:'fries.png' },
+  product('2',upcoming,'Upcoming Hotdog',5),product('3',complete,'Archived Cup',7),product('4',active,'Pending product'),
+];
 const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
 const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
@@ -51,7 +54,11 @@ const resources = {
   bazaar_events:events, products, categories, bazaar_product_templates:templates, previous_bazaar_summaries:[previousBazaar],
   system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
   capital_contributions:[{ ...financeEntry,id:'fixture-capital',contributor:'Capital fixture',kind:'initial',amount:500 }],
-  expenses:[{ ...financeEntry,id:'fixture-expense',name:'Expense fixture',accounting_type:'operating',amount:150 }],
+  expenses:[
+    { ...financeEntry,id:'fixture-expense',name:'Expense fixture',accounting_type:'operating',amount:150 },
+    { ...financeEntry,event_id:upcoming,id:'upcoming-operating',name:'Upcoming operating expense',accounting_type:'operating',amount:302 },
+    { ...financeEntry,event_id:upcoming,id:'upcoming-stock',name:'Upcoming stock purchase',accounting_type:'stock_purchase',amount:665 },
+  ],
   customers:[{ id:'fixture-customer',name:'Order fixture',created_at:financeEntry.created_at }],
   bazaar_reimbursement_payables:[shareDraft,shareFinal].map((share) => ({
     ...share,id:share.expense_id,name:share.product_name,advanced:200,advance_remaining:200,record_date:'2026-11-29',
@@ -89,7 +96,7 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   } else if (path === '/auth/v1/logout') {
     calls.push({action:'sign_out'});
     return route.fulfill({status:204,headers});
-  } else if (path.startsWith('/storage/v1/object/sign/bazaar-branding/')) {
+  } else if (/^\/storage\/v1\/object\/sign\/bazaar-(branding|product-images)\//.test(path)) {
     if (request.method() === 'GET') {
       return route.fulfill({ status:200,headers,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XcqsAAAAASUVORK5CYII=','base64') });
     }
@@ -107,7 +114,7 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
         id:'copied-'+index,product_name,price:28,configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 },
       }));
     } else if (action === 'bazaar_financial_summary') {
-      body = summary;
+      body = input.p_event === upcoming ? { ...summary, operating:302, expenses:967, purchases:665, profit:-302 } : summary;
     } else if (action === 'bazaar_event_budget') {
       const allocations = extraBudgets.filter((entry) => entry.event === input.p_event);
       const additional = allocations.reduce((total,entry) => total + entry.amount,0);
@@ -370,6 +377,25 @@ async function testBazaar() {
   pricingMigrationPending = false;
   await page.goto(app+'/products');
   await visible(page.getByRole('button',{name:'Adjust Selling Price',exact:true}).first());
+  const productRow = page.getByRole('row',{name:/French Fries/});
+  await visible(productRow.getByRole('cell',{name:'Packed snacks',exact:true}));
+  const productLayout = await productRow.locator('.table-product').evaluate((cell) => {
+    const thumbnail = cell.querySelector('img').getBoundingClientRect();
+    const name = cell.querySelector('strong');
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    return {
+      thumbnailWidth:thumbnail.width,
+      textStart:text.getBoundingClientRect().left,
+      textEnd:text.getBoundingClientRect().right,
+      thumbnailEnd:thumbnail.right,
+      cellEnd:cell.getBoundingClientRect().right,
+    };
+  });
+  assert.ok(productLayout.thumbnailWidth >= 34 && productLayout.textStart > productLayout.thumbnailEnd
+    && productLayout.textEnd <= productLayout.cellEnd + 1, JSON.stringify(productLayout));
+  await noPageOverflow();
+
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Create Bazaar',exact:true}).click();
   let modal = page.getByRole('dialog');
@@ -543,12 +569,45 @@ async function testBazaar() {
   await page.getByRole('row').filter({ hasText:'Order fixture' }).getByRole('button',{ name:'View',exact:true }).click();
   await checkProductLines(page.getByRole('dialog'));
   await page.goto(app+'/bazaars');
+  const upcomingCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 13, 2026',exact:true }) });
+  await visible(upcomingCard.getByText('Net profit',{exact:true}).locator('..').getByText('—',{exact:true}));
+  await visible(upcomingCard.getByText('Expenses',{exact:true}).locator('..').getByText('₱967.00',{exact:true}));
+  await upcomingCard.getByRole('button',{name:'View Bazaar Details',exact:true}).click();
+  const upcomingOverview = page.getByRole('dialog');
+  await visible(upcomingOverview.getByText('Net profit',{exact:true}).locator('..').getByText('—',{exact:true}));
+  await visible(upcomingOverview.getByText('Expense/Capital',{exact:true}).locator('..').getByText('₱967.00',{exact:true}));
+  await upcomingOverview.getByRole('button',{name:'Close dialog'}).click();
   const eventCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 6, 2026',exact:true }) });
   await eventCard.getByRole('button',{ name:'View Bazaar Details',exact:true }).click();
+  await visible(page.getByRole('dialog').getByText('Net profit',{exact:true}).locator('..').getByText('₱0.00',{exact:true}));
   await page.getByRole('dialog').getByRole('button',{ name:'Transactions',exact:true }).click();
   await checkProductLines(page.getByRole('dialog'));
   await page.goto(app+'/reports?tab=unpaid');
   await checkProductLines();
+
+  const reportPayment = { sale_id:'fixture-sale',paid_at:financeEntry.created_at,collection_event_id:active };
+  resources.payments = [
+    { ...reportPayment,id:'report-cash',event_id:active,method:'Cash',amount:60 },
+    { ...reportPayment,id:'report-cash-refund',event_id:active,method:'Cash',amount:-10 },
+    { ...reportPayment,id:'report-gcash',event_id:active,method:'GCash',amount:30 },
+    { ...reportPayment,id:'report-other-cash',event_id:complete,method:'Cash',amount:20 },
+  ];
+  summary.capital = 500;
+  const priorFundsRequests = calls.filter(({action}) => action === 'bazaar_available_funds').length;
+  await page.goto(app+'/reports?tab=payments');
+  const reportCards = page.locator('.report-print article.stat');
+  const cardValue = (label,value) => reportCards.filter({has:page.getByText(label,{exact:true})}).getByText(value,{exact:true});
+  await visible(cardValue('Capital received','₱500.00'));
+  await visible(cardValue('Cash order payments','₱70.00'));
+  await visible(cardValue('GCash order payments','₱30.00'));
+  for (const label of ['Available funds','Available cash','Available GCash']) {
+    assert.equal(await reportCards.getByText(label,{exact:true}).count(),0);
+  }
+  await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption(active);
+  await visible(cardValue('Cash order payments','₱50.00'));
+  assert.equal(calls.filter(({action}) => action === 'bazaar_available_funds').length,priorFundsRequests);
+  delete resources.payments;
+  delete summary.capital;
 
   await page.goto(app+'/products?event='+complete);
   await visible(page.getByText('Archived Cup',{exact:true}));

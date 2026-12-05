@@ -309,7 +309,9 @@ form > .notice { margin-top: 11px; }
 .product-body > div { display: flex; justify-content: space-between; align-items: center; }
 .product-body strong { color: var(--red-deep); }
 .add-product { background: #fff2d0; color: var(--red-deep); border-color: #f0d8a0; }
-.table-product { display: flex; align-items: center; gap: 8px; color: #7d3424; }
+.table-product { display: flex; align-items: center; gap: 8px; min-inline-size: 8rem; color: #7d3424; }
+.table-product > :is(img, svg) { flex: none; }
+.table-product strong { min-inline-size: 0; overflow-wrap: anywhere; }
 .table-product img { width: 35px; height: 35px; object-fit: cover; border-radius: 7px; }
 .cart-panel .empty { min-height: 83px; }
 .cart-lines { margin: 0; padding: 0; list-style: none; }

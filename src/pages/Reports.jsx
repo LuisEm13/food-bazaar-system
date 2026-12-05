@@ -181,8 +181,8 @@ export default function Reports() {
     if (aggregateOnly) return null;
     const options = { event:eventScope, collection:collectionScope };
     const period = financialSummary({ ...options, from,to });
-    if (!eventScope && tab !== 'compare') {
-      const [summary,funds] = await Promise.all([period,availableFunds({ from:tab === 'cash' ? from : undefined,to })]);
+    if (!eventScope && tab === 'cash') {
+      const [summary,funds] = await Promise.all([period,availableFunds({ from,to })]);
       return { ...summary,funds };
     }
     if (tab !== 'cash' || !from) return period;
@@ -216,7 +216,7 @@ export default function Reports() {
     try { window.print(); }
     finally { setPrinting(false); }
   }
-  return <><Header title={t("Sales & Financial Reports")} subtitle={t("Compare sales, collections, costs, and available funds.")} />
+  return <><Header title={t("Sales & Financial Reports")} subtitle={t("Review sales, collections, capital, and expenses by bazaar.")} />
     <Tabs items={reportTabs} value={tab} onChange={(id) => setParams(id === 'sales' ? {} : { tab:id })} />
     {tab === 'product-performance' ? <>
       <div className="toolbar card-toolbar"><EventSelect events={events} empty={t("Choose a bazaar")} value={event} onChange={(e) => setEvent(e.target.value)} /></div>
@@ -232,10 +232,10 @@ export default function Reports() {
       const scoped = scopeData(data,{ event:eventScope,from,to,collection:collectionScope });
       const timeline = trends(tab === 'payments' || tab === 'cash' ? scoped : { ...scoped,previousCollections:[] },group);
       const report = configureReport(tab,data,scoped,summary,comparison,timeline,events);
-      const fundBalances = summary.funds ? (summary.funds.before_cutoff ? { cash:null,gcash:null,available:null } : summary.funds) : summary.closing;
       const metrics = {
         ...summary,
-        ...(fundBalances ? { available:fundBalances.available, cash:fundBalances.cash, gcash:fundBalances.gcash, funds_after_obligations:fundBalances.funds_after_obligations } : {}),
+        cash_collections:sumMoney(scoped.payments.filter((payment) => payment.method === 'Cash'),'amount'),
+        gcash_collections:sumMoney(scoped.payments.filter((payment) => payment.method === 'GCash'),'amount'),
         ...(tab === 'unpaid' || tab === 'payments' || tab === 'cash' ? {
           receivables:Number(summary.unpaid) + sumMoney(scoped.previousBalances,'balance'),
           historical_collections:tab === 'cash' && summary.funds ? summary.funds.movements?.['historical collections']?.total ?? 0 : sumMoney(scoped.previousCollections,'amount'),

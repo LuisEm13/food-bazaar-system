@@ -10,7 +10,7 @@ import { Details, Field, FormDialog } from './Ui';
 
 const maxBytes=5*1024*1024;
 const imageTypes=['image/jpeg','image/png','image/webp'];
-const paymentStatuses={pending:'Pending Verification',approved:'Payment Confirmed',rejected:'Payment Not Confirmed'};
+const paymentStatuses={pending:'Pending Verification',approved:'Payment Confirmed',rejected:'Payment Not Confirmed',removed:'Submission Removed'};
 
 export default function CustomerGcashDialog({ selection, onClose }) {
   useLanguage();

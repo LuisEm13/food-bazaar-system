@@ -25,6 +25,7 @@ export async function testGcashPayments(db,admin,staff) {
   const legacyPortal=(selection,code) => value('select public.open_gcash_payment($1,$2) as value',[selection,code]);
   const config=(settings) => value('select public.save_gcash_payment_settings($1) as value',[JSON.stringify(settings)]);
   const submit=(token,id,amount,image,hash) => value('select public.submit_gcash_proof($1,$2,$3,$4,$5) as value',[token,id,amount,image,hash]);
+  const remove=(id,status) => query('select public.delete_gcash_submission($1,$2)',[id,status]);
   const approve=(id,amount,stamp,plan,ref,verified=true,decision='approve',note=null) => query(
     'select public.review_gcash_payment($1,$2,$3,$4,$5,$6,$7,$8)',[id,decision,verified,amount,stamp,ref,note,JSON.stringify(plan)]);
 
@@ -155,9 +156,38 @@ export async function testGcashPayments(db,admin,staff) {
   assert.match((await status(rejected.status_key)).reason,/did not match/);
   assert.equal(await status(sent.id),null);
   await assert.rejects(detail(sent.id),/permission denied/);
+  await assert.rejects(remove(changed.id,'pending'),/permission denied/);
+  await logIn(staff);
+  await assert.rejects(remove(changed.id,'pending'),/Access denied/);
+
+  await logIn(admin);
+  const budgetBeforeDelete=await budget();
+  await assert.rejects(remove(sent.id,'pending'),/submission status changed/i);
+  assert.equal((await detail(sent.id)).status,'approved');
+  await remove(changed.id,'pending');
+  await remove(rejected.id,'rejected');
+  await remove(sent.id,'approved');
+  await remove(sent.id,'approved');
+  assert.equal(await detail(sent.id),null);
+  assert.equal(await detail(changed.id),null);
+  assert.equal(await value('select public.count_pending_gcash_payments() as value'),0);
+  assert.deepEqual(await value('select public.list_gcash_submissions(null,null,null,null,null,0) as value'),{pending:0,rows:[]});
+  await assert.rejects(approve(changed.id,25,changedStamp,changedPlan,'ref-102'),/already been reviewed/);
+  assert.deepEqual(await budget(),budgetBeforeDelete);
+  assert.equal(await value('select balance as value from public.sales where id=$1',[order]),'30.00');
+  await assert.rejects(value("select public.record_bazaar_payment($1,$2,10,'GCash','REF 101',null) as value",[otherOrder,randomUUID()]),/already been recorded/);
+  await logIn('','anon');
+  assert.equal((await status(changed.status_key)).status,'removed');
+  assert.equal((await status(rejected.status_key)).status,'removed');
+  assert.equal((await status(sent.status_key)).status,'approved');
+  await logIn('','service_role');
+  assert.equal(await value('select public.claim_gcash_notification() as value'),null);
   await db.exec('reset role');
+  const audit=await query("select before_values->>'status' as status from public.audit_logs where actor_id=$1 and table_name='payment_submissions' and action='DELETE' order by status",[admin]);
+  assert.deepEqual(audit.map((row) => row.status),['approved','pending','rejected']);
+  assert.equal(await value('select status as value from bazaar_private.payment_notifications where submission_id=$1',[changed.id]),'disabled');
   assert.deepEqual(await query("select id,public from storage.buckets where id in ('payment-proofs','payment-qr') order by id"),[
     {id:'payment-proofs',public:false},{id:'payment-qr',public:false},
   ]);
-  console.log('Passed: direct GCash payment with scoped sessions, legacy links, private proof access, expiry, safe retries, deduplication, and accurate funds allocation.');
+  console.log('Passed: direct GCash, private proofs, safe retries, admin-only submission deletion and preserved credited payments.');
 }

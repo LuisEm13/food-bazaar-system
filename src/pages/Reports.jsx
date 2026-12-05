@@ -43,7 +43,8 @@ const cashColumns = [col('label','Cash flow',t),col('cash','Cash',money),col('gc
 function centralizedCashReport(funds) {
   if (funds.before_cutoff) return spec([],cashColumns);
   const starting = { id:'opening',label:'Opening funds for this period',cash:funds.starting_cash,gcash:funds.starting_gcash,total:Number(funds.starting_cash)+Number(funds.starting_gcash) };
-  const movements = fundsFlowLabels.map(([id,label]) => ({ id,label:t(label),...(funds.movements[id] || { cash:0,gcash:0,total:0 }) }));
+  const labels = [...fundsFlowLabels,...(funds.movements['budget reservations'] ? [['budget reservations','Bazaar budget reservations']] : [])];
+  const movements = labels.map(([id,label]) => ({ id,label:t(label),...(funds.movements[id] || { cash:0,gcash:0,total:0 }) }));
   const closing = { id:'balance',label:'Closing available funds',cash:funds.cash,gcash:funds.gcash,total:funds.available };
   return spec([starting,...movements,closing],cashColumns);
 }

@@ -7,7 +7,7 @@ import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
-import { depositPreviousProfit, openingFundsForBazaar } from '../services/fundsService';
+import { depositPreviousProfit, eventBudget, openingFundsForBazaar } from '../services/fundsService';
 import { closingValues, inventoryValues, sellingPrice } from '../services/productService';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
@@ -144,9 +144,9 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
   const [open,setOpen] = useState(null);
   const completed = event.status === 'completed';
   const load = useCallback(async () => {
-    const [data,summary,values,opening] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null,
+    const [data,summary,values,opening,budget] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null,
       admin && event.inventory_isolated ? completed ? closingValues(event.id) : inventoryValues() : [],
-      admin ? openingFundsForBazaar(event.id) : null]);
+      admin ? openingFundsForBazaar(event.id) : null,admin ? eventBudget(event.id,true) : null]);
     let cashOnHand = null;
     if (opening) {
       const returns = completed ? data.capital.filter((row) => row.event_id === event.id && row.opening_return_ledger_id && !row.voided_at) : [];
@@ -158,7 +158,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
         cashOnHand = remainingOpeningCash(opening,scopeData(data,{ event:event.id, to }),funds);
       }
     }
-    return { ...data, summary, values:indexBy(values), opening, cashOnHand };
+    return { ...data, summary, values:indexBy(values), opening, cashOnHand, budget };
   },[admin,completed,event.id,event.inventory_isolated,event.closed_at]);
   const query = useData(load,admin ? 'catalog customers orders finance inventory openings' : 'catalog customers orders');
   if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
@@ -178,11 +178,27 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Bazaar date',dateOnly(event.event_date)],['Started',dateTime(event.started_at)],['Completed',dateTime(event.closed_at)]]} />
         {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital}>
+          {data.budget?.fixed ? <>
+            <StatCard label="Starting Budget" value={money(data.budget.starting)} icon={Coins} />
+            <StatCard label="Remaining Budget" value={money(data.budget.remaining)} icon={Banknote}
+              detail={completed ? t('Released back to general funds {amount}',{amount:money(data.budget.returned)}) : undefined} />
+          </> : <>
           <StatCard label={t("Opening Balance")} value={data.opening ? money(amount(cents(data.opening.cash) + cents(data.opening.gcash))) : 'Not set'} icon={Coins}
             detail={Number(data.opening?.gcash) > 0 ? 'Cash ' + money(data.opening.cash) + ' · GCash ' + money(data.opening.gcash) : undefined} />
           <StatCard label="Cash on Hand" value={data.cashOnHand == null ? '—' : money(data.cashOnHand)} icon={Banknote}
             detail={data.opening && (completed ? 'Unused opening cash at completion' : 'Unused opening cash')} />
+          </>}
         </ReportMetrics> : <Details entries={[[ 'Orders',scoped.sales.length ],['Items sold',sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity')],['Outstanding',money(sumMoney(scoped.sales,'balance'))]]} />}
+        {admin && data.budget?.remaining != null && <Details entries={[
+          ['Additional budget allocations',money(data.budget.additional)],['Budget Spending',money(data.budget.spent)],
+          ...(!data.budget.fixed ? [['Remaining Budget',money(data.budget.remaining)]] : []),
+          ...(data.budget.closed ? [
+            ['Collected Sales Payments',money(data.budget.collected)],['Outstanding balance',money(data.budget.outstanding)],
+            ['Actual product purchases',money(data.budget.product_costs)],['Total Personal Advances',money(data.budget.personal_advances)],
+            ['Contributor Profit Share',money(data.budget.contributor_shares)],
+            ['Bazaar retained earnings at completion',data.budget.retained_earnings == null ? t('Incomplete') : money(data.budget.retained_earnings)],
+          ] : []),
+        ]} />}
       </>}
       {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty={t("No products were assigned to this bazaar")} columns={[
         { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(sellingPrice(item)) },

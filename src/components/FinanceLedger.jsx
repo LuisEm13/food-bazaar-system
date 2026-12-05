@@ -4,13 +4,12 @@ import { Download, Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
-import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { useToast } from '../hooks/useToast';
 import { save, signedImage } from '../services/api';
 import { listCapital, saveCapital, voidCapital } from '../services/capitalService';
 import { listPreviousBazaars } from '../services/bazaarService';
 import { correctPurchaseCost, listExpenses, saveExpense, voidExpense, voidPurchaseExpense } from '../services/expenseService';
-import { addAvailableFunds, depositNetProfit, listOpeningFunds, profitDepositStatus } from '../services/fundsService';
+import { allocateBudget, depositNetProfit, profitDepositStatus } from '../services/fundsService';
 import { listMovements, listPurchaseBatches } from '../services/inventoryService';
 import { listCategories } from '../services/productService';
 import { reportProducts } from '../services/reportService';
@@ -18,7 +17,7 @@ import { listRecorders } from '../services/salesService';
 import { Details, EventSelect, Field, FormDialog, Header, Load, SearchField, Select, Tabs } from './Ui';
 import { Dialog } from './ConfirmDialog';
 import DataTable from './DataTable';
-import FundsTracker, { OpeningForm } from './FundsTracker';
+import FundsTracker from './FundsTracker';
 import Reimbursements from './Reimbursements';
 import { AdvanceDetails } from './AdvanceFields';
 import { day, dateOnly, dateTime } from '../utils/formatDate';
@@ -96,16 +95,17 @@ function EntryForm({ record, ledger, events, previous, active, categories, onClo
   </FormDialog>;
 }
 
-function AddFundsForm({ onClose, onSave }) {
+function AddFundsForm({ event, onClose, onSave }) {
   useLanguage();
   const [requestId] = useState(() => crypto.randomUUID());
   return <FormDialog title={t("Add Funds")} submit={t("Add funds")} onClose={onClose} onSubmit={async (form) => {
-    await addAvailableFunds(requestId, form.get('amount'),form.get('method'),form.get('date'));
+    await allocateBudget(requestId,event.id,form.get('amount'),form.get('method'),form.get('reason'));
     onSave();
   }}>
-    <Field label={t("Amount (₱)")} full><input name="amount" type="number" min="0.01" max="999999999999.99" step="0.01" required /></Field>
-    <Select label={t("Received in")} name="method" translateOptions options={methods} defaultValue="Cash" />
-    <Field label={t("Date received")}><input type="date" name="date" defaultValue={day()} max={day()} required /></Field>
+    <p className="muted full">{event.name} · {t('Allocate extra budget from general funds.')}</p>
+    <Field label={t("Amount (₱)")}><input name="amount" type="number" min="0.01" max="999999999999.99" step="0.01" required /></Field>
+    <Select label={t("Source account")} name="method" translateOptions options={methods} defaultValue="Cash" />
+    <Field label={t("Reason")} full><textarea name="reason" maxLength={500} required /></Field>
   </FormDialog>;
 }
 
@@ -154,8 +154,6 @@ export default function FinanceLedger() {
   const { events, active } = useBazaar();
   const notify = useToast();
   const query = useData(loadLedgers,'catalog finance inventory history');
-  const openingsQuery = useData(listOpeningFunds,'openings');
-  useFundsRefresh(openingsQuery.reload);
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState('');
   const [filter,setFilter] = useState(() => ({ event:params.get('event'), type:null }));
@@ -164,17 +162,14 @@ export default function FinanceLedger() {
   const tab = requestedTab === 'reimbursements' ? requestedTab : 'capital-expenses';
   const typeFilter = filter.type ?? (['capital','expenses'].includes(requestedTab) ? requestedTab : '');
   const through = day();
-  const fundingEvents = events.filter((event) => ['upcoming','active'].includes(event.status));
   const currentBazaar = active || events.filter((event) => event.status === 'upcoming')
-    .sort((a,b) => a.event_date.localeCompare(b.event_date))[0];
+    .sort((a,b) => a.event_date.localeCompare(b.event_date))[0] || events.find((event) => event.status === 'completed');
   const eventFilter = filter.event ?? currentBazaar?.id ?? '';
   const selectedBazaar = events.find((event) => event.id === eventFilter);
   const showAllBazaars = filter.event === '';
-  const matchingOpenings = openingsQuery.data?.filter((row) => (
-    showAllBazaars ? row.event_id != null : row.event_id === selectedBazaar?.id
-  ));
-  const entryBazaar = eventFilter === 'general' ? null : selectedBazaar && ['upcoming','active'].includes(selectedBazaar.status) ? selectedBazaar : currentBazaar;
-  const newEntry = requestedTab === 'capital' ? { mode:'opening' } : { mode:'edit', ledger:'expenses' };
+  const canAllocate = ['upcoming','active'].includes(selectedBazaar?.status);
+  const entryBazaar = canAllocate ? selectedBazaar : null;
+  const newEntry = requestedTab === 'capital' ? canAllocate && { mode:'add-funds' } : { mode:'edit', ledger:'expenses' };
   const current = dialog || (params.has('new') ? newEntry : null);
   const nameFor = (id) => id ? events.find((event) => event.id === id)?.name || 'Unknown bazaar' : 'General / shared';
   const close = () => {
@@ -192,29 +187,29 @@ export default function FinanceLedger() {
   }
 
   return <><Header title={t("Capital & Expenses")} subtitle={t("Track capital, collected payments, and spending by bazaar.")}>
-    <button className="button primary" onClick={() => setDialog({ mode:'opening' })} disabled={!openingsQuery.data || !fundingEvents.length}>{t("Open Balance")}</button>
-    <button className="button secondary" onClick={() => setDialog({ mode:'add-funds' })}><Plus size={17} />{t(" Add Funds")}</button>
-    <button className="button secondary" onClick={() => setDialog({ mode:'edit', ledger:'expenses' })}><Plus size={17} />{t(" Add Expense")}</button>
+    <button className="button primary" onClick={() => setDialog({ mode:'edit', ledger:'expenses' })}><Plus size={17} />{t(" Add Expense")}</button>
+    <button className="button secondary" disabled={!canAllocate} onClick={() => setDialog({ mode:'add-funds' })}><Plus size={17} />{t(" Add Funds")}</button>
     {selectedBazaar?.status === 'completed' && !selectedBazaar.inventory_isolated && <button className="button secondary" onClick={() => setDialog({ mode:'deposit-profit' })}><Plus size={17} />{t(" Allocate legacy profit")}</button>}
   </Header>
-    {current?.mode === 'add-funds' && <AddFundsForm onClose={close} onSave={() => saved('Funds added.')} />}
+    {current?.mode === 'add-funds' && canAllocate && <AddFundsForm key={selectedBazaar.id} event={selectedBazaar} onClose={close} onSave={() => saved('Additional budget allocated.')} />}
     {current?.mode === 'deposit-profit' && selectedBazaar && <ProfitDepositForm bazaar={selectedBazaar} onClose={close} onSave={() => saved('Net profit added to Available Funds.')} />}
-    <FundsTracker event={selectedBazaar} openings={matchingOpenings} showAllBazaars={showAllBazaars} />
-    <Load query={openingsQuery}>{(openings) => {
-      if (current?.mode !== 'opening') return null;
-      const configuredEvents = new Set(openings.map((row) => row.event_id));
-      const eligibleEvents = fundingEvents.filter((event) => !configuredEvents.has(event.id));
-      return <OpeningForm events={eligibleEvents} defaultEventId={entryBazaar?.id} onClose={close} onSave={(eventId) => {
-        setFilter((previous) => ({ ...previous, event:eventId === currentBazaar?.id ? null : eventId }));
-        saved('Opening balance recorded and deducted from Available Funds.');
-      }} />;
-    }}</Load>
     <Tabs items={tabs} value={tab} onChange={(nextTab) => {
       setDialog(null);
       setFilter((currentFilter) => ({ ...currentFilter, type:'' }));
       setParams({ tab:nextTab });
     }} />
     {tab === 'reimbursements' && <Reimbursements events={events} initialEvent={selectedBazaar?.id || ''} />}
+    {tab === 'capital-expenses' && <>
+      <div className="toolbar card-toolbar"><Select label={t("Bazaar date")} value={eventFilter || (showAllBazaars ? '' : 'unselected')} options={[
+        ...(!eventFilter && !showAllBazaars ? [['unselected',t("Choose a bazaar")]] : []),
+        ['',t("All bazaars")],['general',t("General / shared expenses")],
+        ...events.filter((event) => event.status !== 'cancelled').map((event) => [event.id,`${event.name} · ${t(event.status)}`]),
+      ]} onChange={(event) => {
+        const value = event.target.value;
+        setFilter((previous) => ({ ...previous, event:value === currentBazaar?.id ? null : value }));
+      }} /></div>
+      <FundsTracker event={selectedBazaar} />
+    </>}
     <Load query={query}>{(data) => {
       const selected = data.records.find((row) => row.id === current?.id && row.ledger === current.ledger);
       const closed = (row) => events.some((event) => event.id === row.event_id && event.inventory_isolated && event.status === 'completed');
@@ -277,15 +272,6 @@ export default function FinanceLedger() {
       return <>
         {tab !== 'reimbursements' && <><div className="toolbar card-toolbar">
           <SearchField value={search} onChange={setSearch} placeholder={t("Search financial records")} />
-          <Select label={t("Bazaar date")} value={eventFilter || (showAllBazaars ? '' : 'unselected')} options={[
-            ...(!eventFilter && !showAllBazaars ? [['unselected',t("Choose a bazaar")]] : []),
-            ['',t("All bazaars")],
-            ['general',t("General / shared expenses")],
-            ...events.map((event) => [event.id,event.name]),
-          ]} onChange={(event) => {
-            const value = event.target.value;
-            setFilter((previous) => ({ ...previous, event:value === currentBazaar?.id ? null : value }));
-          }} />
           <Select label={t("Transaction type")} translateOptions options={transactionTypes} empty={t("All types")} value={typeFilter} onChange={(event) => setFilter({ ...filter, type:event.target.value })} />
           <Select label={t("Product")} options={data.products.map((item) => [item.id,item.product_name])} empty={t("All products")} value={filter.product || ''} onChange={(event) => setFilter({ ...filter, product:event.target.value })} />
           <Select label={t("Category")} options={data.categories.map((item) => [item.id,item.name])} empty={t("All categories")} value={filter.category || ''} onChange={(event) => setFilter({ ...filter, category:event.target.value })} />

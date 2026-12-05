@@ -41,6 +41,12 @@ try {
     JSON.stringify({ event,packs:1,units_per_pack:1,units_per_serving:1,purchase_cost:4,unit:'pieces',method:'Cash',selling_price:10 }),
   ])).rows[0];
   await first.query("select public.transition_bazaar($1,'active')",[event]);
+  await as(second,admin);
+  const budgetEvent = randomUUID();
+  await Promise.all([first,second].map((client) => client.query(
+    "select public.create_date_bazaar($1,'2027-02-20','[]')",[budgetEvent],
+  )));
+  assert.deepEqual((await owner.query("select amount::int from public.bazaar_budget_entries where event_id=$1 and kind='starting'",[budgetEvent])).rows,[{ amount:1600 }]);
   await as(second,staff);
   await owner.query('truncate realtime.messages');
   const order = (client,request) => client.query(
@@ -103,7 +109,7 @@ try {
   await first.query('commit');
   assert.ok((await signals()).rows.some(({ event }) => event === 'catalog'));
   assert.ok((await signals()).rows.some(({ event }) => event === 'events'));
-  console.log('Passed: two concurrent PostgreSQL sessions, order retry and stock restoration, customer name uniqueness, committed change signals, hard deletion, and Realtime authorization.');
+  console.log('Passed: two concurrent PostgreSQL sessions, budget and order retries, stock restoration, customer name uniqueness, committed change signals, hard deletion, and Realtime authorization.');
 } finally {
   await Promise.allSettled([first,second,owner].map((client) => client.end()));
 }

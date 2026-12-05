@@ -2,7 +2,7 @@ import { translate as t, translateError, useLanguage } from '../localization/lan
 import { useCallback, useState } from 'react';
 import { Coins, HandCoins, Users, Wallet } from 'lucide-react';
 import { listPayables, listReimbursements, profitShareSummary, recordReimbursement } from '../services/reimbursementService';
-import { availableFunds } from '../services/fundsService';
+import { availableFunds, eventBudget } from '../services/fundsService';
 import { listRecorders } from '../services/salesService';
 import { signedImage } from '../services/api';
 import { useData } from '../hooks/useData';
@@ -18,6 +18,7 @@ import StatCard from './StatCard';
 import { Details, EventSelect, Field, FormDialog, Load, SearchField, Select, Status } from './Ui';
 
 const statuses = ['Unpaid','Partially Paid','Fully Reimbursed'];
+const sources = { general:'General funds',sales:'Collected sales',budget:'Allocated bazaar budget' };
 
 async function loadReimbursements() {
   const [payables, payments, users] = await Promise.all([listPayables(), listReimbursements(), listRecorders()]);
@@ -26,14 +27,19 @@ async function loadReimbursements() {
 
 const loadFunds = () => availableFunds();
 
-function PayForm({ payable, onClose, onSaved }) {
+function PayForm({ payable, event, onClose, onSaved }) {
   useLanguage();
   const [requestId] = useState(() => crypto.randomUUID());
   const [allocation,setAllocation] = useState('combined');
   const [method,setMethod] = useState('Cash');
+  const [source,setSource] = useState('general');
   const [entered,setEntered] = useState(null);
   const sharing = payable.share_percentage != null;
-  const funds = useData(sharing ? loadFunds : nullLoader,sharing ? 'orders finance openings' : '');
+  const open = ['upcoming','active'].includes(event?.status);
+  const loadBudget = useCallback(() => open ? eventBudget(payable.event_id) : null,[open,payable.event_id]);
+  const budget = useData(loadBudget,open ? 'events finance openings' : '');
+  const checkGeneral = sharing && source === 'general';
+  const funds = useData(checkGeneral ? loadFunds : nullLoader,checkGeneral ? 'orders finance openings' : '');
   const maximum = allocation === 'share' ? payable.profit_share_remaining : allocation === 'advance' ? payable.advance_remaining : payable.remaining;
   const currentAmount = entered ?? maximum;
   const balance = funds.data?.[method.toLowerCase()];
@@ -41,11 +47,10 @@ function PayForm({ payable, onClose, onSaved }) {
     await recordReimbursement({
       p_id:requestId, p_expense:payable.id, p_amount:form.get('amount'), p_method:form.get('method'),
       p_date:form.get('date'), p_reference:form.get('reference'), p_notes:form.get('notes'),
-      p_allocation:sharing ? allocation : undefined,
+      p_allocation:sharing ? allocation : undefined,p_source:source,
     });
     onSaved();
   }}>
-    <p className="notice full">{t("This payment comes from Overall Cash or Overall GCash based on the selected payment method.")}</p>
     <Field label={t("Contributor name")}><input value={payable.contributor} readOnly /></Field>
     <Field label={t("Outstanding amount")}><input value={money(payable.remaining)} readOnly /></Field>
     {sharing && <Select label="Payment allocation" value={allocation} translateOptions options={[
@@ -54,6 +59,10 @@ function PayForm({ payable, onClose, onSaved }) {
     ]} onChange={(event) => { setAllocation(event.target.value); setEntered(null); }} />}
     <Field label={t("Amount to reimburse (₱)")}><input name="amount" type="number" min="0.01" max={maximum} step="0.01" value={currentAmount} onChange={(event) => setEntered(event.target.value)} required /></Field>
     <Select label={t("Payment method")} name="method" translateOptions options={methods} value={method} onChange={(event) => setMethod(event.target.value)} />
+    <Select label={t('Funding source')} value={source} translateOptions options={[
+      ['general',sources.general],...(event ? [['sales',sources.sales]] : []),
+      ...(open && budget.data?.fixed ? [['budget',sources.budget]] : []),
+    ]} onChange={(event) => setSource(event.target.value)} />
     {balance != null && Number(currentAmount) > Number(balance) && <p className="notice error full" role="status">{t('The selected fund is insufficient. The amount remains payable.')}</p>}
     <Field label={t("Payment date")}><input name="date" type="date" min={payable.record_date} max={day()} defaultValue={day()} required /></Field>
     <Field label="Reference number (optional)"><input name="reference" maxLength={160} /></Field>
@@ -101,7 +110,8 @@ function PaymentHistory({ payable, payments, users, bazaar, onClose, onPay }) {
         { key:'principal',label:'Advance repayment',render:(row) => money(Number(row.amount)-Number(row.profit_share_amount ?? 0)) },
         { key:'profit_share_amount',label:'Profit share payment',render:(row) => money(row.profit_share_amount ?? 0) },
       ] : []),
-      { key:'method',label:'Method' },{ key:'reference',label:'Reference' },{ key:'notes',label:'Notes' },
+      { key:'method',label:'Method' },{ key:'funding_source',label:'Funding source',render:(row) => t(sources[row.funding_source || 'general']) },
+      { key:'reference',label:'Reference' },{ key:'notes',label:'Notes' },
       { key:'recorded_by',label:'Recorded by',render:(row) => users.get(row.recorded_by) },
     ]} />
     {Number(payable.remaining) > 0 && <div className="form-actions"><button className="button primary" onClick={onPay}>{t("Record reimbursement")}</button></div>}
@@ -162,7 +172,7 @@ export default function Reimbursements({ events, initialEvent = '' }) {
         ]} />{table(rows)}</div>
       </details>) : table(visible)}
       {selected && dialog.mode === 'history' && <PaymentHistory payable={selected} payments={payments.filter((row) => row.expense_id === selected.id)} users={users} bazaar={bazaar(selected.event_id)} onClose={() => setDialog(null)} onPay={() => setDialog({ mode:'pay', id:selected.id })} />}
-      {selected && dialog.mode === 'pay' && <PayForm payable={selected} onClose={() => setDialog(null)} onSaved={() => {
+      {selected && dialog.mode === 'pay' && <PayForm payable={selected} event={events.find((event) => event.id === selected.event_id)} onClose={() => setDialog(null)} onSaved={() => {
         notify('Reimbursement recorded.');
         setDialog({ mode:'history', id:selected.id });
       }} />}

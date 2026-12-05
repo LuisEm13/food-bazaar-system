@@ -1,6 +1,7 @@
 import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { completeEvent } from '../services/bazaarService';
+import { eventBudget } from '../services/fundsService';
 import { inventoryValues } from '../services/productService';
 import { financialSummary, reportProducts } from '../services/reportService';
 import { useData } from '../hooks/useData';
@@ -16,9 +17,11 @@ const choices = [['keep','Keep for future use'],['transfer','Carry over to anoth
 export default function CompleteBazaarDialog({ event, events, onClose, onSaved }) {
   useLanguage();
   const load = useCallback(async () => {
-    const [summary, products, values, sharing] = await Promise.all([financialSummary({ event:event.id }),reportProducts(),inventoryValues(),profitShareSummary(event.id)]);
+    const [summary, products, values, sharing, budget] = await Promise.all([
+      financialSummary({ event:event.id }),reportProducts(),inventoryValues(),profitShareSummary(event.id),eventBudget(event.id),
+    ]);
     const byId = indexBy(values);
-    return { summary, shares:sharing.rows, remaining:products.filter((item) => item.event_id === event.id && item.stock > 0).map((item) => ({ ...item, value:byId.get(item.id)?.stock_value })) };
+    return { summary, budget, shares:sharing.rows, remaining:products.filter((item) => item.event_id === event.id && item.stock > 0).map((item) => ({ ...item, value:byId.get(item.id)?.stock_value })) };
   },[event.id]);
   const query = useData(load,'orders finance inventory catalog');
   if (!query.data || query.error) return <Dialog title={t("Complete Bazaar")} wide onClose={onClose}><Load query={query}>{() => null}</Load></Dialog>;
@@ -29,7 +32,7 @@ function CompletionReview({ event, events, data, onClose, onSaved }) {
   useLanguage();
   const [actions,setActions] = useState({});
   const [quantities,setQuantities] = useState({});
-  const { summary, remaining } = data;
+  const { summary, budget, remaining } = data;
   const destinations = events.filter((item) => item.inventory_isolated && item.status === 'upcoming' && item.event_date > event.event_date);
   const remainingByProduct = indexBy(remaining);
   const shares = data.shares.map((share) => {
@@ -45,6 +48,10 @@ function CompletionReview({ event, events, data, onClose, onSaved }) {
   });
   const metrics = [
     ['Bazaar date',event.name],['Total orders',number(summary.orders)],['Total units sold',number(summary.items)],
+    ...(budget?.remaining == null ? [] : [
+      ['Starting Budget',money(budget.starting ?? 0)],['Additional budget allocations',money(budget.additional)],
+      ['Budget Spending',money(budget.spent)],['Remaining Budget',money(budget.remaining)],
+    ]),
     ['Total sales',money(summary.sales)],['Collected payments',money(summary.collected)],['Unpaid orders',number(summary.unpaid_orders)],
     ['Actual product purchases',money(summary.purchases)],['Operating expenses',money(summary.operating)],
     ['Cost of goods sold',summary.complete_cost ? money(summary.cost) : t('Incomplete')],

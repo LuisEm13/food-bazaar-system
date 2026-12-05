@@ -9,11 +9,13 @@ import { testPreviousBazaarBalances } from './test-previous-bazaar-balances-db.m
 import { testProductPerformance } from './test-product-performance-db.mjs';
 import { testProfitSharing } from './test-profit-sharing-db.mjs';
 import { testDbBootstrap } from './test-db-bootstrap.mjs';
+import { testFixedBazaarBudget } from './test-fixed-bazaar-budget-db.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
 const { PGlite } = await import(packagePath ? pathToFileURL(packagePath).href : '@electric-sql/pglite');
 const db = new PGlite();
 const migrations = new URL('../database/migrations/',import.meta.url);
+const budgetMigration = '20261205110000_fixed_bazaar_budget.sql';
 const admin = '10000000-0000-4000-8000-000000000005';
 const query = async (sql, values = []) => (await db.query(sql,values)).rows;
 const one = async (...args) => (await query(...args))[0];
@@ -56,6 +58,7 @@ try {
       (select sum(net_profit) from public.previous_bazaar_summaries) as imported_profit`);
   }
   for (const filename of filenames) {
+    if (filename === budgetMigration) continue;
     if (filename === '20261201110000_date_bazaars_and_catalog.sql') {
       const historic = (await one("insert into public.bazaar_events(name,event_date,status) values ('Historic','2026-11-30','completed') returning id")).id;
       await query("insert into public.bazaar_events(name,event_date,status) values ('Existing date','2026-11-30','upcoming')");
@@ -392,6 +395,7 @@ try {
   await db.exec('reset role');
   await testProductPerformance(db,admin,unverified,finalStockEvent);
   await testProfitSharing(db,admin,unverified);
+  await testFixedBazaarBudget(db,admin,unverified,await readFile(new URL(budgetMigration,migrations),'utf8'));
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

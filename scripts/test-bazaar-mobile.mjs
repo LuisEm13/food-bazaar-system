@@ -34,6 +34,7 @@ const products = [{ ...product('1',active,'French Fries',12), template_id:'templ
 const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
 const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
+const extraBudgets = [];
 const shareFixture = (event_id,expense_id,product_id,product_name,finalized_at = null) => ({
   event_id,expense_id,product_id,product_name,finalized_at,contributor:'Member A',percentage:50,original_advance:200,
   actual_sales:400,cogs:200,gross_profit:200,distributable_profit:200,contributor_share:100,retained_profit:100,
@@ -107,10 +108,19 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       }));
     } else if (action === 'bazaar_financial_summary') {
       body = summary;
+    } else if (action === 'bazaar_event_budget') {
+      const allocations = extraBudgets.filter((entry) => entry.event === input.p_event);
+      const additional = allocations.reduce((total,entry) => total + entry.amount,0);
+      const spent = input.p_event === active ? 967 : input.p_event === complete ? 1690 : 0;
+      body = { fixed:true,starting:1600,additional,spent,remaining:1600+additional-spent,
+        product_costs:500,collected:input.p_event === active ? 300 : 0,allocations };
+    } else if (action === 'allocate_bazaar_budget') {
+      extraBudgets.push({ id:input.p_id,event:input.p_event,amount:Number(input.p_amount),method:input.p_method,reason:input.p_reason,date:'2026-11-30' });
+      body = null;
     } else if (action === 'bazaar_available_funds') {
       const cash = 120 + (previousBazaar.profit_deposits.find((item) => item.payment_method === 'Cash')?.amount ?? 0);
       const gcash = 30 + (previousBazaar.profit_deposits.find((item) => item.payment_method === 'GCash')?.amount ?? 0);
-      body = { cash,gcash,available:cash+gcash,outstanding_reimbursements:0 };
+      body = { cash,gcash,available:cash+gcash,starting_cash:0,starting_gcash:0,movements:{},outstanding_reimbursements:0 };
     } else if (action === 'deposit_previous_bazaar_profit') {
       previousBazaar.profit_deposits = [['Cash',input.p_cash],['GCash',input.p_gcash]].map(([payment_method,amount]) => ({payment_method,amount:Number(amount),movement_date:'2026-11-30'}));
       body = null;
@@ -121,10 +131,10 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       const share = [shareDraft,shareFinal].find((item) => item.event_id === input.p_event);
       body = share ? { rows:[share],product_gross:200,direct_costs_and_losses:0,contributor_shares:100,product_earnings:200,
         general_expenses:20,outstanding_advance:200,outstanding_share:share.finalized_at ? 100 : 0,outstanding_total:share.remaining } : { rows:[] };
-    } else if (action === 'record_bazaar_contributor_payment') {
+    } else if (['record_bazaar_contributor_payment','record_bazaar_funded_reimbursement'].includes(action)) {
       const amount = Number(input.p_amount);
       resources.bazaar_reimbursement_payments.push({ id:input.p_id,expense_id:input.p_expense,amount,profit_share_amount:amount,
-        method:input.p_method,payment_date:input.p_date,recorded_by:userId });
+        method:input.p_method,payment_date:input.p_date,recorded_by:userId,funding_source:input.p_source || 'general' });
       body = null;
     } else if (action === 'bazaar_product_performance') {
       if (pricingMigrationPending) return route.fulfill({status:404,headers,json:{code:'PGRST202',message:'Function missing from the schema cache'}});
@@ -360,7 +370,6 @@ async function testBazaar() {
   pricingMigrationPending = false;
   await page.goto(app+'/products');
   await visible(page.getByRole('button',{name:'Adjust Selling Price',exact:true}).first());
-
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Create Bazaar',exact:true}).click();
   let modal = page.getByRole('dialog');
@@ -562,11 +571,19 @@ async function testBazaar() {
   await visible(page.getByRole('dialog').getByRole('cell',{name:'₱40.00',exact:true}));
   await visible(page.getByRole('dialog').getByText('Archived Cup · Member A · Finalized',{exact:true}));
   await page.goto(app+'/finance');
-  const funds = page.getByRole('region',{name:'Funds summary'});
-  for (const label of ['Overall Cash','Overall GCash','Total available funds']) {
-    await visible(funds.getByText(label,{exact:true}));
-  }
-  assert.equal(await funds.getByText('Unallocated capital ledger',{exact:true}).count(),0);
+  const funds = page.getByRole('region',{name:'Bazaar budget summary'});
+  await visible(funds);
+  assert.deepEqual(await funds.locator('article p').allTextContents(),['Starting Budget','Budget Spending','Remaining Budget','Collected Sales Payments']);
+  assert.deepEqual(await funds.locator('article strong').allTextContents(),['₱1,600.00','₱967.00','₱633.00','₱300.00']);
+  const bazaarDate = page.getByRole('combobox',{name:'Bazaar date',exact:true});
+  assert.equal(await bazaarDate.inputValue(),active);
+  await bazaarDate.selectOption(upcoming);
+  await visible(funds.getByRole('article').filter({hasText:'Remaining Budget'}).getByText('₱1,600.00',{exact:true}));
+  await bazaarDate.selectOption(complete);
+  await visible(page.getByText('Spending exceeded the budget by ₱90.00.',{exact:true}));
+  await bazaarDate.selectOption('');
+  await visible(page.getByText('Choose a bazaar to view its budget',{exact:true}));
+  await bazaarDate.selectOption(active);
   const financeTabs = page.getByRole('button',{ name:'Capital/Expenses',exact:true }).locator('..');
   assert.deepEqual(await financeTabs.getByRole('button').allTextContents(),['Capital/Expenses','Reimbursements / Abono']);
   await visible(page.locator('.card-toolbar').getByText('Bazaar date',{exact:true}));
@@ -597,6 +614,17 @@ async function testBazaar() {
   const payout = calls.find(({action}) => action === 'record_bazaar_contributor_payment').input;
   assert.deepEqual([payout.p_expense,payout.p_method,payout.p_amount,payout.p_allocation],['fixture-review-advance','Cash','65','share']);
   await reimbursement.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('row',{name:/French Fries/}).getByRole('button',{name:'Reimburse',exact:true}).click();
+  const payoutSource = reimbursement.getByRole('combobox',{name:'Funding source',exact:true});
+  await payoutSource.locator('option[value="budget"]').waitFor({state:'attached'});
+  await payoutSource.selectOption('budget');
+  await reimbursement.getByLabel('Payment allocation').selectOption('advance');
+  await reimbursement.locator('[name="amount"]').fill('25');
+  await reimbursement.getByRole('button',{name:'Record payment',exact:true}).click();
+  await visible(reimbursement.getByRole('cell',{name:'Allocated bazaar budget',exact:true}));
+  const budgetPayout = calls.find(({action}) => action === 'record_bazaar_funded_reimbursement').input;
+  assert.deepEqual([budgetPayout.p_source,budgetPayout.p_allocation,budgetPayout.p_amount],['budget','advance','25']);
+  await reimbursement.getByRole('button',{name:'Close dialog',exact:true}).click();
   await financeTabs.getByRole('button',{ name:'Capital/Expenses',exact:true }).click();
   await visible(capitalEntry);
   await visible(expenseEntry);
@@ -608,21 +636,29 @@ async function testBazaar() {
   await visible(modal.getByLabel('Date',{exact:true}));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'Overall Opening Balance',exact:true}).count(),0);
-  const openBalance = page.locator('button.primary').and(page.getByRole('button',{name:'Open Balance',exact:true}));
-  await openBalance.click();
+  assert.equal(await page.getByRole('button',{name:'Open Balance',exact:true}).count(),0);
+  await page.getByRole('button',{name:'Add Funds',exact:true}).click();
   modal = page.getByRole('dialog');
-  await visible(modal.getByRole('heading',{name:'Set Opening Balance',exact:true}));
-  assert.equal(await modal.locator('select[name="event"]').inputValue(),active);
-  await visible(modal.getByLabel('Effective date'));
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await visible(modal.getByRole('heading',{name:'Add Funds',exact:true}));
+  await modal.getByLabel('Amount (₱)',{exact:true}).fill('100');
+  await modal.getByRole('combobox',{name:'Source account',exact:true}).selectOption('GCash');
+  await modal.getByLabel('Reason',{exact:true}).fill('Additional packaging');
+  await modal.getByRole('button',{name:'Add funds',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const budgetAllocation = calls.find(({action}) => action === 'allocate_bazaar_budget').input;
+  assert.deepEqual([budgetAllocation.p_event,budgetAllocation.p_amount,budgetAllocation.p_method],[active,'100','GCash']);
+  await visible(funds.getByText('₱733.00',{exact:true}));
+  await page.getByText('Additional budget allocations',{exact:true}).click();
+  await visible(page.getByText(/General funds \(GCash\).*Additional packaging/));
   await noPageOverflow();
   await page.goto(app+'/finance?tab=capital&new=1');
-  await visible(modal.getByRole('heading',{name:'Set Opening Balance',exact:true}));
+  await visible(modal.getByRole('heading',{name:'Add Funds',exact:true}));
   await modal.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
   modal = page.getByRole('dialog');
   await visible(modal.getByText('Actual product purchases',{exact:true}));
+  await visible(modal.getByText('Remaining Budget',{exact:true}));
   await modal.locator('fieldset').filter({hasText:'French Fries'}).locator('select').first().selectOption('waste');
   await modal.getByLabel('Quantity',{exact:true}).fill('2');
   await modal.getByLabel('Reason',{exact:true}).fill('Fixture closing loss');
@@ -686,8 +722,9 @@ async function testBazaar() {
   const correctedBazaar = page.locator('article').filter({has:page.getByRole('heading',{name:'Nov 28, 2026',exact:true})});
   await visible(correctedBazaar.getByText('Net profit added',{exact:true}));
   assert.equal(calls.filter(({action}) => action === 'deposit_previous_bazaar_profit').length,1);
-  await page.goto(app+'/finance');
-  await visible(funds.getByText('₱4,150.00',{exact:true}));
+  await page.goto(app+'/reports?tab=cash');
+  const closingFunds = page.getByRole('row').filter({hasText:'Closing available funds'});
+  await visible(closingFunds.getByText('₱4,150.00',{exact:true}));
   await page.goto(app+'/bazaars');
   await correctedBazaar.getByRole('button',{name:'Delete',exact:true}).click();
   await visible(modal.getByText('The posted profit will be deducted from Available Funds.',{exact:true}));
@@ -695,8 +732,8 @@ async function testBazaar() {
   await visible(modal.getByText('₱2,500.00',{exact:true}));
   await modal.getByRole('button',{name:'Delete Previous Bazaar',exact:true}).click();
   await correctedBazaar.waitFor({state:'hidden',timeout:10000});
-  await page.goto(app+'/finance');
-  await visible(funds.getByText('₱150.00',{exact:true}).first());
+  await page.goto(app+'/reports?tab=cash');
+  await visible(closingFunds.getByText('₱150.00',{exact:true}));
   await page.goto(app+'/settings');
   await visible(page.getByRole('img',{name:'Current logo'}));
   await visible(page.getByText('Preview unavailable',{exact:true}));

@@ -1,76 +1,49 @@
-import { translate as t, useLanguage } from '../localization/language';
-import { useCallback, useState } from 'react';
-import { Banknote, Coins, CreditCard, ReceiptText, Wallet } from 'lucide-react';
-import { availableFunds, setOpeningFunds } from '../services/fundsService';
-import { financialSummary } from '../services/reportService';
+import { useCallback } from 'react';
+import { Banknote, Coins, ReceiptText, Wallet } from 'lucide-react';
+import { getLocale, translate as t, useLanguage } from '../localization/language';
 import { useData } from '../hooks/useData';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
-import { amount, cents } from '../utils/calculations';
-import { day, dateOnly } from '../utils/formatDate';
+import { eventBudget } from '../services/fundsService';
+import { dateOnly } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
-import { Dialog } from './ConfirmDialog';
+import EmptyState from './EmptyState';
 import StatCard from './StatCard';
-import { Field, FormDialog, Load, Select } from './Ui';
+import { Load } from './Ui';
 
-const moneyLimit = '999999999999.99';
-const currentFunds = () => availableFunds();
-
-export function OpeningForm({ events, defaultEventId, onClose, onSave }) {
+export default function FundsTracker({ event }) {
   useLanguage();
-  const [cash, setCash] = useState('');
-  const [defaultDate] = useState(() => day(Date.now() - 86_400_000));
-  if (!events.length) return <Dialog title={t("Opening Balance")} onClose={onClose}>
-    <p>{t("There are no active or upcoming bazaars that still need an opening balance.")}</p>
-  </Dialog>;
-  return <FormDialog title={t("Set Opening Balance")} submit={t("Set opening balance")} onClose={onClose} onSubmit={async (form) => {
-    const eventId = form.get('event');
-    await setOpeningFunds({ p_cash:form.get('cash'), p_gcash:0, p_date:form.get('date'), p_notes:form.get('notes'), p_event_id:eventId });
-    onSave(eventId);
-  }}>
-    <p className="muted full">{t("Choose the bazaar and enter its starting cash. The amount will be deducted from Available Funds and recorded as initial capital for this bazaar.")}</p>
-    <Select label="Bazaar" name="event" options={events.map((event) => [event.id,event.name])} defaultValue={events.some((event) => event.id === defaultEventId) ? defaultEventId : ''} empty={t("Choose a bazaar")} required />
-    <Field label="Cash on hand (₱)"><input type="number" name="cash" min="0" max={moneyLimit} step="0.01" value={cash} onChange={(event) => setCash(event.target.value)} placeholder="0.00" required /></Field>
-    <Field label={t("Effective date")} full><input type="date" name="date" max={day()} defaultValue={defaultDate} required /></Field>
-    <Field label="Notes (optional)" full><textarea name="notes" maxLength={500} /></Field>
-    <div className="purchase-summary full"><span>{t("Total Opening Funds")}</span><br /><strong>{money(cash || 0)}</strong></div>
-  </FormDialog>;
-}
-
-export default function FundsTracker({ event, openings, showAllBazaars }) {
-  useLanguage();
-  const eventId = event?.id;
-  const showBazaarTotals = Boolean(openings && (eventId || showAllBazaars));
-  const loadBazaarTotals = useCallback(() => showBazaarTotals
-    ? financialSummary({ event:eventId, to:day(), collection:true })
-    : null, [eventId, showBazaarTotals]);
-  const bazaarTotals = useData(loadBazaarTotals,showBazaarTotals ? 'events orders finance inventory openings' : '');
-  const overallFunds = useData(currentFunds,'orders finance openings receivables');
-  useFundsRefresh(bazaarTotals.reload, showBazaarTotals);
-  useFundsRefresh(overallFunds.reload);
-  const opening = eventId ? openings?.[0] : undefined;
-  const openingTotal = amount(openings?.reduce((total, row) => total + cents(row.cash) + cents(row.gcash), 0) ?? 0);
-  return <section aria-label={t("Funds summary")}>
-    <div className="stat-grid">
-      <Load query={overallFunds}>{(funds) => <>
-        <StatCard label={t("Overall Cash")} value={money(funds.cash)} icon={Banknote} />
-        <StatCard label={t("Overall GCash")} value={money(funds.gcash)} icon={CreditCard} />
-        <StatCard label={t("Total available funds")} value={money(funds.available)} icon={Wallet} />
-      </>}</Load>
-      {showBazaarTotals && <Load query={bazaarTotals}>{(summary) => {
-        const afterExpenses = Math.max(0, amount(cents(openingTotal) - cents(summary.expenses)));
-        const openingDetail = opening && [
-          dateOnly(opening.effective_date),
-          event.status !== 'completed' && 'After expenses ' + money(afterExpenses),
-        ].filter(Boolean).join(' · ');
-        return <>
-          <StatCard label={t("Opening Balance")} value={opening || !eventId ? money(openingTotal) : 'Not set'} icon={Coins} detail={openingDetail} />
-          <StatCard label={t("Expense/Capital")} value={money(summary.expenses)} icon={ReceiptText} tone="red" />
-          <StatCard label={t("Collected Sales")} value={money(summary.collected)} icon={CreditCard} />
-          <StatCard label="Cash on Hand" value={money(summary.cash)} icon={Banknote} />
-          <StatCard label={t("GCash Balance")} value={money(summary.gcash)} icon={Wallet} />
-        </>;
-      }}</Load>}
-    </div>
-    {opening?.notes && <p className="muted">{t("Opening balance notes: ")}{opening.notes}</p>}
-  </section>;
+  const id = event?.id;
+  const load = useCallback(() => id ? eventBudget(id) : null,[id]);
+  const query = useData(load,id ? 'events orders finance openings' : '');
+  useFundsRefresh(query.reload,Boolean(id));
+  if (!id) return <EmptyState title={t('Choose a bazaar to view its budget')} />;
+  return <Load query={query}>{(budget) => {
+    const allocated = Number(budget.starting ?? 0) + Number(budget.additional ?? 0);
+    const usage = allocated > 0 ? Number(budget.spent) / allocated : null;
+    const overspent = budget.remaining != null && Number(budget.remaining) < 0;
+    return <>
+      <section className="stat-grid bazaar-budget-cards" aria-label={t('Bazaar budget summary')}>
+        <StatCard label="Starting Budget" value={budget.starting == null ? 'Not set' : money(budget.starting)} icon={Wallet}
+          detail={budget.fixed ? 'Fixed budget per bazaar.' : undefined} />
+        <StatCard label="Budget Spending" value={money(budget.spent)} icon={ReceiptText}
+          detail={t('Actual product purchases {amount}',{amount:money(budget.product_costs)})} />
+        <StatCard label="Remaining Budget" value={budget.remaining == null ? '—' : money(budget.remaining)} icon={Coins}
+          tone={overspent ? 'red' : 'gold'} detail={budget.additional > 0 ? t('Additional budget {amount}',{amount:money(budget.additional)}) : undefined} />
+        <StatCard label="Collected Sales Payments" value={money(budget.collected)} icon={Banknote} />
+      </section>
+      {usage != null && <div className="bazaar-budget-usage">
+        <div><strong>{t('Budget used')}</strong> <span>{money(budget.spent)} {t('of')} {money(allocated)}</span>
+          <span>{new Intl.NumberFormat(getLocale(),{style:'percent',maximumFractionDigits:2}).format(usage)}</span></div>
+        <progress aria-label={t('Budget used')} max="1" value={Math.min(1,Math.max(0,usage))} />
+        {overspent && <p className="notice error" role="status">{t('Spending exceeded the budget by {amount}.',{amount:money(-Number(budget.remaining))})}</p>}
+        {budget.closed && budget.returned > 0 && <p className="muted">{t('Released back to general funds {amount}',{amount:money(budget.returned)})}</p>}
+      </div>}
+      {Boolean(budget.allocations?.length) && <details className="bazaar-budget-allocations">
+        <summary>{t('Additional budget allocations')}</summary>
+        <ul>{budget.allocations.map((allocation) => <li key={allocation.id}>
+          <strong>{money(allocation.amount)}</strong> · {t('General funds')} ({t(allocation.method)}) · {dateOnly(allocation.date)} · {allocation.reason}
+        </li>)}</ul>
+      </details>}
+    </>;
+  }}</Load>;
 }

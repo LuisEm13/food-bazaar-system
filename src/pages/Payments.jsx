@@ -1,5 +1,5 @@
 import { translate as t, useLanguage } from '../localization/language';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Banknote, HandCoins, Hourglass, Plus, Users, Wallet } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { DateRange, EventSelect, Field, Header, Load, SearchField, Select, Tabs } from '../components/Ui';
@@ -11,15 +11,23 @@ import { OrderDetails } from '../components/OrderDetails';
 import { Dialog } from '../components/ConfirmDialog';
 import StatCard from '../components/StatCard';
 import Receipt from '../components/Receipt';
+import LoadingSpinner from '../components/LoadingSpinner';
 import { useData } from '../hooks/useData';
 import { useBazaar } from '../hooks/useBazaar';
 import { useAuth } from '../hooks/useAuth';
 import { receiptsData } from '../services/previousBalanceService';
+import { paymentSubmissionCount } from '../services/gcashService';
 import { dateOnly, dateTime, inRange } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { groupBy, indexBy, matches, orderDigits, orderNumber, paymentLabels, sumMoney, validSales } from '../utils/calculations';
 
 const tabs = [['outstanding','All Outstanding Balances'],['all','All Payments'],['unpaid','Unpaid'],['partial','Partially Paid'],['paid','Fully Paid']];
+const GcashSubmissions = lazy(() => import('../components/GcashSubmissions'));
+const loadPending = async () => {
+  try { return await paymentSubmissionCount(); }
+  catch (error) { if (error.cause?.code!=='PGRST202') throw error; return null; }
+};
+const noPending = () => null;
 const sources = [['previous','Previous Bazaars'],['current','Current Bazaar'],['imported','Imported Previous Balances']];
 export default function Payments() {
   useLanguage();
@@ -27,7 +35,9 @@ export default function Payments() {
   const { events, active } = useBazaar();
   const admin = useAuth().profile.role === 'admin';
   const [params, setParams] = useSearchParams();
-  const tab = tabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'outstanding';
+  const paymentTabs = admin ? [...tabs.slice(0,1),['submissions','Submitted Payments'],...tabs.slice(1)] : tabs;
+  const tab = paymentTabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'outstanding';
+  const pending = useData(admin && tab!=='submissions' ? loadPending : noPending,admin && tab!=='submissions' ? 'finance' : '');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState({ event:'', status:'', source:'' });
   const [detail, setDetail] = useState(null);
@@ -37,6 +47,8 @@ export default function Payments() {
   return <><Header title={t("Payments & Unpaid Orders")} subtitle={t("Record collections and follow up on balances across bazaars.")}>
     {admin && query.data && <button className="button primary" onClick={() => setPrevious({ mode:'add' })}><Plus size={17} />{t(" Add Previous Balance")}</button>}
   </Header>
+    <Tabs items={paymentTabs} value={tab} onChange={(id) => { setParams(originalDate && id!=='submissions' ? { tab:id,date:originalDate } : { tab:id }); setFilter({ ...filter, status:'' }); }} />
+    {tab==='submissions' ? <Suspense fallback={<LoadingSpinner />}><GcashSubmissions onChanged={query.reload} /></Suspense> :
     <Load query={query}>{(data) => {
       const bySale = indexBy(data.sales);
       const paysBySale = groupBy(data.payments,'sale_id');
@@ -66,14 +78,15 @@ export default function Payments() {
         .filter((pay) => inRange(pay.paid_at,filter.from,filter.to)).sort((a,b) => b.paid_at.localeCompare(a.paid_at));
       const selected = detail && bySale.get(detail.id);
       const matchesTab = (row) => tab === 'outstanding' ? !row.voided_at && Number(row.balance) > 0 : row.status === tab;
-      return <><div className="stat-grid">
+      return <>{pending.data>0 && <p className="notice">{t('{count} pending payments',{count:pending.data})} <button className="text-button" onClick={() => setParams({tab:'submissions'})}>{t('View details')}</button></p>}
+        <div className="stat-grid">
         <StatCard label={t("Total outstanding balance")} value={money(sumMoney([...outstanding,...importedOutstanding],'balance'))} icon={Hourglass} tone="red" />
         <StatCard label={t("Previous bazaar balances")} value={money(previousTotal)} icon={Hourglass} tone="red" />
         <StatCard label={t("Current bazaar balances")} value={money(currentTotal)} icon={Wallet} />
         <StatCard label={t("Customers with outstanding balances")} value={number(customerCount)} icon={Users} />
         <StatCard label={t("Collected payments")} value={money(sumMoney(payments,'amount'))} icon={HandCoins} />
         <StatCard label={t("Cash payments")} value={money(sumMoney(payments.filter((pay) => pay.method === 'Cash'),'amount'))} icon={Banknote} /><StatCard label={t("GCash payments")} value={money(sumMoney(payments.filter((pay) => pay.method === 'GCash'),'amount'))} icon={Wallet} />
-      </div><Tabs items={tabs} value={tab} onChange={(id) => { setParams(originalDate ? { tab:id,date:originalDate } : { tab:id }); setFilter({ ...filter, status:'' }); }} />
+      </div>
         <div className="toolbar card-toolbar">
           <SearchField value={search} onChange={setSearch} placeholder={t("Customer or order number")} />
           <Select label={t("Balance source")} translateOptions options={sources} empty={t("All sources")} value={filter.source} onChange={(event) => setFilter({ ...filter, source:event.target.value })} />
@@ -110,6 +123,6 @@ export default function Payments() {
         {selected && (detail.payment ? <Dialog title={t("Payment receipt")} onClose={() => setDetail(null)}><Receipt sale={selected} payment={detail.payment} /><div className="form-actions"><button className="button primary" onClick={() => window.print()}>{t("Print receipt")}</button></div></Dialog> :
           <OrderDetails key={selected.id + detail.mode} sale={selected} payments={data.payments} customers={data.customers} recorders={data.recorders} initial={detail.mode} onClose={() => setDetail(null)} onSaved={query.reload} />)}
       </>;
-    }}</Load>
+    }}</Load>}
   </>;
 }

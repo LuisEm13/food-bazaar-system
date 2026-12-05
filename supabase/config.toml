@@ -13,3 +13,9 @@ verify_jwt = true
 
 [functions.registration-mailer]
 verify_jwt = false
+
+[functions.gcash-payments]
+verify_jwt = false
+
+[functions.gcash-mailer]
+verify_jwt = false

@@ -1,7 +1,7 @@
 import { translate as t, translateError, useLanguage } from '../localization/language';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import logo from '../assets/branding/logo.webp';
 import { Details } from '../components/Ui';
 import { getCustomerBalance, searchCustomerBalances } from '../services/publicBalanceService';
@@ -9,6 +9,8 @@ import { money, number } from '../utils/formatCurrency';
 import { dateOnly, dateTime } from '../utils/formatDate';
 
 const statuses = { paid:'Fully Paid', partial:'Partially Paid', unpaid:'Unpaid' };
+const GcashDialog = lazy(() => import('../components/CustomerGcashDialog'));
+const GcashStatus = lazy(() => import('../components/CustomerGcashDialog').then(({CustomerPaymentStatus}) => ({default:CustomerPaymentStatus})));
 const filters = [
   ['all','All Events'],
   ['outstanding','Outstanding Balances'],
@@ -38,7 +40,7 @@ function HistoryTable({ caption, columns, rows }) {
   </table>;
 }
 
-function BalanceDetails({ balance, onRefresh, onClear }) {
+function BalanceDetails({ balance, onRefresh, onClear, onPay }) {
   useLanguage();
   const [filter, setFilter] = useState('all');
   const visible = (event) => filter === 'all' || (filter === 'paid' ? event.status === 'paid' : event.status !== 'paid');
@@ -54,6 +56,7 @@ function BalanceDetails({ balance, onRefresh, onClear }) {
       <Details entries={[[ 'Total recorded purchases',money(balance.total) ],[ 'Paid on recorded purchases',money(balance.paid) ]]} />
       {balance.status === 'paid' && <p className="notice success">{t("You have no outstanding balance. Thank you for supporting our food bazaar!")}</p>}
       <div className="actions wrap">
+        {Number(balance.balance)>0 && <button type="button" className="button primary" onClick={onPay}>{t('Click Here to Pay')}</button>}
         <button type="button" className="button secondary" onClick={onRefresh}><RefreshCw size={16} aria-hidden="true" />{t(" Refresh Balance")}</button>
         <button type="button" className="button secondary" onClick={onClear}><Search size={16} aria-hidden="true" />{t(" Search Another Name")}</button>
       </div>
@@ -110,8 +113,9 @@ function Skeleton({ message, detail = false }) {
 }
 
 export default function CustomerBalance() {
+  const {hash}=useLocation();
   const [entered, setEntered] = useState(false);
-  if (entered) return <BalanceChecker />;
+  if (entered || /(?:^#|&)(?:gcash_code|payment_status)=/.test(hash)) return <BalanceChecker key={hash} hash={hash} />;
 
   return <main className="balance-welcome" aria-labelledby="balance-welcome-title">
     <div className="balance-welcome-content">
@@ -128,7 +132,7 @@ export default function CustomerBalance() {
   </main>;
 }
 
-function BalanceChecker() {
+function BalanceChecker({ hash }) {
   useLanguage();
   const heading = useRef(null);
   const input = useRef(null);
@@ -139,6 +143,8 @@ function BalanceChecker() {
   const [result, setResult] = useState(null);
   const [refresh, setRefresh] = useState(0);
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
+  const [link] = useState(() => new URLSearchParams(hash.slice(1)));
+  const [paymentDialog,setPaymentDialog] = useState(() => link.has('payment_status') ? 'status' : null);
   const term = name.trim();
   const canSearch = term !== '' && !selection;
   const matches = search?.matches;
@@ -235,7 +241,12 @@ function BalanceChecker() {
             <button type="button" className="button secondary" onClick={reloadBalance}>{t("Refresh Balance")}</button>
             <button type="button" className="button secondary" onClick={clear}>{t("Search Another Name")}</button>
           </div>
-        </div> : <BalanceDetails balance={result.balance} onRefresh={reloadBalance} onClear={clear} />)}
+        </div> : <BalanceDetails balance={result.balance} onRefresh={reloadBalance} onClear={clear} onPay={() => setPaymentDialog('pay')} />)}
+      <button type="button" className="text-button" onClick={() => setPaymentDialog('status')}>{t('Check Payment Status')}</button>
+      {paymentDialog && <Suspense fallback={<Skeleton message={t('Loading…')} />}>
+        {paymentDialog==='status' ? <GcashStatus statusKey={link.get('payment_status') ?? ''} onClose={() => setPaymentDialog(null)} />
+          : <GcashDialog selection={selection} balance={result.balance} accessCode={link.get('gcash_code') ?? ''} onClose={() => setPaymentDialog(null)} />}
+      </Suspense>}
       <footer className="customer-balance-footer">{t("For payment concerns or balance discrepancies, please contact the bazaar administrator.")}</footer>
     </section>
   </main>;

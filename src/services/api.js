@@ -32,6 +32,7 @@ const fundsRpcs = new Set([
   'add_bazaar_cash_funds','complete_date_bazaar','correct_bazaar_purchase_cost','set_bazaar_central_opening','delete_test_bazaar',
   'deposit_previous_bazaar_profit','delete_previous_bazaar','record_previous_bazaar_payment',
   'allocate_bazaar_budget','record_bazaar_funded_reimbursement',
+  'review_gcash_payment',
 ]);
 
 export async function save(table, values, id) {

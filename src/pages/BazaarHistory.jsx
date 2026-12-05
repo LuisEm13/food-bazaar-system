@@ -9,6 +9,7 @@ import { useToast } from '../hooks/useToast';
 import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBazaar, setEventStatus } from '../services/bazaarService';
 import { depositPreviousProfit, eventBudget, openingFundsForBazaar } from '../services/fundsService';
 import { closingValues, inventoryValues, sellingPrice } from '../services/productService';
+import { rows } from '../services/api';
 import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
 import { Details, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from '../components/Ui';
@@ -161,6 +162,11 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
     return { ...data, summary, values:indexBy(values), opening, cashOnHand, budget };
   },[admin,completed,event.id,event.inventory_isolated,event.closed_at]);
   const query = useData(load,admin ? 'catalog customers orders finance inventory openings' : 'catalog customers orders');
+  const loadHistoricalPayments = useCallback(() => tab==='Payment history'
+    ? rows('bazaar_previous_collections','id,event_id,amount,method,paid_at,reference,collection_event_id','paid_at',{
+      filter:(request) => request.eq('event_id',event.id),
+    }) : null,[tab,event.id]);
+  const historicalPayments=useData(loadHistoricalPayments,tab==='Payment history' ? 'receivables' : '');
   if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
   const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Product Performance','Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
   return <Load query={query}>{(data) => {
@@ -219,9 +225,13 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
       {['Transactions','Outstanding balances'].includes(tab) && <SalesTable compact orders={tab === 'Transactions' ? scoped.orders : scoped.sales.filter((sale) => sale.balance > 0)} events={events} paymentsByOrder={payments} onView={onView} onPay={onPay} />}
       {tab === 'Products sold' && <DataTable rows={productSales(scoped.sales)} columns={[{ key:'name',label:'Product' },{ key:'quantity',label:'Servings sold' },{ key:'sales',label:'Amount',render:(row) => money(row.sales) }]} />}
       {tab === 'Product Performance' && admin && <ProductPerformance event={event} />}
-      {tab === 'Payment history' && <DataTable rows={scoped.payments} columns={[
-        { key:'sale_id',label:'Order',render:(row) => orderNumber(orderMap.get(row.sale_id)) },{ key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'paid_at',label:'Collected at',render:(row) => dateTime(row.paid_at) },{ key:'reference',label:'Reference' },{ key:'collection_event_id',label:'Collection bazaar',render:(row) => events.find((item) => item.id === row.collection_event_id)?.name },{ key:'actions',label:'Actions',render:(row) => <button className="text-button" onClick={() => onView(orderMap.get(row.sale_id))}>{t("View order")}</button> },
-      ]} />}
+      {tab === 'Payment history' && <Load query={historicalPayments}>{(historical) => <DataTable
+        rows={[...scoped.payments,...historical.filter((row) => row.event_id===event.id)].sort((a,b) => b.paid_at.localeCompare(a.paid_at))} columns={[
+          { key:'sale_id',label:'Source',render:(row) => row.sale_id ? orderNumber(orderMap.get(row.sale_id)) : t('Imported previous balance') },
+          { key:'amount',label:'Amount',render:(row) => money(row.amount) },{ key:'method',label:'Method' },{ key:'paid_at',label:'Collected at',render:(row) => dateTime(row.paid_at) },
+          { key:'reference',label:'Reference' },{ key:'collection_event_id',label:'Collection bazaar',render:(row) => events.find((item) => item.id === row.collection_event_id)?.name },
+          { key:'actions',label:'Actions',render:(row) => row.sale_id && <button className="text-button" onClick={() => onView(orderMap.get(row.sale_id))}>{t("View order")}</button> },
+        ]} />}</Load>}
       {tab === 'Inventory movements' && <DataTable rows={scoped.movements} columns={[
         { key:'product_id',label:'Product',render:(row) => productMap.get(row.product_id)?.product_name },{ key:'kind',label:'Movement',render:(row) => t(humanize(row.kind)) },{ key:'quantity',label:'Quantity' },{ key:'delta',label:'Stock change' },{ key:'stock_after',label:'Stock after' },{ key:'reason',label:'Reason' },{ key:'created_at',label:'Date',render:(row) => dateTime(row.created_at) },
       ]} />}

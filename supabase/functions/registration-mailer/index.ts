@@ -1,20 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import nodemailer from 'npm:nodemailer@7';
 import { registrationMailer } from './worker.mjs';
+import { approvalSmtp, env } from '../_shared/approval-smtp.ts';
 
-const env = (name: string) => Deno.env.get(name) ?? '';
 const appUrl = env('BAZAAR_APP_URL') || env('APP_URL');
 const adminEmail = env('APPROVAL_ADMIN_EMAIL').trim().toLowerCase();
 const secret = env('APPROVAL_WORKER_SECRET');
-const smtpPort = Number(env('APPROVAL_SMTP_PORT') || '465');
 const supabaseUrl = env('SUPABASE_URL');
 const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
-const smtpHost = env('APPROVAL_SMTP_HOST');
-const smtpUser = env('APPROVAL_SMTP_USER');
-const smtpPassword = smtpHost === 'smtp.gmail.com'
-  ? env('APPROVAL_SMTP_PASSWORD').replace(/\s/g,'')
-  : env('APPROVAL_SMTP_PASSWORD');
-const sender = env('APPROVAL_SMTP_FROM');
+const { host:smtpHost,port:smtpPort,sender,transport,verifyConnection } = approvalSmtp();
 const validUrl = (() => {
   try {
     const url = new URL(appUrl);
@@ -30,13 +23,6 @@ if (!ready) {
     { status:503, headers:{ 'Cache-Control':'no-store' } }));
 } else {
   const service = createClient(supabaseUrl,serviceKey,{ auth:{ persistSession:false, autoRefreshToken:false } });
-  const transportOptions = {
-    host:smtpHost, port:smtpPort, secure:smtpPort === 465, requireTLS:true,
-    connectionTimeout:8000, greetingTimeout:8000, socketTimeout:18000,
-  };
-  const transport = smtpUser && smtpPassword && sender
-    ? nodemailer.createTransport({ ...transportOptions, auth:{ user:smtpUser, pass:smtpPassword } })
-    : null;
   Deno.serve(registrationMailer({
     secret,
     config:{ appUrl, adminEmail },
@@ -44,7 +30,7 @@ if (!ready) {
       if (!transport) throw Object.assign(new Error('SMTP credentials are missing.'),{ code:'MISSING_CREDENTIALS' });
       await transport.verify();
     },
-    verifyConnection:async () => { await nodemailer.createTransport(transportOptions).verify(); },
+    verifyConnection,
     deliveryConfigured:Boolean(transport),
     claim:async (email: string, hash: string) => {
       const { data, error } = await service.rpc('claim_registration_email',{ p_admin_email:email, p_token_hash:hash });

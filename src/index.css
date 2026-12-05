@@ -517,6 +517,10 @@ form > .notice { margin-top: 11px; }
 .customer-history-table { width: 100%; border-collapse: collapse; font-size: .86rem; text-align: left; }
 .customer-history-table :is(th,td) { padding: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .customer-history-table th { color: var(--ink-muted); background: var(--paper); }
+.payment-qr { display: grid; justify-items: center; gap: 8px; }
+.payment-qr img { width: min(100%,260px); max-height: 300px; object-fit: contain; border-radius: 8px; }
+.payment-instructions { padding-inline-start: 22px; font-size: .87rem; }
+.payment-proof-preview { margin-block: 8px; max-width: min(100%,360px); max-height: 420px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; }
 .customer-cell-label { display: none; }
 .customer-empty { color: var(--ink-muted); background: var(--paper); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: .86rem; }
 .customer-balance-footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); text-align: center; }

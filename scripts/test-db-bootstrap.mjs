@@ -19,7 +19,7 @@ export const testDbBootstrap = `
   $$;
   create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id) on delete cascade);
   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,owner uuid,owner_id text,name text);
+  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,owner uuid,owner_id text,name text,created_at timestamptz default now());
   alter table storage.objects enable row level security;
   create schema realtime;
   grant usage on schema realtime to anon,authenticated;

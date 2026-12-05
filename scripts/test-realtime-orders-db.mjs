@@ -109,7 +109,21 @@ try {
   await first.query('commit');
   assert.ok((await signals()).rows.some(({ event }) => event === 'catalog'));
   assert.ok((await signals()).rows.some(({ event }) => event === 'events'));
-  console.log('Passed: two concurrent PostgreSQL sessions, budget and order retries, stock restoration, customer name uniqueness, committed change signals, hard deletion, and Realtime authorization.');
+  await as(second,admin);
+  const paymentCustomer=(await owner.query("insert into public.customers(name) values ('GCash concurrency fixture') returning id")).rows[0].id;
+  const unpaid=(await owner.query(`insert into public.sales(customer_id,customer_name,event_id,recorded_by,request_id,total)
+    values($1,'GCash concurrency fixture',$2,$3,$4,70) returning id`,[paymentCustomer,budgetEvent,admin,randomUUID()])).rows[0].id;
+  const proof=(await owner.query(`insert into bazaar_private.payment_submissions(customer_id,idempotency_key,amount,outstanding_at_submission,original_plan,eligible_balances,proof_path,proof_hash)
+    select $1,$2,70,70,plan->'allocations',plan->'eligible','concurrency-fixture.png',repeat('b',64)
+    from (select bazaar_private.gcash_plan($1,70,null) plan) fixture returning id`,[paymentCustomer,randomUUID()])).rows[0].id;
+  await owner.query('insert into bazaar_private.payment_notifications(submission_id) values($1)',[proof]);
+  const received=(await owner.query('select clock_timestamp()::text as received')).rows[0].received;
+  const allocation=(await first.query("select public.get_gcash_submission($1,70,$2)->'plan'->'allocations' as plan",[proof,received])).rows[0].plan;
+  const confirm=(client) => client.query("select public.review_gcash_payment($1,'approve',true,70,$2,'Concurrency test ref',null,$3)",[proof,received,JSON.stringify(allocation)]);
+  await Promise.all([confirm(first),confirm(second)]);
+  assert.deepEqual((await owner.query('select count(*)::int as count, sum(amount)::int as amount from public.payments where sale_id=$1',[unpaid])).rows,[{count:1,amount:70}]);
+  assert.equal((await owner.query('select balance::int as balance from public.sales where id=$1',[unpaid])).rows[0].balance,0);
+  console.log('Passed: two concurrent PostgreSQL sessions, budget and order retries, GCash approval posted once, stock restoration, customer name uniqueness, hard deletion, and Realtime authorization.');
 } finally {
   await Promise.allSettled([first,second,owner].map((client) => client.end()));
 }

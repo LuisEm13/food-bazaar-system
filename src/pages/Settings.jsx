@@ -1,5 +1,5 @@
 import { translate as t, useLanguage } from '../localization/language';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Download } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -15,11 +15,13 @@ import { Details, Field, FormDialog, Header, Load, Panel, SearchField, Tabs } fr
 import CategoryManager from '../components/CategoryManager';
 import DataTable from '../components/DataTable';
 import LanguageSelect from '../components/LanguageSelect';
+import LoadingSpinner from '../components/LoadingSpinner';
 import { dateTime } from '../utils/formatDate';
 import { matches } from '../utils/calculations';
 import { download } from '../utils/exportCsv';
 
 const loadLogs = () => rows('audit_logs');
+const GcashSettings = lazy(() => import('../components/GcashSettings'));
 const brandingAssets = { logo:'Logo', banner:'Original bazaar banner', menu:'Original menu poster' };
 const exportTables = [
   'profiles','bazaar_events','previous_bazaar_summaries','categories','products','bazaar_product_templates','customers','sales','bazaar_admin_sale_items','payments','capital_contributions','expenses','bazaar_reimbursement_payments','bazaar_opening_funds','bazaar_funds_adjustments','bazaar_available_funds_ledger','inventory_movements','inventory_purchase_batches','audit_logs','system_settings',
@@ -36,12 +38,13 @@ export default function Settings() {
   const [tab,setTab] = useState(admin ? 'General' : 'Account');
   return <><Header title="Settings" subtitle={t("Manage your account and bazaar preferences.")} />
     <div className="toolbar card-toolbar"><LanguageSelect /></div>
-    <Tabs items={admin ? ['General','Account',...(profile.is_super_admin ? ['Users'] : []),'Product Settings','Bazaar Settings','Data Management'] : ['Account']} value={tab} onChange={setTab} />
+    <Tabs items={admin ? ['General','Account',...(profile.is_super_admin ? ['Users'] : []),'Product Settings','Bazaar Settings','Payment Settings','Data Management'] : ['Account']} value={tab} onChange={setTab} />
     {tab === 'Account' && <Account profile={profile} user={user} reload={reloadProfile} />}
     {profile.is_super_admin && tab === 'Users' && <Navigate replace to="/users" />}
     {admin && tab === 'Product Settings' && <><Load query={settingsQuery}>{(settings) => <Preferences type="stock" settings={settings} reload={settingsQuery.reload} />}</Load><CategoryManager kind="product" /><CategoryManager kind="expense" /></>}
     {admin && ['General','Bazaar Settings'].includes(tab) && <Load query={settingsQuery}>{(settings) => <Preferences key={tab} type={tab === 'General' ? 'general' : 'bazaar'} active={active} settings={settings} reload={settingsQuery.reload} />}</Load>}
     {admin && tab === 'Data Management' && <DataManagement />}
+    {admin && tab === 'Payment Settings' && <Suspense fallback={<LoadingSpinner />}><GcashSettings /></Suspense>}
   </>;
 }
 

@@ -570,11 +570,11 @@ async function testBazaar() {
   await checkProductLines(page.getByRole('dialog'));
   await page.goto(app+'/bazaars');
   const upcomingCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 13, 2026',exact:true }) });
-  await visible(upcomingCard.getByText('Net profit',{exact:true}).locator('..').getByText('—',{exact:true}));
+  await visible(upcomingCard.getByText('Net profit',{exact:true}).locator('..').getByText('-₱302.00',{exact:true}));
   await visible(upcomingCard.getByText('Expenses',{exact:true}).locator('..').getByText('₱967.00',{exact:true}));
   await upcomingCard.getByRole('button',{name:'View Bazaar Details',exact:true}).click();
   const upcomingOverview = page.getByRole('dialog');
-  await visible(upcomingOverview.getByText('Net profit',{exact:true}).locator('..').getByText('—',{exact:true}));
+  await visible(upcomingOverview.getByText('Net profit',{exact:true}).locator('..').getByText('-₱302.00',{exact:true}));
   await visible(upcomingOverview.getByText('Expense/Capital',{exact:true}).locator('..').getByText('₱967.00',{exact:true}));
   await upcomingOverview.getByRole('button',{name:'Close dialog'}).click();
   const eventCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 6, 2026',exact:true }) });
@@ -608,6 +608,15 @@ async function testBazaar() {
   assert.equal(calls.filter(({action}) => action === 'bazaar_available_funds').length,priorFundsRequests);
   delete resources.payments;
   delete summary.capital;
+
+  await page.goto(app+'/reports?event='+upcoming);
+  await visible(cardValue('Expense/Capital','₱967.00'));
+  await visible(cardValue('Net profit','-₱302.00'));
+  await page.getByRole('button',{name:'Profit and Loss Report',exact:true}).click();
+  const netProfitRow = page.getByRole('row').filter({has:page.getByText('Net profit',{exact:true})});
+  await visible(netProfitRow.getByRole('cell',{name:'-₱302.00',exact:true}));
+  await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption(active);
+  await visible(netProfitRow.getByRole('cell',{name:'₱0.00',exact:true}));
 
   await page.goto(app+'/products?event='+complete);
   await visible(page.getByText('Archived Cup',{exact:true}));

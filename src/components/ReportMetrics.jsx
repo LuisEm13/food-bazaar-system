@@ -2,14 +2,14 @@ import { Banknote, ChartNoAxesColumnIncreasing, CreditCard, Hourglass, ReceiptTe
 import StatCard from './StatCard';
 import { money, number } from '../utils/formatCurrency';
 const balanceValue = (value) => value == null ? 'Unavailable' : money(value);
-export default function ReportMetrics({ summary, expenseCapital = summary.expenses, profitValue = balanceValue(summary.profit), compact = false, children }) {
+export default function ReportMetrics({ summary, expenseCapital = summary.expenses, compact = false, children }) {
   const metrics = [
     ['Total sales',money(summary.sales),ShoppingBag],
     [summary.historical_collections == null ? 'Collected payments' : 'Order collections',money(summary.collected),CreditCard],
     ...(summary.historical_collections == null ? [] : [['Historical balance collections',money(summary.historical_collections),CreditCard]]),
     [summary.receivables == null ? 'Unpaid balance' : 'Outstanding customer receivables',money(summary.receivables ?? summary.unpaid),Hourglass,'red'],
     ['Expense/Capital',money(expenseCapital),ReceiptText,'red'],
-    ['Net profit',profitValue,ChartNoAxesColumnIncreasing,'red'],
+    ['Net profit',balanceValue(summary.profit),ChartNoAxesColumnIncreasing,'red'],
     ...(compact ? [
       ['Orders',number(summary.orders),Wallet],
       ['Items sold',number(summary.items),Banknote],

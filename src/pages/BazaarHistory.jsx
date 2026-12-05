@@ -38,11 +38,6 @@ function matchesBazaarDate(search, event) {
   return matches(search,event.event_date,bazaarDate(event.event_date),dateOnly(event.event_date));
 }
 
-function historyProfit(event, summary) {
-  if (event.status === 'upcoming') return '—';
-  return summary.profit == null ? 'Unavailable' : money(summary.profit);
-}
-
 export default function BazaarHistory() {
   useLanguage();
   const admin = useAuth().profile.role === 'admin';
@@ -77,7 +72,7 @@ export default function BazaarHistory() {
         <h2>{event.name}</h2>
         {summary && <Details entries={[
           ['Capital',money(summary.capital)],['Sales',money(summary.sales)],['Collections',money(summary.collected)],['Expenses',money(summary.expenses)],
-          ['Net profit',historyProfit(event,summary)],['Unpaid balance',money(summary.unpaid)],['Orders',number(summary.orders)],['Items sold',number(summary.items)],
+          ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit)],['Unpaid balance',money(summary.unpaid)],['Orders',number(summary.orders)],['Items sold',number(summary.items)],
           ['Outstanding Abono',money(summary.outstanding_reimbursements ?? 0)],
         ]} />}
         <div className="actions wrap"><button className="button secondary" onClick={() => setDialog({ mode:'view', id:event.id })}>{t("View Bazaar Details")}</button>
@@ -188,7 +183,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
     return <Dialog title={event.name} onClose={onClose} wide>
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab === 'Overview' && <><Details entries={[[ 'Status',<Status value={event.status} /> ],['Bazaar date',dateOnly(event.event_date)],['Started',dateTime(event.started_at)],['Completed',dateTime(event.closed_at)]]} />
-        {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital} profitValue={historyProfit(event,data.summary)}>
+        {admin ? <ReportMetrics compact summary={data.summary} expenseCapital={expenseCapital}>
           {data.budget?.fixed ? <>
             <StatCard label="Starting Budget" value={money(data.budget.starting)} icon={Coins} />
             <StatCard label="Remaining Budget" value={money(data.budget.remaining)} icon={Banknote}

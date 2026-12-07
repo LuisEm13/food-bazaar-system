@@ -9,6 +9,8 @@
 5. Check that the intended recipient is a verified super administrator. If the migration selected a different owner, the database owner can appoint the intended existing verified administrator using the SQL below. For a fresh project with no existing administrator, first create and verify a trusted owner through Supabase Auth, then run the SQL.
 6. Run [the schedule script](schedule_registration_mailer.sql) to process mail every minute. Publish the frontend using Vercel or run `npm run deploy` for GitHub Pages. Verify delivery with a controlled test registration.
 
+For the Review Account email update on an existing deployment, publish the frontend before redeploying `registration-mailer`. The existing approval and rejection links continue to work until they expire.
+
 ```sql
 -- Run as the database owner with the verified owner's actual email.
 update public.profiles p

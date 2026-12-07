@@ -1184,6 +1184,7 @@ export default {
   "revenue and expenses": "Benta at Gastos",
   "revenue versus expenses": "Paghahambing ng Benta at Gastos",
   "review and confirm profit sharing for products with mixed funding or transferred stock.": "Suriin at kumpirmahin ang hatian para sa mga produktong may ibang pondo o inilipat na stocks.",
+  "review account": "Suriin ang Account",
   "review registrations and manage account access.": "Suriin ang mga registration at pamahalaan ang access ng account.",
   "review unsold stock below. stock kept for future use stays available for transfer from the next bazaar’s inventory page.": "Suriin ang natitirang stocks sa ibaba. Ang itinabing stocks ay puwedeng ilipat mula sa Stocks ng susunod na bazaar.",
   "role": "Role",

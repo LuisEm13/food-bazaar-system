@@ -19,7 +19,8 @@ export default function AccountApproval() {
   const action = params.get('action');
   const token = params.get('token');
   const rejected = action === 'reject';
-  const validLink = ['approve','reject'].includes(action) && /^[a-f0-9]{64}$/.test(token ?? '');
+  const choosing = action === 'review';
+  const validLink = ['review','approve','reject'].includes(action) && /^[a-f0-9]{64}$/.test(token ?? '');
   const authorized = Boolean(auth.profile?.active && auth.profile.is_super_admin && !auth.recovery);
   const load = useCallback(() => authorized && validLink ? reviewRegistration(token) : Promise.resolve(null),
     [authorized,validLink,token]);
@@ -29,11 +30,11 @@ export default function AccountApproval() {
   const [error,setError] = useState('');
   const completed = state?.completed;
   const title = completed ? (completed === 'reject' ? 'Registration Rejected' : 'Account Approved')
-    : rejected ? 'Reject Registration' : 'Approve Account';
+    : choosing ? 'Review Account' : rejected ? 'Reject Registration' : 'Approve Account';
 
   async function confirm(event) {
     event.preventDefault();
-    if (lock.current) return;
+    if (lock.current || choosing) return;
     const form = new FormData(event.currentTarget);
     lock.current = true;
     setBusy(true);
@@ -66,9 +67,12 @@ export default function AccountApproval() {
       <Details entries={[[ 'Registered name',person.name ],[ 'Email',person.email ],[ 'Registered',dateTime(person.registered_at) ]]} />
       {rejected && <Field label={t("Rejection reason (optional)")}><textarea name="reason" maxLength={500} rows={3} /></Field>}
       {error && <p className="notice error" role="alert">{translateError(error)}</p>}
-      <button className={rejected ? 'button danger' : 'button primary'} disabled={busy}>
+      {choosing ? <div className="actions wrap">
+        <Link className="button primary" to={'#'+new URLSearchParams({action:'approve',token})}>{t("Approve Account")}</Link>
+        <Link className="button danger" to={'#'+new URLSearchParams({action:'reject',token})}>{t("Reject Registration")}</Link>
+      </div> : <button className={rejected ? 'button danger' : 'button primary'} disabled={busy}>
         {busy ? t("Saving…") : rejected ? t("Confirm Rejection") : t("Confirm Approval")}
-      </button>
+      </button>}
       <Link className="button secondary" to="/users">{t("Cancel")}</Link>
     </form>}</Load>}
   </AuthCard>;

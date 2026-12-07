@@ -143,7 +143,7 @@ try {
   await page.getByRole('button',{ name:'Back to Login' }).click();
   await wait(page.getByRole('heading',{ name:'Magandang araw!' }));
 
-  await page.goto(link('approve',first));
+  await page.goto(link('review',first));
   await wait(page.getByRole('link',{ name:'Sign in to continue' }));
   assert.equal(calls.filter((call) => call.operation === 'manage_registration' || call.operation === 'review_registration_token').length,0);
   await page.getByRole('link',{ name:'Sign in to continue' }).click();
@@ -153,12 +153,14 @@ try {
   await wait(page.getByRole('heading',{ name:'Access unavailable' }));
   await page.getByRole('button',{ name:'Sign out' }).click();
 
-  await page.goto(link('approve',first));
+  await page.goto(link('review',first));
   await page.getByRole('link',{ name:'Sign in to continue' }).click();
   await login(page,owner.account_email);
   await wait(page.getByText(applicant.account_email,{ exact:true }));
   assert.equal(calls.filter((call) => call.operation === 'manage_registration').length,0);
   assert.ok(await viewportFits(page));
+  await page.getByRole('link',{ name:'Approve Account',exact:true }).click();
+  assert.equal(calls.filter((call) => call.operation === 'manage_registration').length,0);
   await page.getByRole('button',{ name:'Confirm Approval' }).click();
   await wait(page.getByRole('heading',{ name:'Account Approved' }));
   assert.equal(new URL(page.url()).hash,'');

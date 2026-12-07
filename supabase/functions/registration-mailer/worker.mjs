@@ -23,11 +23,8 @@ function actionLink(app, action, token) {
   return link.href;
 }
 
-function button(href, label, variant) {
-  const colors = variant === 'red'
-    ? 'background:#fff;color:#8d0d13;border:1px solid #8d0d13'
-    : variant === 'green' ? 'background:#17613b;color:#fff;border:1px solid #17613b' : 'background:#f5bb0c;color:#26190a;border:1px solid #e3a800';
-  return '<a href="' + escapeHtml(href) + '" style="display:inline-block;margin:6px 8px 6px 0;padding:12px 16px;border-radius:8px;font-weight:bold;text-decoration:none;' + colors + '">' + label + '</a>';
+function button(href, label) {
+  return '<a href="' + escapeHtml(href) + '" style="display:inline-block;margin:6px 8px 6px 0;padding:12px 16px;border-radius:8px;font-weight:bold;text-decoration:none;background:#f5bb0c;color:#26190a;border:1px solid #e3a800">' + label + '</a>';
 }
 
 export function renderRegistrationEmail(job, config, token) {
@@ -39,19 +36,18 @@ export function renderRegistrationEmail(job, config, token) {
   let text;
   let content;
   if (job.kind === 'request') {
-    const approve = actionLink(appUrl,'approve',token);
-    const reject = actionLink(appUrl,'reject',token);
-    text = 'Name: ' + job.name + '\nEmail: ' + job.email + '\nRegistered: ' + registered + '\nStatus: Pending\n\nApprove Account: ' + approve
-      + '\nReject Request: ' + reject + '\n\nSign in to confirm your decision. The links expire after 24 hours.';
+    const review = actionLink(appUrl,'review',token);
+    text = 'Name: ' + job.name + '\nEmail: ' + job.email + '\nRegistered: ' + registered + '\nStatus: Pending\n\nReview Account: ' + review
+      + '\n\nSign in to confirm your decision. The link expires after 24 hours.';
     content = '<p>A new registration needs your review.</p><p><strong>Name</strong> ' + name + '<br><strong>Email</strong> ' + escapeHtml(job.email)
       + '<br><strong>Registered</strong> ' + escapeHtml(registered) + '<br><strong>Status</strong> Pending</p>'
-      + button(approve,'Approve Account','green') + button(reject,'Reject Request','red')
-      + '<p>Sign in to confirm your decision. These links expire after 24 hours.</p>';
+      + button(review,'Review Account')
+      + '<p>Sign in to confirm your decision. The link expires after 24 hours.</p>';
   } else if (job.kind === 'approved') {
     const copy = "Good news! Your account has been approved by the administrator. You can now sign in to the KKC's Food Bazaar Management System.";
     const verification = 'If you have not verified your email yet, open the verification email first.';
     text = 'Hi ' + job.name + ',\n\n' + copy + '\n' + verification + '\n\nSign In: ' + login;
-    content = '<p>Hi ' + name + ',</p><p>' + escapeHtml(copy) + '</p><p>' + verification + '</p>' + button(login,'Sign In','gold');
+    content = '<p>Hi ' + name + ',</p><p>' + escapeHtml(copy) + '</p><p>' + verification + '</p>' + button(login,'Sign In');
   } else {
     const copy = 'Your account registration was not approved. Please contact the administrator for assistance.';
     text = 'Hi ' + job.name + ',\n\n' + copy + (job.reason ? '\nReason: ' + job.reason : '');
@@ -74,6 +70,10 @@ function reply(status, body) {
   return Response.json(body,{ status, headers:{ 'Cache-Control':'no-store' } });
 }
 
+function smtpErrorCode(error) {
+  return typeof error?.code === 'string' && /^[A-Z0-9_]{1,25}$/.test(error.code) ? error.code : 'UNKNOWN';
+}
+
 export function registrationMailer({ secret, config, claim, finish, send, verify, verifyConnection, deliveryConfigured }) {
   const expected = digest(secret);
   return async (request) => {
@@ -92,7 +92,7 @@ export function registrationMailer({ secret, config, claim, finish, send, verify
         await (checkConnection ? verifyConnection() : verify());
         return reply(200,checkConnection ? { smtpReachable:true } : { smtpReady:true, appUrl:config.appUrl });
       } catch (error) {
-        const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,25}$/.test(error.code) ? error.code : 'UNKNOWN';
+        const code = smtpErrorCode(error);
         return reply(503,checkConnection ? { smtpReachable:false, code } : { smtpReady:false, code });
       }
     }
@@ -113,6 +113,7 @@ export function registrationMailer({ secret, config, claim, finish, send, verify
     }
     const deadline = Date.now() + 50_000;
     let processed = 0;
+    let smtpAccepted = 0;
     try {
       while (processed < 4 && Date.now() < deadline) {
         const token = asHex(crypto.getRandomValues(new Uint8Array(32)));
@@ -122,14 +123,16 @@ export function registrationMailer({ secret, config, claim, finish, send, verify
         try {
           await send(renderRegistrationEmail(job,config,token));
           sent = true;
-        } catch {
-          // The provider error may contain addresses or other message data.
-          console.warn('Registration email delivery failed.');
+          smtpAccepted++;
+        } catch (error) {
+          const responseCode = Number.isInteger(error?.responseCode) && error.responseCode>=400 && error.responseCode<600
+            ? error.responseCode : null;
+          console.warn('Registration email delivery failed.',{kind:job.kind,code:smtpErrorCode(error),responseCode});
         }
         await finish(job.id,job.claim_id,sent);
         processed++;
       }
-      return reply(200,{ processed });
+      return reply(200,{ processed,smtpAccepted });
     } catch {
       console.error('Registration email worker could not update the outbox.');
       return reply(503,{ error:'The registration email queue is unavailable.' });

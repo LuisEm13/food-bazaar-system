@@ -26,7 +26,7 @@ const handler = registrationMailer({
   finish:async (...args) => finished.push(args),
   send:async (message) => {
     sent.push(message);
-    if (message.subject.includes('Registration Update')) throw new Error('Simulated SMTP refusal');
+    if (message.subject.includes('Registration Update')) throw Object.assign(new Error('Simulated SMTP refusal'),{code:'EENVELOPE',responseCode:550});
   },
 });
 
@@ -50,22 +50,20 @@ assert.deepEqual(deliveries,[config.adminEmail]);
 assert.equal(claims.length,0);
 const response = await handler(request());
 assert.equal(response.status,200);
-assert.deepEqual(await response.json(),{ processed:3 });
+assert.deepEqual(await response.json(),{ processed:3,smtpAccepted:2 });
 assert.deepEqual(finished,[['0','lease-0',true],['1','lease-1',true],['2','lease-2',false]]);
 assert.equal(sent[0].to,config.adminEmail);
 assert.match(sent[0].subject,/^New Account Approval Request/);
-assert.match(sent[0].html,/Approve Account/);
-assert.match(sent[0].html,/Reject Request/);
+assert.match(sent[0].html,/Review Account/);
 assert.match(sent[0].html,/Applicant &lt;Example&gt;/);
 assert.doesNotMatch(sent[0].html,/Applicant <Example>/);
 const links = sent[0].text.match(/https:\/\/[^\s]+/g).map((url) => new URL(url));
-assert.equal(links.length,2);
+assert.equal(links.length,1);
 assert.ok(links.every((link) => link.pathname==='/food-bazaar-system/account-approval' && !link.search));
 const actions = links.map((link) => new URLSearchParams(link.hash.slice(1)));
-assert.deepEqual(actions.map((action) => action.get('action')),['approve','reject']);
+assert.deepEqual(actions.map((action) => action.get('action')),['review']);
 const token = actions[0].get('token');
 assert.match(token,/^[a-f0-9]{64}$/);
-assert.equal(actions[1].get('token'),token);
 assert.equal(claims[0].hash,createHash('sha256').update(token).digest('hex'));
 assert.notEqual(claims[0].hash,token);
 assert.ok(claims.every((claim) => claim.adminEmail===config.adminEmail));

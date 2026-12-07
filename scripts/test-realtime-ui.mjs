@@ -257,6 +257,20 @@ try {
   await confirmTotal.click();
   assert.equal(await completeOrder.isEnabled(),true);
 
+  const estimateCard = (label) => cashier.page.getByRole('region',{name:'Inventory estimates'}).getByRole('article')
+    .filter({ has:cashier.page.getByText(label,{exact:true}) }).locator('strong');
+  const regularEstimate = estimateCard('Estimated profit at regular prices');
+  const bundleEstimate = estimateCard('Estimated profit with bundles');
+  await regularEstimate.filter({hasText:'₱351.00'}).waitFor();
+  await bundleEstimate.filter({hasText:'₱156.00'}).waitFor();
+  assert.equal(await regularEstimate.getAttribute('class'),'stat-value-positive');
+  product.stock = 26;
+  product.adjusted_bundle_prices = [{quantity:2,price:10}];
+  broadcast('realtime:kkc-bazaar','catalog');
+  await regularEstimate.filter({hasText:'₱338.00'}).waitFor();
+  await bundleEstimate.filter({hasText:'-₱182.00'}).waitFor();
+  assert.equal(await bundleEstimate.getAttribute('class'),'stat-value-negative');
+
   const manager = await session('admin');
   await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/')));
   await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));

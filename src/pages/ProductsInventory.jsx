@@ -1,6 +1,6 @@
 import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
-import { Box, CircleAlert, Layers, Plus, Utensils } from 'lucide-react';
+import { Box, ChartNoAxesColumnIncreasing, CircleAlert, Layers, Plus, Utensils } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
@@ -20,7 +20,8 @@ import ProductionFields from '../components/ProductionFields';
 import ProductPerformance from '../components/ProductPerformance';
 import SellingPriceDialog from '../components/SellingPriceDialog';
 import { BundlePriceList } from '../components/BundlePrices';
-import { bundlePrices, productPricing, quotePricing, readBundlePrices, reusableBundles } from '../utils/bundlePricing';
+import { bundlePrices, readBundlePrices, reusableBundles } from '../utils/bundlePricing';
+import { inventoryEstimates } from '../utils/inventoryEstimates';
 import { maxServingStock, piecesPerServing, resizePieceServing, weightedServingCost } from '../utils/pieceServing';
 import { dateTime, inRange } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
@@ -31,6 +32,12 @@ const historyKinds = [['opening','Initial stock'],['addition','Stock addition'],
 
 const productionCategories = ['food','dessert','desserts','drink','drinks'];
 const drinkCategories = ['drink','drinks'];
+
+function EstimatedProfitCard({ label, value, detail }) {
+  const tone = value > 0 ? 'positive' : value < 0 ? 'negative' : undefined;
+  return <StatCard label={label} value={value == null ? 'Incomplete' : money(value)} icon={ChartNoAxesColumnIncreasing}
+    valueTone={tone} detail={detail} />;
+}
 
 function ProductNameCell({ product }) {
   return <div className="table-product">
@@ -130,7 +137,8 @@ export default function ProductsInventory() {
       const editServing = data.servingAdjustmentsAvailable && (selectedPieceSize != null
         || (selected?.configuration?.unit ?? recordedBatch?.unit ?? 'pieces') === 'pieces');
       const editBundles = data.bundlePricingAvailable ? reusableBundles(selected ?? sourceProduct) : undefined;
-      const hasBundles = products.some((item) => item.is_active && bundlePrices(item).length);
+      const estimate = inventoryEstimates(products);
+      const showBundleSales = admin || products.some((item) => item.is_active && bundlePrices(item).length);
       const selectedBatch = data.batches.find((batch) => batch.id === dialog?.batchId);
       const editProduct = (id) => setDialog({ mode:'edit', id, requestId:crypto.randomUUID() });
       const low = products.filter((item) => item.is_active && item.stock > 0 && item.stock <= item.low_stock_threshold);
@@ -172,12 +180,17 @@ export default function ProductsInventory() {
             <StatCard label={t("Total production cost")} value={money(sum(validBatches,'purchase_cost') + sum(validBatches,'production_cost'))} icon={Box} />
             <StatCard label={t("Remaining inventory value")} value={incompleteValue ? 'Incomplete' : money(sum(products,'stock_value'))} icon={Layers} />
           </>}
-          <StatCard label={t(hasBundles ? 'Estimated revenue at regular prices' : 'Potential revenue')} value={money(products.reduce((total,item) => total + (item.is_active ? item.stock * Number(sellingPrice(item)) : 0),0))} icon={Box} />
-          {hasBundles && <StatCard label={t('Estimated revenue with bundles')} value={money(products.reduce((total,item) =>
-            total + (item.is_active ? quotePricing(item.stock,productPricing(item)).subtotal : 0),0))} icon={Box} />}
           <StatCard label={t("Low stock products")} value={number(low.length)} icon={CircleAlert} />
           <StatCard label={t("Out of stock products")} value={number(out.length)} icon={Box} tone="red" />
         </div>
+        <section className="stat-grid inventory-estimates" aria-label={t('Inventory estimates')}>
+          <StatCard label={showBundleSales ? 'Estimated revenue at regular prices' : 'Potential revenue'} value={money(estimate.regularSales)} icon={Box} />
+          {admin && <EstimatedProfitCard label="Estimated profit at regular prices" value={estimate.regularProfit}
+            detail="Potential profit if all remaining stock sells at regular prices." />}
+          {showBundleSales && <StatCard label="Estimated revenue with bundles" value={money(estimate.bundleSales)} icon={Box} />}
+          {admin && <EstimatedProfitCard label="Estimated profit with bundles" value={estimate.bundleProfit}
+            detail="Potential profit if all remaining stock sells using bundle pricing." />}
+        </section>
         <div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search products")} /><Select label={t("Category")} options={categories.map((item) => [item.id,item.name])} empty={t("All categories")} value={category} onChange={(event) => setCategory(event.target.value)} /><Select label="Status" empty={t("All products")} options={[[ 'active',t("Active") ],['archived',t("Archived")],['low',t("Low stock")],['out',t("Out of stock")]]} value={status} onChange={(event) => setStatus(event.target.value)} /></div>
         <DataTable rows={visible} empty={t("No matching products")} columns={[
           { key:'product_name', label:'Product', render:(item) => <ProductNameCell product={item} /> },

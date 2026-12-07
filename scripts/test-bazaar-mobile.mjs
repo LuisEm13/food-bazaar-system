@@ -394,6 +394,13 @@ async function testBazaar() {
   });
   assert.ok(productLayout.thumbnailWidth >= 34 && productLayout.textStart > productLayout.thumbnailEnd
     && productLayout.textEnd <= productLayout.cellEnd + 1, JSON.stringify(productLayout));
+  const estimateSummary = page.getByRole('region',{name:'Inventory estimates'});
+  const estimateAmount = (label) => estimateSummary.getByRole('article').filter({has:page.getByText(label,{exact:true})}).locator('strong');
+  await visible(estimateAmount('Estimated profit at regular prices').filter({hasText:'₱180.00'}));
+  await visible(estimateAmount('Estimated profit with bundles').filter({hasText:'₱180.00'}));
+  await page.getByLabel('Bazaar date').selectOption(upcoming);
+  await visible(estimateAmount('Estimated profit at regular prices').filter({hasText:'₱75.00'}));
+  await page.getByLabel('Bazaar date').selectOption(active);
   await noPageOverflow();
 
   await page.goto(app+'/bazaars');
@@ -947,7 +954,12 @@ async function testLocalization() {
   await visible(page.getByText('Totoong kita di kasama yung utang',{exact:true}));
   await visible(page.getByText('Malinis na kita matapos ibawas ang hindi pa nakokolektang bayad.',{exact:true}));
   await checkPages(managementPages,'fil');
+  await page.goto(app+'/reports');
+  await visible(page.getByText('Kita Bawas Utang',{exact:true}));
   await page.goto(app+'/products');
+  await visible(page.getByText('Tantiyang Tubo sa Regular na Presyo',{exact:true}));
+  await visible(page.getByText('Tantiyang Tubo Gamit ang Bundle',{exact:true}));
+  await visible(page.getByText('Posibleng tubo kapag nabenta ang lahat ng natitirang stocks gamit ang bundle pricing.',{exact:true}));
   await page.getByRole('button',{name:'Baguhin ang Presyo',exact:true}).first().click();
   const priceDialog = page.getByRole('dialog',{name:'Baguhin ang Presyo',exact:true});
   await visible(priceDialog.getByText('Orihinal na Presyo ng Benta',{exact:true}));

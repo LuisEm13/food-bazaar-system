@@ -3,7 +3,7 @@ import ProfitReceivableCards from './ProfitReceivableCards';
 import StatCard from './StatCard';
 import { money, number } from '../utils/formatCurrency';
 const balanceValue = (value) => value == null ? 'Unavailable' : money(value);
-export default function ReportMetrics({ summary, sales, expenseCapital = summary.expenses, compact = false, children }) {
+export default function ReportMetrics({ summary, sales, expenseCapital = summary.expenses, compact = false, children, adjustedProfitLabel }) {
   const metrics = [
     ['Total sales',money(summary.sales),ShoppingBag],
     [summary.historical_collections == null ? 'Collected payments' : 'Order collections',money(summary.collected),CreditCard],
@@ -21,6 +21,6 @@ export default function ReportMetrics({ summary, sales, expenseCapital = summary
     ]),
     ...(summary.outstanding_reimbursements != null ? [['Outstanding Abono',money(summary.outstanding_reimbursements),Wallet]] : []),
   ];
-  return <div className="stat-grid"><ProfitReceivableCards summary={summary} sales={sales} />
+  return <div className="stat-grid"><ProfitReceivableCards summary={summary} sales={sales} adjustedProfitLabel={adjustedProfitLabel} />
     {metrics.map(([label,value,icon,tone]) => <StatCard key={label} label={label} value={value} icon={icon} tone={tone} />)}{children}</div>;
 }

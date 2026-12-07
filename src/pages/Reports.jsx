@@ -156,7 +156,7 @@ function ReportChart({ tab, scoped, timeline, comparison, categories, funds }) {
 }
 
 export default function Reports() {
-  useLanguage();
+  const language = useLanguage();
   const { events } = useBazaar();
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
@@ -251,7 +251,8 @@ export default function Reports() {
       return <><div className="actions report-actions"><button className="button secondary" disabled={!report.rows.length} onClick={() => csv('bazaar-' + tab + '-report',report.rows,report.columns.map((column) => [column.value,column.label]))}><Download size={17} />{t(" Export CSV")}</button><button className="button secondary" onClick={print}><Printer size={17} />{t(" Print report")}</button></div>
         <section className="report-print print-area">
           <div className="section-heading"><div><h2>{title}</h2><p>{scope}</p></div></div>
-          {tab !== 'compare' && <ReportMetrics summary={metrics} sales={scoped.sales} />}
+          {tab !== 'compare' && <ReportMetrics summary={metrics} sales={scoped.sales}
+            adjustedProfitLabel={language === 'fil' ? 'Kita Bawas Utang' : undefined} />}
           {tab === 'cash' && summary.funds?.configured && <p className="notice">{summary.funds.before_cutoff ? t("The selected dates end before the opening balance.") : t('Business-wide movements use the end-of-day opening balance on {date}.',{ date:dateOnly(summary.funds.effective_date) })}</p>}
           {tab === 'cash' && eventScope && <p className="muted">{t("Choose All bazaars to see how reimbursements and historical balance collections affect shared Cash and GCash.")}</p>}
           {!summary.complete_cost && (tab === 'profit' || tab === 'sales') && <p className="notice">{t("Profit is unavailable because one or more sales have no cost-per-serving snapshot.")}</p>}

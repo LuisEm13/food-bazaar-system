@@ -25,6 +25,7 @@ import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '.
 import { OrderDetails } from '../components/OrderDetails';
 import { BundleBreakdown, BundlePriceList } from '../components/BundlePrices';
 import { bundlePrices } from '../utils/bundlePricing';
+import { weightedServingCost } from '../utils/pieceServing';
 import { bazaarDate, day, dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { amount, cents, groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
@@ -211,11 +212,15 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
       {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty={t("No products were assigned to this bazaar")} columns={[
         { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },
         { key:'price',label:'Selling price',render:(item) => <>{money(sellingPrice(item))}<BundlePriceList bundles={bundlePrices(item)} /></> },
-        { key:'stock',label:event.status === 'completed' ? 'Stock at completion' : 'Available stock',render:(item) => item.closing_stock ?? item.stock },
+        { key:'stock',label:event.status === 'completed' ? 'Stock at completion' : 'Available stock',render:(item) => {
+          const loose = completed ? item.closing_loose_pieces : item.loose_pieces;
+          return <>{item.closing_stock ?? item.stock}{loose > 0 && <small className="block muted">{t('{count} loose pieces',{count:number(loose)})}</small>}</>;
+        } },
         ...(admin ? [{ key:'value',label:'Stock value',render:(item) => money(data.values.get(item.id)?.stock_value ?? 0) },{ key:'cost',label:'Remaining stock cost per serving',render:(item) => {
           const qty = item.closing_stock ?? item.stock;
           const value = data.values.get(item.id)?.stock_value;
-          return qty && value != null ? money(Number(value)/qty) : '—';
+          return qty && value != null ? money(weightedServingCost({ ...item,stock:qty,stock_value:value,
+            loose_pieces:completed ? item.closing_loose_pieces : item.loose_pieces })) : '—';
         } }] : []),
       ]} />}
       {tab === 'Product lineup' && !event.inventory_isolated && <>

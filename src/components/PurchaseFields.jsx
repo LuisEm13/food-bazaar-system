@@ -5,14 +5,17 @@ import PurchaseFunding from './AdvanceFields';
 import { BundlePricingFields } from './BundlePricing';
 import { cents } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
+import { maxServingStock, piecesPerServing, resizePieceServing } from '../utils/pieceServing';
 
 const units = [['pieces','Pieces'],['cups','Cups'],['packs','Packs'],['servings','Servings']];
-const maxQuantity = 2147483647;
+const maxQuantity = maxServingStock;
 
-export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0, lockedEvent = false, bundles }) {
+export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0, lockedEvent = false, bundles, servingProduct }) {
   useLanguage();
   const recorded = mode === 'recorded';
   const [unit, setUnit] = useState(previousBatch?.unit || 'pieces');
+  const [priorSize] = useState(() => piecesPerServing(servingProduct));
+  const [pieceInput,setPieceInput] = useState(priorSize ?? '');
   const [inputs, setInputs] = useState({ packs:recorded ? previousBatch?.packs ?? '' : '', units_per_pack:previousBatch?.units_per_pack ?? '', units_per_serving:previousBatch?.units_per_serving ?? '', purchase_cost:recorded ? previousBatch?.purchase_cost ?? '' : '', production_cost:recorded ? previousBatch?.production_cost ?? '' : '', price:initialPrice ?? '' });
   const valueFor = (key) => ({
     name:key,
@@ -34,6 +37,15 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
   const unitSuffix = unit === 'pieces' ? 'pcs' : unit;
   const profit = price === null || cost === null ? null : price - cost;
   const grossProfit = sales === null || !validCost ? null : sales - total;
+  const canResize = servingProduct && (priorSize != null || (!servingProduct.stock && !servingProduct.loose_pieces));
+  const newSize = Number(pieceInput);
+  const repacked = canResize && newSize > 0 && newSize !== priorSize ? resizePieceServing({ stock:servingProduct.stock,
+    loose:servingProduct.loose_pieces, current:priorSize, next:newSize }) : null;
+  const newCost = repacked?.stock > 0 && initialCost != null && priorSize != null ? initialCost * newSize / priorSize : null;
+  const validRepack = repacked && repacked.stock <= maxQuantity;
+  let quoteStock = validQuantity ? servings : null;
+  if (recorded) quoteStock = existingStock;
+  if (repacked) quoteStock = validRepack ? repacked.stock : null;
   const metrics = [
     [t('Total {unit}',{ unit:t(unitLabel) }), pieces > 0 && Number.isSafeInteger(pieces) ? `${number(pieces)} ${unitSuffix}` : '—'],
     ['Available Servings', validQuantity ? number(servings) : '—'],
@@ -49,10 +61,22 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
       <Field label={t("Number of Packs")}><input className="purchase-number" {...valueFor('packs')} type="number" min="1" max={maxQuantity} step="1" required /></Field>
       <Field label={t(unitLabel + ' per Pack')}><input className="purchase-number" {...valueFor('units_per_pack')} type="number" min="1" max={maxQuantity} step="1" required /></Field>
       <Field label={t("Total Purchase Cost (₱)")}><input className="purchase-number" {...valueFor('purchase_cost')} type="number" min="0" max="999999999999.99" step="0.01" required /></Field>
-      <Field label={t(unitLabel + ' per Serving')}><input className="purchase-number" {...valueFor('units_per_serving')} type="number" min="1" max={maxQuantity} step="1" required /></Field>
+      {canResize ? <Field label={t('Pieces per serving')}>
+        <input className="purchase-number" name="pieces_per_serving" type="number" min="1" max={maxQuantity} step="1" required={priorSize != null}
+          value={pieceInput} onChange={(event) => setPieceInput(event.target.value)} />
+        <input type="hidden" name="previous_piece_serving" value={priorSize ?? ''} />
+      </Field> : <Field label={t(unitLabel + ' per Serving')}><input className="purchase-number" {...valueFor('units_per_serving')} type="number" min="1" max={maxQuantity} step="1" required /></Field>}
       {sellingPrice}
-      {bundles && !readOnly && <BundlePricingFields rules={bundles} regular={price} unitCost={recorded ? initialCost : cost}
-        stock={recorded ? existingStock : validQuantity ? servings : null} confirmUnchanged={!recorded} />}
+      {servingProduct && !canResize && <p className="full notice">{t('A recorded piece count is required to resize stocked servings.')}</p>}
+      {repacked && <div className="full notice" role="status">
+        {!validRepack ? t('The serving change would exceed the supported stock range.') : <>
+          <p>{t('After saving: {stock} whole servings and {loose} loose pieces.',{ stock:number(repacked.stock),loose:number(repacked.loose) })}</p>
+          {newCost != null && <p>{t('New cost per serving')} {money(newCost)}</p>}
+        </>}
+      </div>}
+      {bundles && !readOnly && <BundlePricingFields rules={bundles} regular={price}
+        unitCost={repacked ? newCost : recorded ? initialCost : cost} stock={quoteStock}
+        confirmUnchanged={!recorded} />}
       <section className="full purchase-summary" aria-label={t("Automatic Computation")}>
         <h3>{t("Automatic Computation")}</h3>
         <dl className="purchase-metrics">
@@ -72,7 +96,7 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
         <Field label={t("Additional production costs (optional)")}><input {...valueFor('production_cost')} type="number" min="0" max="999999999999.99" step="0.01" /></Field>
       </>}
       {!recorded && <PurchaseFunding total={validCost ? total : null} events={events} eventId={eventId} showEvent={mode === 'receive'} requiresEvent={mode === 'receive'} lockedEvent={lockedEvent} />}
-      {recorded && !previousBatch && !readOnly && <Field label={t("Serving size")}><input name="serving" defaultValue={initialServing} placeholder={t("e.g. 3 pieces")} required maxLength={80} /></Field>}
+      {recorded && !previousBatch && !readOnly && !servingProduct && <Field label={t("Serving size")}><input name="serving" defaultValue={initialServing} placeholder={t("e.g. 3 pieces")} required maxLength={80} /></Field>}
     </>
   </>;
 }

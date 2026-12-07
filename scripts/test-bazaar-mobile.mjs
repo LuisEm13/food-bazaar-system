@@ -518,7 +518,16 @@ async function testBazaar() {
   const updateTemplate = modal.getByRole('checkbox',{name:'Update Product Master Template'});
   await assertCompactControl(updateTemplate);
   await updateTemplate.check();
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  const piecesPerServing = modal.locator('input[name="pieces_per_serving"]');
+  assert.equal(await piecesPerServing.inputValue(),'5');
+  await piecesPerServing.fill('7');
+  await visible(modal.getByText('After saving: 8 whole servings and 4 loose pieces.',{exact:true}));
+  await modal.getByRole('button',{name:'Save',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const resized = calls.find(({action,input}) => action==='save_bazaar_catalog_product' && input.p_values.serving_change).input;
+  const { size,before,stock,loose } = resized.p_values.serving_change;
+  assert.deepEqual([size,before,stock,loose],[7,5,12,0]);
+  assert.equal(resized.p_values.update_template,true);
   await page.getByRole('button',{name:'Product Master List',exact:true}).click();
   const archived = page.getByRole('checkbox',{name:'Show archived templates'});
   await assertCompactControl(archived);

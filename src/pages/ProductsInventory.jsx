@@ -21,12 +21,13 @@ import ProductPerformance from '../components/ProductPerformance';
 import SellingPriceDialog from '../components/SellingPriceDialog';
 import { BundlePriceList } from '../components/BundlePrices';
 import { bundlePrices, productPricing, quotePricing, readBundlePrices, reusableBundles } from '../utils/bundlePricing';
+import { maxServingStock, piecesPerServing, resizePieceServing, weightedServingCost } from '../utils/pieceServing';
 import { dateTime, inRange } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { groupBy, indexBy, matches, sum } from '../utils/calculations';
 
 const kinds = [['addition','Add stock'],['correction','Stock addition (count correction)'],['deduction','Stock deduction'],['waste','Damaged / wasted'],['donation','Donation'],['carryover','Legacy carryover']];
-const historyKinds = [['opening','Initial stock'],['addition','Stock addition'],...kinds.slice(2),['sale','Items sold'],['restore','Void restoration'],['purchase_void','Purchase reversal'],['transfer_in','Transfer received'],['transfer_out','Transfer sent']];
+const historyKinds = [['opening','Initial stock'],['addition','Stock addition'],...kinds.slice(2),['sale','Items sold'],['restore','Void restoration'],['purchase_void','Purchase reversal'],['transfer_in','Transfer received'],['transfer_out','Transfer sent'],['serving_resize','Serving resize']];
 
 const productionCategories = ['food','dessert','desserts','drink','drinks'];
 const drinkCategories = ['drink','drinks'];
@@ -38,12 +39,12 @@ function ProductNameCell({ product }) {
   </div>;
 }
 
-function RecordedProductFields({ production, drinks, batch, price, product, readOnly, bundles }) {
-  const unitCost = product?.stock > 0 && product.stock_value != null ? Number(product.stock_value)/product.stock : product?.cost_per_serving;
+function RecordedProductFields({ production, drinks, batch, price, product, readOnly, bundles, editServing }) {
+  const unitCost = weightedServingCost(product);
   if (production) return <ProductionFields recorded drinks={drinks} previousBatch={batch} initialPrice={price} readOnly={readOnly}
     bundles={bundles} initialCost={unitCost} existingStock={product?.stock} />;
   return <PurchaseFields mode="recorded" previousBatch={batch} initialPrice={price} initialCost={unitCost} initialServing={product?.serving_size}
-    readOnly={readOnly} bundles={bundles} existingStock={product?.stock} />;
+    readOnly={readOnly} bundles={bundles} existingStock={product?.stock} servingProduct={editServing ? product : undefined} />;
 }
 
 export default function ProductsInventory() {
@@ -95,7 +96,9 @@ export default function ProductsInventory() {
       tab === 'Product Master List' ? <ProductMasterList event={selectedEvent} notify={notify} onImported={query.reload} /> : <Load query={query}>{(data) => {
       const products = data.products.filter((product) => isolated ? product.event_id === selectedId : product.event_id == null).map((product) => ({
         ...product, stock:closed && isolated ? product.closing_stock ?? product.stock : product.stock,
-        cost_per_serving:closed && isolated && product.closing_stock > 0 ? Number(product.closing_value)/product.closing_stock : product.cost_per_serving,
+        loose_pieces:closed && isolated ? product.closing_loose_pieces ?? 0 : product.loose_pieces,
+        cost_per_serving:closed && isolated && product.closing_stock > 0 ? weightedServingCost({ ...product,
+          stock:product.closing_stock,stock_value:product.closing_value,loose_pieces:product.closing_loose_pieces }) : product.cost_per_serving,
         stock_value:closed && isolated ? product.closing_value : product.stock_value,
       }));
       const eventMovements = data.movements.filter((row) => selectedEvent ? row.event_id === selectedId : row.event_id == null);
@@ -116,9 +119,16 @@ export default function ProductsInventory() {
       const movementMap = indexBy(data.movements);
       const currentBatches = data.batches.filter((batch) => !batch.reversal_movement_id);
       const previousBatch = currentBatches.find((batch) => movementMap.get(batch.movement_id)?.product_id === purchaseProduct?.id);
+      const purchaseSize = piecesPerServing(purchaseProduct);
+      const restockReference = previousBatch && purchaseSize ? { ...previousBatch,unit:'pieces',units_per_serving:purchaseSize }
+        : previousBatch ?? batchReference(purchaseProduct);
       const selectedProduction = selected && currentBatches.find((batch) => batch.ingredients && (batch.unit === 'cups') === drinks && movementMap.get(batch.movement_id)?.product_id === selected.id);
       const selectedPurchase = selected && currentBatches.find((batch) => !batch.ingredients && movementMap.get(batch.movement_id)?.product_id === selected.id);
-      const recordedBatch = productionCategory ? selectedProduction : selectedPurchase;
+      const selectedPieceSize = piecesPerServing(selected);
+      const recordedProduction = productionCategory && selectedPieceSize == null && !selectedPurchase;
+      const recordedBatch = recordedProduction ? selectedProduction : selectedPurchase;
+      const editServing = data.servingAdjustmentsAvailable && (selectedPieceSize != null
+        || (selected?.configuration?.unit ?? recordedBatch?.unit ?? 'pieces') === 'pieces');
       const editBundles = data.bundlePricingAvailable ? reusableBundles(selected ?? sourceProduct) : undefined;
       const hasBundles = products.some((item) => item.is_active && bundlePrices(item).length);
       const selectedBatch = data.batches.find((batch) => batch.id === dialog?.batchId);
@@ -172,7 +182,8 @@ export default function ProductsInventory() {
         <DataTable rows={visible} empty={t("No matching products")} columns={[
           { key:'product_name', label:'Product', render:(item) => <ProductNameCell product={item} /> },
           { key:'category', label:'Category', render:(item) => categoryName(item.category_id) }, { key:'serving_size', label:'Serving' },
-          { key:'price', label:'Selling price', render:(item) => <>{money(sellingPrice(item))}<BundlePriceList bundles={bundlePrices(item)} /></> }, { key:'stock', label:'Stock', render:(item) => item.stock },
+          { key:'price', label:'Selling price', render:(item) => <>{money(sellingPrice(item))}<BundlePriceList bundles={bundlePrices(item)} /></> },
+          { key:'stock', label:'Stock', render:(item) => <>{item.stock}{item.loose_pieces > 0 && <small className="block muted">{t('{count} loose pieces',{count:number(item.loose_pieces)})}</small>}</> },
           { key:'status', label:'Status', render:(item) => <Status value={!item.is_active ? 'Archived' : !item.stock ? 'Out of stock' : item.stock <= item.low_stock_threshold ? 'Low stock' : 'Active'} /> },
           ...(admin ? [
             { key:'cost',label:'Cost per serving',render:(item) => item.cost_per_serving == null ? '—' : money(item.cost_per_serving) },
@@ -234,17 +245,27 @@ export default function ProductsInventory() {
           <div className="form-grid product-entry-form">
             <Field label={t("Product Name")}><input className="product-entry-main" readOnly value={selected.product_name} /></Field>
             <Field label={t("Category")}><input className="product-entry-main" readOnly value={categoryName(selected.category_id)} /></Field>
-            <RecordedProductFields production={productionCategory} drinks={drinks} batch={recordedBatch} price={selected.price} product={selected} readOnly />
+            <RecordedProductFields production={recordedProduction} drinks={drinks} batch={recordedBatch} price={selected.price} product={selected} readOnly />
             {(selected.adjusted_price != null || bundlePrices(selected).length > 0) && <div className="full">
               <strong>{t('Current selling price')} {money(sellingPrice(selected))}</strong><BundlePriceList bundles={bundlePrices(selected)} />
             </div>}
-            <div className="full"><Details entries={[[ 'Serving',selected.serving_size ],['Current stock',selected.stock],['Low-stock threshold',selected.low_stock_threshold],['Status',selected.is_active ? 'Active' : 'Archived']]} /></div>
+            <div className="full"><Details entries={[[ 'Serving',selected.serving_size ],['Current stock',selected.stock],
+              ...(selected.loose_pieces > 0 ? [['Loose pieces',selected.loose_pieces]] : []),['Low-stock threshold',selected.low_stock_threshold],['Status',selected.is_active ? 'Active' : 'Archived']]} /></div>
           </div>
           {admin && !closed && <div className="form-actions wrap">{stockEvents.length > 0 && <button className="button secondary" onClick={() => { setKind('correction'); setDialog({ mode:'stock', id:selected.id, requestId:crypto.randomUUID() }); }}>{t("Adjust stock")}</button>}<button className="button secondary" onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.is_active ? t("Deactivate product") : t("Restore product")}</button><button className="button secondary" onClick={() => setDialog({ mode:'picture', id:selected.id })}>{selected.image ? t("Change picture") : t("Upload picture")}</button><button className="button primary" onClick={() => editProduct(selected.id)}>{t("Edit product")}</button></div>}
         </Dialog>}
         {dialog?.mode === 'edit' && <FormDialog key={sourceProduct?.id ?? selected?.id ?? 'new'} title={selected ? dialog.newProduction ? t("Add Stock") : t("Edit Product") : t("Add Product")} formClassName="product-entry-form" onClose={close} onSubmit={async (form) => {
           if (dialog.source && !sourceProduct) throw new Error('Select a saved product first.');
           const configuration = editBundles ? { ...(selected ?? sourceProduct)?.configuration, bundle_prices:readBundlePrices(form) } : sourceProduct?.configuration;
+          const requestedSize = Number(form.get('pieces_per_serving'));
+          const previousSize = Number(form.get('previous_piece_serving')) || null;
+          const servingChange = requestedSize > 0 && requestedSize !== previousSize
+            ? { request:dialog.requestId,size:requestedSize,before:previousSize,stock:selected.stock,loose:selected.loose_pieces ?? 0 } : null;
+          if (servingChange) {
+            const next = resizePieceServing({stock:servingChange.stock,loose:servingChange.loose,current:previousSize,next:requestedSize});
+            if (!next) throw new Error('Enter a positive whole number of pieces per serving.');
+            if (next.stock > maxServingStock) throw new Error('The serving change would exceed the supported stock range.');
+          }
           const values = {
             product_name:String(form.get('product_name')).trim(), category_id:form.get('category') || null, description:selected?.description ?? '',
             price:form.get('price'), low_stock_threshold:form.get('threshold') ?? settings?.default_threshold ?? 5, is_active:!selected || form.get('active') === 'true',
@@ -258,7 +279,7 @@ export default function ProductsInventory() {
             if (produced) return storeProducedProduct(values, dialog.requestId, event, form, original, advance);
             const batch = selected ? null : { ...purchaseFrom(form), unit:'pieces', event, advance };
             const servingSize = batch ? `${batch.units_per_serving} ${batch.unit}` : String(form.get('serving') ?? selected?.serving_size ?? '').trim();
-            return storeProduct({ ...values, serving_size:servingSize }, original, dialog.requestId, batch, form.get('image'));
+            return storeProduct({ ...values, serving_size:servingSize, ...(servingChange ? { serving_change:servingChange } : {}) }, original, dialog.requestId, batch, form.get('image'));
           });
           saved(selected ? produced ? 'Product updated and new production batch recorded.' : 'Product updated.' : 'Product and opening purchase recorded.');
         }}>
@@ -271,7 +292,7 @@ export default function ProductsInventory() {
           <Select className="product-entry-main" name="category" label={t("Category")} value={dialog.categoryId ?? selected?.category_id ?? sourceProduct?.category_id ?? ''} onChange={(event) => setDialog({ ...dialog, categoryId:event.target.value })} empty={t("Uncategorized")} options={categories.filter((item) => item.active || item.id === selected?.category_id).map((item) => [item.id,item.name])} />
           {produced ? <ProductionFields key={drinks ? 'cups' : 'servings'} drinks={drinks} previousBatch={selectedProduction ?? purchaseReference} initialPrice={selected?.price ?? sourceProduct?.price} events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated} showEvent={Boolean(selected)} requiresEvent={Boolean(selected?.stock)}
             bundles={editBundles} existingStock={selected?.stock} existingValue={selected?.stock_value} initialCost={selected?.stock > 0 && selected.stock_value != null ? Number(selected.stock_value)/selected.stock : selected?.cost_per_serving} />
-            : selected ? <RecordedProductFields key={productCategory || 'uncategorized'} production={productionCategory} drinks={drinks} batch={recordedBatch} price={selected.price} product={selected} bundles={editBundles} />
+            : selected ? <RecordedProductFields key={productCategory || 'uncategorized'} production={recordedProduction} drinks={drinks} batch={recordedBatch} price={selected.price} product={selected} bundles={editBundles} editServing={editServing} />
               : <PurchaseFields mode="opening" events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated} previousBatch={purchaseReference} initialPrice={sourceProduct?.price} bundles={editBundles} />}
           {selected && productionCategory && <div className="actions wrap full">
             <button className="button secondary" type="button" aria-pressed={Boolean(dialog.newProduction)} onClick={() => setDialog({ ...dialog, newProduction:!dialog.newProduction })}>{produced ? t("Cancel new batch") : t("Record new production batch")}</button>
@@ -296,7 +317,7 @@ export default function ProductsInventory() {
           await adjustStock({ p_request:dialog.requestId, p_product:form.get('product'), p_event:isolated ? selectedId : form.get('event'), p_kind:kind === 'correction' ? 'addition' : kind, p_quantity:Number(form.get('quantity')), p_reason:form.get('reason'), p_from_event:form.get('source') || null });
           saved('Inventory movement recorded.');
         }}><p className="muted full">{selectedEvent?.name ?? t("Shared inventory")}</p><Select label={t("Product")} name="product" required empty={t("Choose a product")} options={productOptions} value={purchaseProduct?.id || ''} onChange={(event) => setDialog({ ...dialog, productId:event.target.value })} /><Select label={t("Adjustment type")} translateOptions options={isolated ? kinds.filter(([key]) => key !== 'carryover') : kinds} value={kind} onChange={(event) => setKind(event.target.value)} />
-          {kind === 'addition' ? <PurchaseFields key={purchaseProduct?.id || 'empty'} events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated || !selectedEvent} initialPrice={purchaseProduct?.price} existingStock={purchaseProduct?.stock} previousBatch={previousBatch ?? batchReference(purchaseProduct)} /> : <>
+          {kind === 'addition' ? <PurchaseFields key={purchaseProduct?.id || 'empty'} events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated || !selectedEvent} initialPrice={purchaseProduct?.price} existingStock={purchaseProduct?.stock} previousBatch={restockReference} /> : <>
           {!isolated && <EventSelect events={stockEvents} empty={t("Choose bazaar")} name="event" defaultValue={selectedEvent?.id || ''} required />}
           <Field label={t("Quantity (servings)")}><input type="number" min="1" step="1" name="quantity" required /></Field>
           {kind === 'carryover' && <Select label={t("Source bazaar")} empty={t("Choose a completed bazaar")} name="source" required options={events.filter((event) => event.status === 'completed').map((event) => [event.id,event.name])} />}

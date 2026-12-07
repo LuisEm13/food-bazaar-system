@@ -246,6 +246,17 @@ try {
   await viewer.page.getByRole('row').filter({hasText:'Bundle buyer'}).getByRole('button',{name:'View',exact:true}).click();
   await viewer.page.getByRole('dialog').getByText('1 × bundle of 2 at ₱40.00',{exact:true}).waitFor();
 
+  product.serving_size = '2 pieces';
+  await viewer.page.goto(app+'/orders/new');
+  await status(viewer.page,'Live');
+  await viewer.page.getByRole('button',{name:'Add Squid Ball',exact:true}).click();
+  product.serving_size = '5 pieces';
+  broadcast('realtime:kkc-bazaar','catalog');
+  await viewer.page.getByText('New serving size: 5 pieces',{exact:true}).waitFor();
+  assert.equal(await completeOrder.isDisabled(),true);
+  await confirmTotal.click();
+  assert.equal(await completeOrder.isEnabled(),true);
+
   const manager = await session('admin');
   await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/')));
   await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));

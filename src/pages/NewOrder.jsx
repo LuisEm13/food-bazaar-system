@@ -19,6 +19,7 @@ import { money } from '../utils/formatCurrency';
 
 const emptyMenu = { products:[],categories:[] };
 const emptyCustomers = [];
+const productQuote = (product) => ({ ...productPricing(product), servingSize:product?.serving_size ?? null });
 
 export default function NewOrder() {
   useLanguage();
@@ -65,13 +66,14 @@ function OrderDesk({ data, customers, reload, dataReady }) {
   const lines = useMemo(() => Object.entries(cart).map(([id, { input, quoted }]) => {
     const quantity = Number(input);
     const product = productIndex.get(id);
-    const pricing = busy || submittedId ? quoted : productPricing(product);
+    const pricing = busy || submittedId ? quoted : productQuote(product);
     const validCount = Number.isInteger(quantity) && quantity > 0 && quantity <= 999999999;
     const invalid = !validCount || !product?.is_active || quantity > product.stock;
-    const changed = !samePricing(pricing,quoted);
+    const changedSize = pricing.servingSize !== quoted.servingSize;
+    const changedPrice = !samePricing(pricing,quoted);
     const breakdown = validCount ? quotePricing(quantity,pricing) : null;
-    const previousTotal = validCount && changed ? quotePricing(quantity,quoted).subtotal : null;
-    return { id, input, quantity, product, pricing, changed, invalid, breakdown, previousTotal, subtotal:cents(breakdown?.subtotal) };
+    const previousTotal = validCount && changedPrice ? quotePricing(quantity,quoted).subtotal : null;
+    return { id, input, quantity, product, pricing, changed:changedSize || changedPrice, changedSize, invalid, breakdown, previousTotal, subtotal:cents(breakdown?.subtotal) };
   }),[cart,productIndex,busy,submittedId]);
   const total = lines.reduce((value, line) => value + line.subtotal, 0);
   const amountReceived = paidInput ?? (paymentMode === 'paid' ? amount(total).toFixed(2) : '');
@@ -88,7 +90,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
       const next = update(old[id]?.input);
       const updated = { ...old };
       if (next === null) delete updated[id];
-      else updated[id] = { input:next, quoted:old[id]?.quoted ?? productPricing(productIndex.get(id)) };
+      else updated[id] = { input:next, quoted:old[id]?.quoted ?? productQuote(productIndex.get(id)) };
       return updated;
     });
   }
@@ -126,6 +128,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
       const id = submittedId || await createOrder({
         p_request: request, p_items: lines.map(({ id, quantity, pricing, breakdown }) => ({
           id, quantity, unit_price:pricing.regular,
+          ...(pricing.servingSize != null ? { serving_size:pricing.servingSize } : {}),
           ...(pricing.bundles.length ? { bundle_prices:pricing.bundles,subtotal:breakdown.subtotal } : {}),
         })),
         p_event: active.id, p_customer: existingCustomer,
@@ -149,10 +152,11 @@ function OrderDesk({ data, customers, reload, dataReady }) {
     <Panel className="cart-panel" title={t("Order cart")} action={<button type="button" className="text-button" onClick={clearCart} disabled={!lines.length || frozen}>{t("Clear cart")}</button>}>
       <form key={request} onSubmit={checkout} autoComplete="off">
         <fieldset disabled={frozen} className="pos-fieldset">
-        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, pricing, breakdown, previousTotal, subtotal, invalid }) => {
+        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, pricing, changedSize, breakdown, previousTotal, subtotal, invalid }) => {
           const name = product?.product_name || 'Unavailable product';
           return <li key={id}>
             <div><strong>{name}</strong><small>{money(pricing.regular)}{t(" per serving")}</small>
+              {!frozen && changedSize && <small>{t('New serving size: {size}',{size:pricing.servingSize || '—'})}</small>}
               {!frozen && previousTotal != null && <small>{t("Previous subtotal")} {money(previousTotal)}</small>}</div>
             <div className="quantity">
               <button type="button" className="icon-button" aria-label={t("Decrease quantity for ") + name} onClick={() => quantity(id, -1)}><Minus size={14} /></button>
@@ -178,7 +182,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
         })}</ul> : <EmptyState title={t("Your cart is empty")}>{t("Add a product to start an order.")}</EmptyState>}
         <div className="cart-total"><span>{t("Grand total")}</span><strong>{money(amount(total))}</strong></div>
         {!frozen && priceReviewRequired && <div className="notice wrap" role="status">
-          <span>{t("Product prices changed. Confirm the updated order total before checkout.")}</span>
+          <span>{t(lines.some((line) => line.changedSize) ? 'A serving size changed. Review the updated order before checkout.' : 'Product prices changed. Confirm the updated order total before checkout.')}</span>
           <button type="button" className="button secondary" onClick={acceptPrices} disabled={rejectedCatalog === data}>{t("Confirm updated total")}</button>
         </div>}
         <fieldset className="pos-fieldset"><legend>Customer</legend>

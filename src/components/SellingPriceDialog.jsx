@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { adjustProductPricing, adjustSellingPrice, sellingPrice } from '../services/productService';
 import { bundlePrices, readBundlePrices } from '../utils/bundlePricing';
 import { money, number } from '../utils/formatCurrency';
+import { weightedServingCost } from '../utils/pieceServing';
 import { BundlePricingFields } from './BundlePricing';
 import { Details, Field, FormDialog } from './Ui';
 
@@ -14,12 +15,10 @@ export default function SellingPriceDialog({ product, bundlePricingAvailable, on
   const [input, setInput] = useState(() => bundlePricingAvailable ? String(current) : '');
   const [confirmed, setConfirmed] = useState(false);
   const stock = Number(product.stock);
-  const poolCost = stock > 0 && product.stock_value != null ? Number(product.stock_value) : null;
-  const unitCost = poolCost != null ? poolCost / stock : product.cost_per_serving;
+  const unitCost = weightedServingCost(product);
   const price = Number(input);
   const valid = input !== '' && Number.isFinite(price) && price >= 0 && price <= 999999999999.99;
-  const belowCost = valid && price !== Number(expected) && unitCost != null && (poolCost != null
-    ? Math.round(price * 100) * stock < Math.round(poolCost * 100) : price < unitCost);
+  const belowCost = valid && price !== Number(expected) && unitCost != null && price < unitCost;
   return <FormDialog title={t("Adjust Selling Price")} onClose={onClose} submit={t("Update Price")} onSubmit={async (form) => {
     if (belowCost && !confirmed) throw new Error('Confirm the below-cost selling price before updating it.');
     const values = { p_event:product.event_id,p_product:product.id,p_expected_price:expected,
@@ -41,7 +40,7 @@ export default function SellingPriceDialog({ product, bundlePricingAvailable, on
     {valid && <div className="full"><Details entries={[
       ['Profit or loss per serving',unitCost == null ? 'Unavailable' : money(price-unitCost)],
       ['Potential revenue from remaining inventory',money(price*stock)],
-      ['Potential profit or loss from remaining inventory',stock === 0 ? money(0) : unitCost == null ? 'Unavailable' : money(price*stock-(poolCost ?? unitCost*stock))],
+      ['Potential profit or loss from remaining inventory',stock === 0 ? money(0) : unitCost == null ? 'Unavailable' : money((price-unitCost)*stock)],
     ]} /></div>}
     {belowCost && <div className="full"><p className="notice error">{t("The new selling price is below the current cost.")}</p>
       <label className="configuration-choice"><input type="checkbox" checked={confirmed} required onChange={(event) => setConfirmed(event.target.checked)} />{t(" Confirm below-cost price")}</label>

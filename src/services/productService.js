@@ -1,31 +1,36 @@
 import { rows, rpc, save, signedImage, withImages } from './api';
+import { piecesPerServing } from '../utils/pieceServing';
 const productFields = 'id:id::text,product_name,price,stock,created_at,category_id,description,image_path,serving_size,low_stock_threshold,is_active,updated_at,event_id,template_id,configuration,closing_stock';
 export const sellingPrice = (product) => product?.adjusted_price ?? product?.price;
 export const adjustSellingPrice = (values) => rpc('adjust_bazaar_selling_price',values);
 export const adjustProductPricing = (values) => rpc('adjust_bazaar_product_pricing',values);
 export const listCategories = () => rows('categories');
-export async function readProductRows(fields, options) {
-  try {
-    return { products:await rows('products', fields + ',adjusted_price,adjusted_bundle_prices','created_at',options), priceAdjustmentsAvailable:true, bundlePricingAvailable:true };
-  } catch (problem) {
-    const { code, message } = problem.cause ?? {};
-    if (code !== '42703' && code !== 'PGRST204') throw problem;
-    if (message?.includes('adjusted_bundle_prices')) {
-      return { products:await rows('products', fields + ',adjusted_price','created_at',options), priceAdjustmentsAvailable:true, bundlePricingAvailable:false };
+export async function readProductRows(fields, options, includeServing = false) {
+  let optional = ['adjusted_price','adjusted_bundle_prices',...(includeServing ? ['closing_loose_pieces','loose_pieces'] : [])];
+  for (;;) {
+    try {
+      const products = await rows('products',[fields,...optional].join(','),'created_at',options);
+      return { products, priceAdjustmentsAvailable:optional.includes('adjusted_price'),
+        bundlePricingAvailable:optional.includes('adjusted_bundle_prices'), servingAdjustmentsAvailable:optional.includes('loose_pieces') };
+    } catch (problem) {
+      const { code, message } = problem.cause ?? {};
+      const missing = optional.find((column) => message?.includes(column));
+      if (!missing || (code !== '42703' && code !== 'PGRST204')) throw problem;
+      const missingColumns = missing.endsWith('loose_pieces') ? ['loose_pieces','closing_loose_pieces']
+        : missing === 'adjusted_price' ? ['adjusted_price','adjusted_bundle_prices'] : [missing];
+      optional = optional.filter((column) => !missingColumns.includes(column));
     }
-    if (!message?.includes('adjusted_price')) throw problem;
-    return { products:await rows('products', fields,'created_at',options), priceAdjustmentsAvailable:false, bundlePricingAvailable:false };
   }
 }
 
 export async function catalog({ event, signal, pictures } = {}) {
   const filter = event ? (query) => event.inventory_isolated ? query.eq('event_id',event.id) : query.is('event_id',null) : undefined;
-  const [{ products, priceAdjustmentsAvailable, bundlePricingAvailable }, categories] = await Promise.all([readProductRows(productFields,{ filter,signal }), listCategories()]);
+  const [{ products, ...capabilities }, categories] = await Promise.all([readProductRows(productFields,{ filter,signal },true), listCategories()]);
   const lineup = await Promise.all(products.map(async (product) => ({
     ...product,
     image: !pictures || pictures(product) ? await signedImage('bazaar-product-images', product.image_path).catch(() => null) : null
   })));
-  return { products:lineup, categories, priceAdjustmentsAvailable, bundlePricingAvailable };
+  return { products:lineup, categories, ...capabilities };
 }
 export const productCosts = () => rpc('bazaar_product_costs');
 export const inventoryValues = () => rpc('bazaar_inventory_values');
@@ -47,8 +52,10 @@ export function templateValues(product, templateId = product.template_id) {
 
 export function batchReference(product) {
   const config = product?.configuration;
-  if (!config || !Object.keys(config).length) return null;
-  return { ...config, ingredients:config.ingredients?.map((item) => ({ name:item.name, cost:item.reference_cost })) };
+  const size = piecesPerServing(product);
+  if (!size && (!config || !Object.keys(config).length)) return null;
+  return { ...config, ingredients:config?.ingredients?.map((item) => ({ name:item.name, cost:item.reference_cost })),
+    ...(size ? { unit:'pieces',units_per_serving:size } : {}) };
 }
 export const saveProductPicture = (productId, file) =>
   withImages('bazaar-product-images', { image_path:file }, ({ image_path }) => rpc('set_bazaar_product_picture', {

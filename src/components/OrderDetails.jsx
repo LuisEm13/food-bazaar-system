@@ -5,6 +5,7 @@ import { Dialog } from './ConfirmDialog';
 import { Details, FormDialog, Field, Select, Status } from './Ui';
 import DataTable from './DataTable';
 import Receipt from './Receipt';
+import { BundleBreakdown } from './BundlePrices';
 import PaymentDialog from './PaymentDialog';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
@@ -43,7 +44,9 @@ export function OrderDetails({ sale, payments, customers, recorders, onClose, on
       ['Status', <Status value={labelFor(sale.status)} />], ['Notes', sale.notes || '—'], ...(sale.voided_at ? [['Void reason', sale.void_reason]] : [])
     ]} />
     <h3 className="section-label">{t("Order items")}</h3><DataTable rows={sale.sale_items} columns={[
-      { key: 'product_name', label: 'Product' }, { key: 'serving_size', label: 'Serving' }, { key: 'quantity', label: 'Quantity' }, { key: 'unit_price', label: 'Unit price', render: (item) => money(item.unit_price) }, { key: 'subtotal', label: 'Subtotal', render: (item) => money(item.subtotal) },
+      { key: 'product_name', label: 'Product' }, { key: 'serving_size', label: 'Serving' }, { key: 'quantity', label: 'Quantity' },
+      { key: 'unit_price', label: 'Pricing', render: (item) => item.pricing_snapshot ? <BundleBreakdown pricing={item.pricing_snapshot} /> : money(item.unit_price) },
+      { key: 'subtotal', label: 'Subtotal', render: (item) => money(item.subtotal) },
     ]} />
     <h3 className="section-label">{t("Payment history")}</h3><DataTable rows={pay} empty={t("No payments recorded")} columns={[
       { key: 'paid_at', label: 'Date', render: (item) => dateTime(item.paid_at) }, { key: 'method', label: 'Method' }, { key: 'amount', label: 'Amount', render: (item) => money(item.amount) }, { key: 'reference', label: 'Reference' }, { key: 'print', label: 'Receipt', render: (item) => <button className="text-button" onClick={() => { setPayment(item); setView('receipt'); }}>{t("View receipt")}</button> }

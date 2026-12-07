@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field } from './Ui';
 import PurchaseFunding from './AdvanceFields';
+import { BundlePricingFields } from './BundlePricing';
 import { cents } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
 
 const newIngredient = () => ({ id:crypto.randomUUID(), name:'', cost:'' });
 const amountLimit = '999999999999.99';
 
-export default function ProductionFields({ drinks, previousBatch, initialPrice, recorded = false, readOnly = false, events = [], eventId, showEvent, requiresEvent, lockedEvent = false }) {
+export default function ProductionFields({ drinks, previousBatch, initialPrice, recorded = false, readOnly = false, events = [], eventId, showEvent, requiresEvent, lockedEvent = false, bundles, existingStock = 0, existingValue, initialCost }) {
   useLanguage();
   const [ingredients, setIngredients] = useState(() => previousBatch?.ingredients?.length
     ? previousBatch.ingredients.map(({ name, cost }) => ({ ...newIngredient(), name, cost:recorded ? cost ?? '' : '', reference:cost }))
@@ -23,6 +24,10 @@ export default function ProductionFields({ drinks, previousBatch, initialPrice, 
   const total = (ingredientTotal + cents(additional)) / 100;
   const sales = hasYield && price !== '' ? cents(price) * produced / 100 : null;
   const cost = hasYield ? total / produced : null;
+  const available = existingStock + (recorded || !hasYield ? 0 : produced);
+  const inventoryCost = existingValue ?? (initialCost == null ? null : existingStock * initialCost);
+  const weightedCost = recorded ? initialCost : cost == null ? initialCost
+    : available > 0 ? ((inventoryCost ?? 0) + total) / available : null;
   const profit = sales === null ? null : sales - total;
   const display = (value) => value === null ? '—' : money(value);
   const results = [
@@ -51,7 +56,9 @@ export default function ProductionFields({ drinks, previousBatch, initialPrice, 
     </fieldset>
     <Field label={drinks ? t("Total cups produced") : t("Total servings produced")}><input className="purchase-number" name="production_quantity" type="number" min="1" max="2147483647" step="1" value={quantity} readOnly={recorded} required={!recorded} onChange={(event) => setQuantity(event.target.value)} /></Field>
     {drinks && <Field label={t("Cup size (oz)")}><input className="purchase-number" name="cup_size" type="number" min="0.01" max="999.99" step="0.01" defaultValue={previousBatch?.cup_size_oz ?? ''} readOnly={recorded} required={!recorded} /></Field>}
-    <Field label={drinks ? t("Selling price per cup (₱)") : t("Selling price per serving (₱)")}><input className="purchase-number" name="price" type="number" min="0" max={amountLimit} step="0.01" value={price} readOnly={readOnly} required={!readOnly} onChange={(event) => setPrice(event.target.value)} /></Field>
+    <Field label={bundles ? t('Regular price (₱)') : drinks ? t("Selling price per cup (₱)") : t("Selling price per serving (₱)")}><input className="purchase-number" name="price" type="number" min="0" max={amountLimit} step="0.01" value={price} readOnly={readOnly} required={!readOnly} onChange={(event) => setPrice(event.target.value)} /></Field>
+    {bundles && !readOnly && <BundlePricingFields rules={bundles} regular={price} stock={available} unitCost={weightedCost}
+      priorUnitCost={initialCost} confirmUnchanged={!recorded && !existingStock} />}
     <Field label={t("Additional costs (₱)")}><input className="purchase-number" name="production_cost" type="number" min="0" max={amountLimit} step="0.01" value={additional} readOnly={recorded} onChange={(event) => setAdditional(event.target.value)} /></Field>
     <section className="full purchase-summary" aria-label={t("Automatic Computation")}>
       <h3>{t("Automatic Computation")}</h3>

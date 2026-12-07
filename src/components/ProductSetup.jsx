@@ -8,7 +8,10 @@ import { useData } from '../hooks/useData';
 import { day } from '../utils/formatDate';
 import { matches } from '../utils/calculations';
 import { money } from '../utils/formatCurrency';
+import { readBundlePrices, reusableBundles } from '../utils/bundlePricing';
 import { Field, FormDialog, Load, Panel, SearchField, Select, Status } from './Ui';
+import { BundlePricingFields } from './BundlePricing';
+import { BundlePriceList } from './BundlePrices';
 import DataTable from './DataTable';
 
 const choices = [
@@ -54,13 +57,17 @@ function ProductPicker({ products, defaultIds, categories }) {
   return <section className="full product-picker">
     <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Find products")} /><button type="button" className="button secondary" onClick={() => setSelected((current) => ({ ...Object.fromEntries(visible.map((item) => [item.id,item])), ...current }))}>{t("Select all shown")}</button></div>
     <p className="muted">{Object.keys(selected).length}{t(" selected. Stock and expenses start at zero.")}</p>
-    {visible.map((item) => {
+    {products.filter((item) => selected[item.id] || matches(search,item.product_name)).map((item) => {
       const draft = selected[item.id];
-      return <div key={item.id} className="configuration-option">
+      const shown = matches(search,item.product_name);
+      return <div key={item.id} className="configuration-option" hidden={!shown}>
         <label className="configuration-choice"><input type="checkbox" checked={Boolean(draft)} onChange={(event) => event.target.checked ? add(item) : remove(item.id)} /> {draft?.product_name ?? item.product_name}</label>
-        {draft && <details><summary>{t("Edit configuration")}</summary><div className="form-grid">
+        {draft && <details onInvalidCapture={(event) => {
+          setSearch(''); event.currentTarget.open = true;
+        }}><summary>{t("Edit configuration")}</summary><div className="form-grid">
           <Field label={t("Product name")}><input value={draft.product_name} required maxLength={160} onChange={(event) => update(draft,{ product_name:event.target.value })} /></Field>
           <Field label={t("Selling price (₱)")}><input type="number" min="0" max="999999999999.99" step="0.01" value={draft.price} required onChange={(event) => update(draft,{ price:event.target.value })} /></Field>
+          <BundlePricingFields rules={reusableBundles(draft)} regular={draft.price} prefix={`lineup_${item.id}`} configurationOnly />
           <Select label={t("Category")} value={draft.category_id ?? ''} empty={t("Uncategorized")} options={categories.filter((category) => category.active || category.id === draft.category_id).map((category) => [category.id,category.name])} onChange={(event) => update(draft,{ category_id:event.target.value })} />
           <Field label={t("Serving size")}><input value={draft.serving_size ?? ''} maxLength={80} onChange={(event) => update(draft,{ serving_size:event.target.value })} /></Field>
           <ConfigurationFields value={draft.configuration ?? {}} onChange={(configuration) => update(draft,{ configuration })} />
@@ -68,7 +75,7 @@ function ProductPicker({ products, defaultIds, categories }) {
       </div>;
     })}
     {!visible.length && <p className="muted">{t("No matching saved products.")}</p>}
-    <input type="hidden" name="lineup" value={JSON.stringify(Object.values(selected).map((item) => templateValues(item)))} />
+    <input type="hidden" name="lineup" value={JSON.stringify(Object.values(selected).map((item) => ({ id:item.id, ...templateValues(item) })))} />
   </section>;
 }
 
@@ -96,7 +103,9 @@ function ProductSetup({ events, date, source, onSource, importOnly, sourceEventI
 }
 
 function readLineup(form) {
-  return JSON.parse(form.get('lineup') || '[]');
+  return JSON.parse(form.get('lineup') || '[]').map(({ id,...values }) => ({ ...values, configuration:{
+    ...values.configuration, bundle_prices:readBundlePrices(form,`lineup_${id}`),
+  } }));
 }
 
 export function CreateBazaarDialog({ events, requestId, sourceEventId, onClose, onSaved }) {
@@ -134,10 +143,11 @@ async function gallery() {
 function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
   useLanguage();
   const [configuration,setConfiguration] = useState(record?.configuration ?? {});
+  const [price,setPrice] = useState(record?.price ?? '');
   return <FormDialog title={duplicate ? t("Duplicate template") : record ? t("Edit template") : t("Add product template")} onClose={onClose} formClassName="template-editor-form" onSubmit={async (form) => {
     const values = {
       product_name:String(form.get('product_name')).trim(), category_id:form.get('category') || null,
-      price:form.get('price'), configuration,
+      price:form.get('price'), configuration:{ ...configuration,bundle_prices:readBundlePrices(form) },
       serving_size:configuration.unit === 'cups' && configuration.cup_size_oz ? configuration.cup_size_oz + ' oz cup'
         : configuration.units_per_serving ? configuration.units_per_serving + ' pieces' : null,
       is_default:form.has('default'), image_path:record?.image_path ?? null,
@@ -147,7 +157,8 @@ function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
   }}>
     <Field label={t("Product name")}><input name="product_name" maxLength={160} required defaultValue={record?.product_name} /></Field>
     <Select label={t("Category")} name="category" empty={t("Uncategorized")} defaultValue={record?.category_id ?? ''} options={categories.filter((item) => item.active || item.id === record?.category_id).map((item) => [item.id,item.name])} />
-    <Field label={t("Default selling price (₱)")}><input name="price" required type="number" min="0" max="999999999999.99" step="0.01" defaultValue={record?.price} /></Field>
+    <Field label={t("Default selling price (₱)")}><input name="price" required type="number" min="0" max="999999999999.99" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} /></Field>
+    <BundlePricingFields rules={reusableBundles(record)} regular={price} configurationOnly />
     <Field label={t("Product picture (optional)")}><input type="file" name="image" accept="image/png,image/jpeg,image/webp" /></Field>
     <ConfigurationFields value={configuration} onChange={setConfiguration} />
     <label className="full configuration-choice"><input type="checkbox" name="default" defaultChecked={!duplicate && record?.is_default} />{t(" Default product")}</label>
@@ -169,7 +180,7 @@ export function ProductMasterList({ event, notify, onImported }) {
     <Load query={query}>{({ templates,categories }) => <>
       <DataTable rows={templates.filter((item) => matches(search,item.product_name) && (archived || !item.archived))} empty={t("No reusable products yet")} columns={[
         { key:'product_name', label:'Product', render:(item) => <div className="table-product">{item.image && <img src={item.image} alt="" loading="lazy" />}<strong>{item.product_name}</strong></div> },
-        { key:'price', label:'Default price', render:(item) => money(item.price) },
+        { key:'price', label:'Default price', render:(item) => <>{money(item.price)}<BundlePriceList bundles={reusableBundles(item)} /></> },
         { key:'status', label:'Status', render:(item) => <Status value={item.archived ? 'Archived' : item.is_default ? 'Default' : 'Active'} /> },
         { key:'actions', label:'Actions', render:(item) => <div className="table-actions">
           <button className="text-button" onClick={() => setDialog({ mode:'edit', item })}>{t("Edit")}</button>

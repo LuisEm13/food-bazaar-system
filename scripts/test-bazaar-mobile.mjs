@@ -35,7 +35,7 @@ const products = [
   product('2',upcoming,'Upcoming Hotdog',5),product('3',complete,'Archived Cup',7),product('4',active,'Pending product'),
 ];
 const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
-const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6 } }];
+const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6,bundle_prices:[{quantity:2,price:40}] } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
 const extraBudgets = [];
 const shareFixture = (event_id,expense_id,product_id,product_name,finalized_at = null) => ({
@@ -415,12 +415,17 @@ async function testBazaar() {
   await visible(modal.getByLabel('Product name',{exact:true}).first());
   await modal.getByRole('radio',{name:'Use Default Products',exact:true}).click();
   await visible(modal.getByText('Default Hotdog',{exact:true}));
+  await modal.getByText('Edit configuration',{exact:true}).click();
+  assert.equal(await modal.getByLabel('Bundle price (₱)').inputValue(),'40');
+  await modal.getByLabel('Bundle price (₱)').fill('39');
+  await modal.getByPlaceholder('Find products').fill('Hidden for final review');
   await modal.getByRole('button',{name:'Create Bazaar',exact:true}).click();
   await modal.waitFor({state:'hidden'});
   const created = calls.find((call) => call.action === 'create_date_bazaar').input;
   assert.equal(created.p_date,'2026-12-20');
   assert.equal(created.p_products[0].product_name,'Default Hotdog');
   assert.equal(created.p_products[0].stock,undefined);
+  assert.deepEqual(created.p_products[0].configuration.bundle_prices,[{quantity:2,price:39}]);
   await noPageOverflow();
 
   await page.goto(app+'/products');
@@ -434,7 +439,22 @@ async function testBazaar() {
   await modal.getByLabel('Pieces per Pack').fill('50');
   await modal.getByLabel('Pieces per Serving').fill('6');
   await modal.getByLabel('Total Purchase Cost').fill('240');
-  await modal.getByLabel('Selling Price').fill('30');
+  await modal.getByLabel('Regular price (₱)').fill('30');
+  const enableBundles = modal.getByRole('checkbox',{name:'Enable bundle pricing'});
+  const bundleQuantity = modal.getByLabel('Quantity per bundle');
+  const bundlePrice = modal.getByLabel('Bundle price (₱)');
+  await enableBundles.check();
+  await bundleQuantity.fill('2');
+  await bundlePrice.fill('50');
+  await modal.getByRole('button',{name:'Add bundle',exact:true}).click();
+  await bundleQuantity.nth(1).fill('2');
+  await bundlePrice.nth(1).fill('45');
+  await visible(modal.getByText('Each bundle quantity must be unique.',{exact:true}));
+  await modal.getByRole('button',{name:'Remove bundle 2'}).click();
+  await modal.getByRole('button',{name:'Add bundle',exact:true}).click();
+  await bundleQuantity.nth(1).fill('3');
+  await bundlePrice.nth(1).fill('70');
+  await visible(modal.getByText('Estimated with bundle pricing',{exact:true}));
   await visible(modal.getByText('100 pcs',{exact:true}));
   await visible(modal.getByText(/4 leftover pieces/));
   assert.equal(await modal.locator('input[name="purchase_event"]').inputValue(),active);
@@ -463,7 +483,9 @@ async function testBazaar() {
   sharingMigrationPending = false;
   await modal.getByRole('button',{name:'Save',exact:true}).click();
   await modal.waitFor({state:'hidden'});
-  assert.equal(calls.find(({action,input}) => action === 'save_bazaar_catalog_product' && input.p_batch?.advance).input.p_batch.advance.profit_share_percentage,'30');
+  const savedPack = calls.find(({action,input}) => action === 'save_bazaar_catalog_product' && input.p_batch?.advance).input;
+  assert.equal(savedPack.p_batch.advance.profit_share_percentage,'30');
+  assert.deepEqual(savedPack.p_values.configuration.bundle_prices,[{quantity:2,price:50},{quantity:3,price:70}]);
   await page.getByRole('button',{name:'Add product',exact:true}).click();
   modal = page.getByRole('dialog');
   await modal.getByLabel('Product Name',{exact:true}).fill('Fixture Mango');
@@ -472,8 +494,11 @@ async function testBazaar() {
   await modal.getByLabel('Ingredient 1 cost').fill('60');
   await modal.getByLabel('Total cups produced').fill('10');
   await modal.getByLabel('Cup size').fill('12');
-  await modal.getByLabel('Selling price per cup').fill('35');
+  await modal.getByLabel('Regular price (₱)').fill('35');
   await modal.getByLabel('Additional costs').fill('10');
+  await enableBundles.check();
+  await bundleQuantity.fill('3');
+  await bundlePrice.fill('90');
   await visible(modal.getByText('₱7.00',{exact:true}));
   await assertCompactControl(saveTemplate);
   assert.equal(await percentage.count(),0);
@@ -486,7 +511,9 @@ async function testBazaar() {
   await modal.locator('[name="confirm_product_share"]').check();
   await modal.getByRole('button',{name:'Save',exact:true}).click();
   await modal.waitFor({state:'hidden'});
-  assert.equal(calls.find(({action}) => action === 'save_bazaar_produced_product').input.p_advance.profit_share_percentage,'50');
+  const savedProduction = calls.find(({action}) => action === 'save_bazaar_produced_product').input;
+  assert.equal(savedProduction.p_advance.profit_share_percentage,'50');
+  assert.deepEqual(savedProduction.p_values.configuration.bundle_prices,[{quantity:3,price:90}]);
   await page.getByRole('row',{name:/French Fries/}).getByRole('button',{name:'Edit',exact:true}).click();
   const updateTemplate = modal.getByRole('checkbox',{name:'Update Product Master Template'});
   await assertCompactControl(updateTemplate);

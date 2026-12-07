@@ -41,7 +41,16 @@ function Results({ data, completed }) {
       ['Products with Gross Losses',summaryComplete ? number(lossCount) : 'Unavailable'],
     ]} />
     <DataTable rows={rows} empty={t("No product activity was recorded for this bazaar")} columns={[
-      { key:'product_name',label:'Product',render:(row) => <div className="table-product">{row.image ? <img src={row.image} alt="" loading="lazy" /> : <Utensils size={18} />}<strong>{row.product_name}</strong></div> },
+      { key:'product_name',label:'Product',render:(row) => <><div className="table-product">{row.image ? <img src={row.image} alt="" loading="lazy" /> : <Utensils size={18} />}<strong>{row.product_name}</strong></div>
+        {row.price_breakdown?.length > 0 && <details className="pricing-history"><summary>{t('Recorded selling prices')}</summary>
+          <p>{t('Regular units sold')} <strong>{units(row.regular_units_sold)}</strong> · {t('Units sold in bundles')} <strong>{units(row.bundle_units_sold)}</strong></p>
+          <ul>{row.price_breakdown.map(({ quantity,price,count }) => <li key={`${quantity}-${price}`}>
+            {quantity === 1 ? t('{count} regular × {price}',{ count,price:money(price) }) : t('{count} × bundle of {quantity} at {price}',{ count,quantity,price:money(price) })}
+            {' = '}{cash(amount(cents(price)*count))}
+          </li>)}</ul>
+          <small className="muted">{t('Checkout prices before refunds')}</small>
+        </details>}
+      </> },
       { key:'prepared',label:'Prepared / received',render:(row) => units(row.prepared) },
       { key:'units_sold',label:'Units sold',render:(row) => units(row.units_sold) },
       { key:'remaining',label:completed ? 'Remaining at close' : 'Remaining inventory',render:(row) => <>{units(row.remaining)}{row.remaining_value != null && <small className="block">{money(row.remaining_value)}</small>}</> },

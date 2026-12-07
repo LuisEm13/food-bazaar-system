@@ -12,6 +12,8 @@ import { Dialog } from '../components/ConfirmDialog';
 import CustomerName from '../components/CustomerName';
 import EmptyState from '../components/EmptyState';
 import Receipt from '../components/Receipt';
+import { BundleBreakdown, BundlePriceList } from '../components/BundlePrices';
+import { bundlePrices, productPricing, quotePricing, samePricing } from '../utils/bundlePricing';
 import { amount, cents, indexBy, matches, methods, normalizedName, orderNumber } from '../utils/calculations';
 import { money } from '../utils/formatCurrency';
 
@@ -60,22 +62,24 @@ function OrderDesk({ data, customers, reload, dataReady }) {
   const productIndex = useMemo(() => indexBy(catalogProducts),[catalogProducts]);
   const categoryIndex = useMemo(() => indexBy(data.categories),[data.categories]);
   const products = useMemo(() => catalogProducts.filter((product) => product.is_active && product.stock > 0),[catalogProducts]);
-  const lines = Object.entries(cart).map(([id, { input, quotedPrice }]) => {
+  const lines = useMemo(() => Object.entries(cart).map(([id, { input, quoted }]) => {
     const quantity = Number(input);
     const product = productIndex.get(id);
-    const validCount = Number.isSafeInteger(quantity) && quantity > 0;
-    const price = busy || submittedId ? quotedPrice : cents(sellingPrice(product));
-    return { id, input, quantity, product, price, quotedPrice,
-      subtotal:validCount ? price * quantity : 0,
-      invalid:!validCount || !product?.is_active || quantity > product.stock };
-  });
+    const pricing = busy || submittedId ? quoted : productPricing(product);
+    const validCount = Number.isInteger(quantity) && quantity > 0 && quantity <= 999999999;
+    const invalid = !validCount || !product?.is_active || quantity > product.stock;
+    const changed = !samePricing(pricing,quoted);
+    const breakdown = validCount ? quotePricing(quantity,pricing) : null;
+    const previousTotal = validCount && changed ? quotePricing(quantity,quoted).subtotal : null;
+    return { id, input, quantity, product, pricing, changed, invalid, breakdown, previousTotal, subtotal:cents(breakdown?.subtotal) };
+  }),[cart,productIndex,busy,submittedId]);
   const total = lines.reduce((value, line) => value + line.subtotal, 0);
   const amountReceived = paidInput ?? (paymentMode === 'paid' ? amount(total).toFixed(2) : '');
   const tendered = paymentMode === 'unpaid' ? 0 : cents(amountReceived);
   const applied = paymentMode === 'paid' ? total : tendered;
   const change = Math.max(0, tendered - applied);
   const invalidStock = lines.some((line) => line.invalid);
-  const priceReviewRequired = lines.some((line) => line.product && line.price !== line.quotedPrice) || Boolean(rejectedCatalog && lines.length);
+  const priceReviewRequired = lines.some((line) => line.product && line.changed) || Boolean(rejectedCatalog && lines.length);
   const invalidPayment = paymentMode === 'paid' ? tendered < total || (method === 'GCash' && tendered !== total) : paymentMode === 'partial' ? tendered <= 0 || tendered >= total : false;
   const frozen = busy || !!submittedId;
   const visible = products.filter((product) => (!category || category === product.category_id) && matches(search, product.product_name, product.description));
@@ -84,7 +88,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
       const next = update(old[id]?.input);
       const updated = { ...old };
       if (next === null) delete updated[id];
-      else updated[id] = { input:next, quotedPrice:old[id]?.quotedPrice ?? cents(sellingPrice(catalogProducts.find((item) => item.id === id))) };
+      else updated[id] = { input:next, quoted:old[id]?.quoted ?? productPricing(productIndex.get(id)) };
       return updated;
     });
   }
@@ -96,7 +100,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
     });
   }
   function acceptPrices() {
-    setCart(Object.fromEntries(lines.map(({ id,input,price }) => [id,{ input,quotedPrice:price }])));
+    setCart(Object.fromEntries(lines.map(({ id,input,pricing }) => [id,{ input,quoted:pricing }])));
     setRejectedCatalog(null);
     setError('');
   }
@@ -120,7 +124,10 @@ function OrderDesk({ data, customers, reload, dataReady }) {
     lock.current = true; setBusy(true); setError('');
     try {
       const id = submittedId || await createOrder({
-        p_request: request, p_items: lines.map(({ id, quantity, price }) => ({ id, quantity, unit_price: amount(price) })),
+        p_request: request, p_items: lines.map(({ id, quantity, pricing, breakdown }) => ({
+          id, quantity, unit_price:pricing.regular,
+          ...(pricing.bundles.length ? { bundle_prices:pricing.bundles,subtotal:breakdown.subtotal } : {}),
+        })),
         p_event: active.id, p_customer: existingCustomer,
         p_customer_name: existingCustomer ? null : customerName.trim(), p_contact: null,
         p_notes: form.get('notes'), p_method: method, p_payment: amount(applied), p_tendered: amount(tendered), p_reference: form.get('reference'),
@@ -137,16 +144,16 @@ function OrderDesk({ data, customers, reload, dataReady }) {
   }
   return <><ActiveNotice event={active} /><div className="pos-grid">
     <section className="pos-menu"><div className="panel-head"><h2>{t("Product menu")}</h2>{settings?.menu && <button className="button secondary" onClick={() => setMenuOpen(true)}>{t("View menu poster")}</button>}</div><div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search products")} /><Select label={t("Category")} empty={t("All categories")} options={data.categories.filter((item) => item.kind === 'product' && item.active).map((item) => [item.id, item.name])} value={category} onChange={(event) => setCategory(event.target.value)} /></div>
-      {visible.length ? <div className="product-cards">{visible.map((product) => <article className="product-card" key={product.id}><div className="product-image">{product.image ? <img src={product.image} loading="lazy" decoding="async" alt="" /> : <Utensils size={35} />}</div><div className="product-body"><small>{categoryIndex.get(product.category_id)?.name || t("Uncategorized")}</small><h3>{product.product_name}</h3><p>{product.serving_size || t('Serving')} · {t('{count} available',{count:product.stock})}</p><div><strong>{money(sellingPrice(product))}</strong><button type="button" className="icon-button add-product" aria-label={t("Add ") + product.product_name} disabled={frozen || product.stock <= Number(cart[product.id]?.input || 0)} onClick={() => quantity(product.id, 1)}><Plus size={20} /></button></div></div></article>)}</div> : dataReady && <EmptyState title={t("No products match this view")} />}
+      {visible.length ? <div className="product-cards">{visible.map((product) => <article className="product-card" key={product.id}><div className="product-image">{product.image ? <img src={product.image} loading="lazy" decoding="async" alt="" /> : <Utensils size={35} />}</div><div className="product-body"><small>{categoryIndex.get(product.category_id)?.name || t("Uncategorized")}</small><h3>{product.product_name}</h3><p>{product.serving_size || t('Serving')} · {t('{count} available',{count:product.stock})}</p><div><span><strong>{money(sellingPrice(product))}</strong><BundlePriceList bundles={bundlePrices(product)} /></span><button type="button" className="icon-button add-product" aria-label={t("Add ") + product.product_name} disabled={frozen || product.stock <= Number(cart[product.id]?.input || 0)} onClick={() => quantity(product.id, 1)}><Plus size={20} /></button></div></div></article>)}</div> : dataReady && <EmptyState title={t("No products match this view")} />}
     </section>
     <Panel className="cart-panel" title={t("Order cart")} action={<button type="button" className="text-button" onClick={clearCart} disabled={!lines.length || frozen}>{t("Clear cart")}</button>}>
       <form key={request} onSubmit={checkout} autoComplete="off">
         <fieldset disabled={frozen} className="pos-fieldset">
-        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, price, quotedPrice, subtotal, invalid }) => {
+        {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, pricing, breakdown, previousTotal, subtotal, invalid }) => {
           const name = product?.product_name || 'Unavailable product';
           return <li key={id}>
-            <div><strong>{name}</strong><small>{money(amount(price))}{t(" per serving")}</small>
-              {!frozen && product && price !== quotedPrice && <small>{t("Previously ")}{money(amount(quotedPrice))}</small>}</div>
+            <div><strong>{name}</strong><small>{money(pricing.regular)}{t(" per serving")}</small>
+              {!frozen && previousTotal != null && <small>{t("Previous subtotal")} {money(previousTotal)}</small>}</div>
             <div className="quantity">
               <button type="button" className="icon-button" aria-label={t("Decrease quantity for ") + name} onClick={() => quantity(id, -1)}><Minus size={14} /></button>
               <input type="text" inputMode="numeric" maxLength={10} value={input}
@@ -166,6 +173,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
             </div>
             <strong>{money(amount(subtotal))}</strong>
             <button type="button" className="icon-button remove" aria-label={t("Remove ") + name} onClick={() => updateQuantity(id, () => null)}><Trash2 size={16} /></button>
+            {breakdown?.bundles.length > 0 && <div className="cart-bundle-breakdown"><BundleBreakdown pricing={breakdown} /></div>}
           </li>;
         })}</ul> : <EmptyState title={t("Your cart is empty")}>{t("Add a product to start an order.")}</EmptyState>}
         <div className="cart-total"><span>{t("Grand total")}</span><strong>{money(amount(total))}</strong></div>

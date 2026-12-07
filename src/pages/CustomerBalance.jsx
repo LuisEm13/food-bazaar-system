@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, RefreshCw, Search, Wallet, X } from
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/branding/logo.webp';
 import { Details } from '../components/Ui';
+import { BundleBreakdown } from '../components/BundlePrices';
 import { getCustomerBalance, getPaymentSubmissions, rememberPayment, searchCustomerBalances } from '../services/publicBalanceService';
 import { money, number } from '../utils/formatCurrency';
 import { dateOnly, dateTime } from '../utils/formatDate';
@@ -113,8 +114,9 @@ function BalanceDetails({ balance, submissions, feedback, onRefresh, onClear, on
         <div className="customer-event-body">
           <Totals record={event} />
           {event.items.length ? <HistoryTable caption={t('Items purchased at the {date} bazaar',{ date:dateOnly(event.event_date) })}
-            columns={['Product','Quantity','Unit price','Subtotal']}
-            rows={event.items.map((item) => [item.product_name,number(item.quantity),money(item.unit_price),money(item.subtotal)])} />
+            columns={['Product','Quantity',event.items.some((item) => item.pricing_snapshot) ? 'Pricing' : 'Unit price','Subtotal']}
+            rows={event.items.map((item) => [item.product_name,number(item.quantity),
+              item.pricing_snapshot ? <BundleBreakdown pricing={item.pricing_snapshot} /> : money(item.unit_price),money(item.subtotal)])} />
             : <p className="muted">{t("No item details were recorded for this bazaar.")}</p>}
         </div>
       </details>) : <p className="customer-empty">{balance.events.length ? t("No bazaar events match this filter.") : t("No purchases have been recorded.")}</p>}

@@ -23,6 +23,8 @@ import ProductPerformance from '../components/ProductPerformance';
 import StatCard from '../components/StatCard';
 import { PreviousBazaarDetails, PreviousBazaarForm, PreviousProfitForm } from '../components/PreviousBazaar';
 import { OrderDetails } from '../components/OrderDetails';
+import { BundleBreakdown, BundlePriceList } from '../components/BundlePrices';
+import { bundlePrices } from '../utils/bundlePricing';
 import { bazaarDate, day, dateOnly, dateTime } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { amount, cents, groupBy, humanize, indexBy, matches, orderNumber, sum, sumMoney } from '../utils/calculations';
@@ -207,7 +209,8 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
         ]} />}
       </>}
       {tab === 'Product lineup' && event.inventory_isolated && <DataTable rows={data.products.filter((item) => item.event_id === event.id)} empty={t("No products were assigned to this bazaar")} columns={[
-        { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },{ key:'price',label:'Selling price',render:(item) => money(sellingPrice(item)) },
+        { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },
+        { key:'price',label:'Selling price',render:(item) => <>{money(sellingPrice(item))}<BundlePriceList bundles={bundlePrices(item)} /></> },
         { key:'stock',label:event.status === 'completed' ? 'Stock at completion' : 'Available stock',render:(item) => item.closing_stock ?? item.stock },
         ...(admin ? [{ key:'value',label:'Stock value',render:(item) => money(data.values.get(item.id)?.stock_value ?? 0) },{ key:'cost',label:'Remaining stock cost per serving',render:(item) => {
           const qty = item.closing_stock ?? item.stock;
@@ -219,7 +222,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
         <p className="muted">{t("Products and prices come from recorded orders. Event inventory balances were unavailable for legacy shared stock.")}</p>
         <DataTable rows={scoped.sales.flatMap((sale) => sale.sale_items)} empty={t("No product prices recorded in orders")} columns={[
           { key:'product_name',label:'Product' },{ key:'serving_size',label:'Serving' },
-          { key:'quantity',label:'Quantity' },{ key:'unit_price',label:'Recorded price',render:(item) => money(item.unit_price) },
+          { key:'quantity',label:'Quantity' },{ key:'unit_price',label:'Recorded price',render:(item) => item.pricing_snapshot ? <BundleBreakdown pricing={item.pricing_snapshot} /> : money(item.unit_price) },
         ]} />
       </>}
       {['Transactions','Outstanding balances'].includes(tab) && <SalesTable compact orders={tab === 'Transactions' ? scoped.orders : scoped.sales.filter((sale) => sale.balance > 0)} events={events} paymentsByOrder={payments} onView={onView} onPay={onPay} />}

@@ -2,13 +2,14 @@ import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { Field, Select } from './Ui';
 import PurchaseFunding from './AdvanceFields';
+import { BundlePricingFields } from './BundlePricing';
 import { cents } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
 
 const units = [['pieces','Pieces'],['cups','Cups'],['packs','Packs'],['servings','Servings']];
 const maxQuantity = 2147483647;
 
-export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0, lockedEvent = false }) {
+export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0, lockedEvent = false, bundles }) {
   useLanguage();
   const recorded = mode === 'recorded';
   const [unit, setUnit] = useState(previousBatch?.unit || 'pieces');
@@ -41,7 +42,7 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
     ['Potential Total Sales', shown(sales)],
     ['Potential Gross Profit', shown(grossProfit), grossProfit],
   ];
-  const sellingPrice = <Field label={t("Selling Price (₱)")}><input className="purchase-number" {...valueFor('price')} type="number" min="0" max="999999999999.99" step="0.01" required /></Field>;
+  const sellingPrice = <Field label={t(bundles ? 'Regular price (₱)' : 'Selling Price (₱)')}><input className="purchase-number" {...valueFor('price')} type="number" min="0" max="999999999999.99" step="0.01" required /></Field>;
 
   return <>
     <>
@@ -50,6 +51,8 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
       <Field label={t("Total Purchase Cost (₱)")}><input className="purchase-number" {...valueFor('purchase_cost')} type="number" min="0" max="999999999999.99" step="0.01" required /></Field>
       <Field label={t(unitLabel + ' per Serving')}><input className="purchase-number" {...valueFor('units_per_serving')} type="number" min="1" max={maxQuantity} step="1" required /></Field>
       {sellingPrice}
+      {bundles && !readOnly && <BundlePricingFields rules={bundles} regular={price} unitCost={recorded ? initialCost : cost}
+        stock={recorded ? existingStock : validQuantity ? servings : null} confirmUnchanged={!recorded} />}
       <section className="full purchase-summary" aria-label={t("Automatic Computation")}>
         <h3>{t("Automatic Computation")}</h3>
         <dl className="purchase-metrics">

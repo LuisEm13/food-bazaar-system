@@ -6,7 +6,7 @@ import { listCategories, readProductRows } from './productService';
 import { salesData } from './salesService';
 import { listReimbursements } from './reimbursementService';
 export async function reportProducts() {
-  const { products } = await readProductRows('id:id::text,product_name,price,stock,category_id,is_active,low_stock_threshold,event_id,closing_stock,serving_size');
+  const { products } = await readProductRows('id:id::text,product_name,price,stock,category_id,is_active,low_stock_threshold,event_id,closing_stock,serving_size,configuration');
   return products;
 }
 

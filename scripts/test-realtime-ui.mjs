@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { quotePricing, samePricing } from '../src/utils/bundlePricing.js';
 
 const { chromium } = await import(process.env.KKC_PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.KKC_PLAYWRIGHT_MODULE).href : 'playwright-core');
@@ -78,13 +79,14 @@ async function session(role) {
         contributor_shares:contributorShare,product_earnings:100,general_expenses:0,outstanding_advance:200,
         outstanding_share:0,outstanding_total:200});
     }
-    if (key === 'adjust_bazaar_selling_price') {
+    if (key === 'adjust_bazaar_selling_price' || key === 'adjust_bazaar_product_pricing') {
       assert.equal(role,'admin');
       const args = request.postDataJSON();
       assert.equal(args.p_event,event.id);
       assert.equal(args.p_product,product.id);
-      assert.equal(args.p_confirm_below_cost,true);
+      assert.equal(args.p_confirm_below_cost,Number(args.p_new_price)<12);
       product.adjusted_price = Number(args.p_new_price);
+      if (args.p_new_bundles) product.adjusted_bundle_prices = args.p_new_bundles;
       broadcast('realtime:kkc-bazaar','catalog');
       return respond(null);
     }
@@ -94,14 +96,19 @@ async function session(role) {
     }
     if (key === 'create_bazaar_order') {
       const args = request.postDataJSON();
-      const quantity = args.p_items[0].quantity;
+      const { quantity, bundle_prices:offered = [], subtotal, unit_price } = args.p_items[0];
       const price = product.adjusted_price ?? product.price;
-      if (args.p_items[0].unit_price !== price) return respond({ code:'BZ001',message:'A product price changed. Refresh and confirm the updated order total.' },400);
+      const bundles = product.adjusted_bundle_prices ?? [];
+      const quote = quotePricing(quantity,{ regular:price,bundles });
+      if (!samePricing({regular:price,bundles},{regular:unit_price,bundles:offered}) || (bundles.length && quote.subtotal !== subtotal)) {
+        return respond({ code:'BZ001',message:'A product price changed. Refresh and confirm the updated order total.' },400);
+      }
       assert.ok(quantity <= product.stock);
       product.stock -= quantity;
       const sale = { id:randomUUID(),order_no:1,event_id:event.id,customer_name:args.p_customer_name,
-        total:price*quantity,amount_paid:0,balance:price*quantity,status:'unpaid',created_at:stamp,
-        sale_items:[{ id:randomUUID(),product_id:product.id,product_name:product.product_name,quantity,unit_price:price,subtotal:price*quantity }],
+        total:quote.subtotal,amount_paid:0,balance:quote.subtotal,status:'unpaid',created_at:stamp,
+        sale_items:[{ id:randomUUID(),product_id:product.id,product_name:product.product_name,quantity,unit_price:price,subtotal:quote.subtotal,
+          pricing_snapshot:quote.bundles.length ? quote : null }],
         payments:[] };
       sales.push(sale);
       broadcast('realtime:kkc-bazaar','catalog');
@@ -196,6 +203,40 @@ try {
   assert.equal(sales[0].sale_items[0].unit_price,8);
   assert.equal(sales[0].balance,8);
 
+  product.stock = 30;
+  product.adjusted_price = 25;
+  broadcast('realtime:kkc-bazaar','catalog');
+  await viewer.page.getByRole('button',{name:'Start another order'}).click();
+  await viewer.page.setViewportSize({width:390,height:844});
+  await viewer.page.getByText('Serving · 30 available',{exact:true}).waitFor();
+  const add = viewer.page.getByRole('button',{name:'Add Squid Ball',exact:true});
+  await add.click(); await add.click(); await add.click();
+  await viewer.page.getByRole('combobox',{name:'Customer name'}).fill('Bundle buyer');
+  await viewer.page.getByRole('button',{name:'Unpaid',exact:true}).click();
+  assert.equal(await viewer.page.locator('.cart-total strong').textContent(),'₱75.00');
+  await cashier.page.getByRole('button',{name:'Adjust Selling Price',exact:true}).click();
+  await priceDialog.getByRole('checkbox',{name:'Enable bundle pricing'}).check();
+  await priceDialog.getByLabel('Quantity per bundle').fill('2');
+  await priceDialog.getByLabel('Bundle price (₱)').fill('40');
+  await priceDialog.getByText('Estimated with bundle pricing').waitFor();
+  await priceDialog.getByRole('button',{name:'Update Price',exact:true}).click();
+  await priceDialog.waitFor({state:'hidden'});
+  await viewer.page.getByText('1 × bundle of 2 at ₱40.00',{exact:true}).waitFor();
+  assert.equal(await viewer.page.locator('.cart-total strong').textContent(),'₱65.00');
+  assert.equal(await completeOrder.isDisabled(),true);
+  assert.equal(await viewer.page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth),true);
+  await confirmTotal.click();
+  await completeOrder.click();
+  const receipt = viewer.page.getByRole('region',{name:'Order receipt'});
+  await receipt.getByText('1 × bundle of 2 at ₱40.00',{exact:true}).waitFor();
+  await receipt.getByText('Customer savings ₱10.00',{exact:true}).waitFor();
+  assert.equal(sales.at(-1).balance,65);
+  assert.equal(product.stock,27);
+  product.adjusted_bundle_prices = [{quantity:2,price:35}];
+  await viewer.page.goto(app+'/transactions');
+  await viewer.page.getByRole('row').filter({hasText:'Bundle buyer'}).getByRole('button',{name:'View',exact:true}).click();
+  await viewer.page.getByRole('dialog').getByText('1 × bundle of 2 at ₱40.00',{exact:true}).waitFor();
+
   const manager = await session('admin');
   await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/')));
   await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));
@@ -208,7 +249,7 @@ try {
   assert.equal(manager.reads.bazaar_product_share_summary,summaryReads+1);
   assert.equal(viewer.reads.bazaar_product_share_summary,undefined);
   assert.deepEqual(errors,[]);
-  console.log('Passed: multi-session stock, orders and profit shares, private topics, offline recovery, route changes, below-cost pricing, and cart price confirmation.');
+  console.log('Passed: multi-session stock, orders and profit shares, private topics, offline recovery, route changes, below-cost pricing, stale cart confirmation, mobile bundle tiers and receipts.');
 } finally {
   await browser.close();
 }

@@ -15,15 +15,17 @@ export async function testProfitSharing(db, admin, staff) {
   const advance = (percent, confirmed = true) => ({
     contributor:'Member A',date:today,profit_share_percentage:percent,confirm_product_share:confirmed,
   });
-  const batch = (cost, share) => JSON.stringify({event,unit:'pieces',packs:1,units_per_pack:20,units_per_serving:1,
-    purchase_cost:cost,selling_price:20,method:'Cash',advance:share});
-  const buy = (name,cost,share,request = randomUUID()) => value('select public.save_bazaar_catalog_product($1,null,$2,$3) as value',[
-    JSON.stringify({product_name:name,price:20,event_id:event}),request,batch(cost,share),
+  const bundles = [{quantity:2,price:40}];
+  const batch = (cost, share, price = 20) => JSON.stringify({event,unit:'pieces',packs:1,units_per_pack:20,units_per_serving:1,
+    purchase_cost:cost,selling_price:price,method:'Cash',advance:share});
+  const buy = (name,cost,share,request = randomUUID(),bundled = false) => value('select public.save_bazaar_catalog_product($1,null,$2,$3) as value',[
+    JSON.stringify({product_name:name,price:bundled ? 25 : 20,event_id:event,configuration:bundled ? {bundle_prices:bundles} : undefined}),
+    request,batch(cost,share,bundled ? 25 : 20),
   ]);
-  const sell = (product,quantity,price,paid = 0) => value(
+  const sell = (product,quantity,price,paid = 0,bundled = false) => value(
     `select public.create_bazaar_order($1,$2,$3,(select id from public.customers where name='Profit sharing fixture'),
       'Profit sharing fixture','','','Cash',$4,$4,'') as value`,
-    [randomUUID(),JSON.stringify([{id:product,quantity,unit_price:price}]),event,paid]);
+    [randomUUID(),JSON.stringify([{id:product,quantity,unit_price:price,...(bundled ? {bundle_prices:bundles,subtotal:400} : {})}]),event,paid]);
   const payable = (id) => value('select to_jsonb(p) as value from public.bazaar_reimbursement_payables p where id=$1',[id]);
 
   await rows("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
@@ -33,8 +35,8 @@ export async function testProfitSharing(db, admin, staff) {
     .map(({id,stock}) => [id,{action:'keep',expected:stock}])));
   await rows("select public.create_date_bazaar($1,'2027-01-02','[]')",[event]);
   const request = randomUUID();
-  const hotdog = await buy('Hotdog profit fixture',200,advance(50),request);
-  assert.equal(await buy('Hotdog profit fixture',200,advance(50),request),hotdog);
+  const hotdog = await buy('Hotdog profit fixture',200,advance(50),request,true);
+  assert.equal(await buy('Hotdog profit fixture',200,advance(50),request,true),hotdog);
   const fries = await buy('Fries profit fixture',200,advance(30));
   const mixed = await buy('Mixed price profit fixture',200,advance(50));
   const loss = await buy('Loss profit fixture',200,advance(100));
@@ -51,7 +53,7 @@ export async function testProfitSharing(db, admin, staff) {
   await assert.rejects(rows('select public.receive_bazaar_purchase($1,$2,$3)',[randomUUID(),fries,batch(200,advance(20))]),/already has a profit-share agreement/);
   await rows('select public.receive_bazaar_purchase($1,$2,$3)',[randomUUID(),fries,batch(200,null)]);
   await rows("select public.transition_bazaar($1,'active')",[event]);
-  await sell(hotdog,20,20,400);
+  await sell(hotdog,20,25,400,true);
   await rows('select public.adjust_bazaar_selling_price($1,$2,20,30,false)',[event,mixed]);
   await sell(mixed,10,30);
   await rows('select public.adjust_bazaar_selling_price($1,$2,30,20,false)',[event,mixed]);

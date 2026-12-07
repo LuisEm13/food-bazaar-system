@@ -36,9 +36,9 @@ try {
   await owner.query("insert into public.bazaar_events(id,name,event_date,status,inventory_isolated) values($1,'Realtime test bazaar','2026-12-03','upcoming',true)",[event]);
   await as(first,admin);
   const { id } = (await first.query('select public.save_bazaar_catalog_product($1,null,$2,$3) as id',[
-    JSON.stringify({ product_name:'Squid Ball',price:10,event_id:event }),
+    JSON.stringify({ product_name:'Squid Ball',price:10,event_id:event,configuration:{bundle_prices:[{quantity:2,price:16}]} }),
     randomUUID(),
-    JSON.stringify({ event,packs:1,units_per_pack:1,units_per_serving:1,purchase_cost:4,unit:'pieces',method:'Cash',selling_price:10 }),
+    JSON.stringify({ event,packs:1,units_per_pack:2,units_per_serving:1,purchase_cost:8,unit:'pieces',method:'Cash',selling_price:10 }),
   ])).rows[0];
   await first.query("select public.transition_bazaar($1,'active')",[event]);
   await as(second,admin);
@@ -51,7 +51,7 @@ try {
   await owner.query('truncate realtime.messages');
   const order = (client,request) => client.query(
     "select public.create_bazaar_order($1,$2,$3,null,null,null,'','Cash',0,0,null) as id",
-    [request,JSON.stringify([{ id,quantity:1,unit_price:10 }]),event],
+    [request,JSON.stringify([{ id,quantity:2,unit_price:10,bundle_prices:[{quantity:2,price:16}],subtotal:16 }]),event],
   );
 
   const winner = randomUUID();
@@ -77,12 +77,14 @@ try {
   await losingOrder;
   assert.equal((await order(first,winner)).rows[0].id,sale);
   assert.deepEqual((await owner.query('select stock from public.products where id::text=$1',[id])).rows,[{ stock:0 }]);
+  assert.deepEqual((await owner.query('select quantity,subtotal,allocated_cost from public.sale_items where sale_id=$1',[sale])).rows,
+    [{quantity:2,subtotal:'16.00',allocated_cost:'8.00'}]);
   const signals = () => owner.query("select event from realtime.messages where private and payload='{}'::jsonb order by event");
   assert.deepEqual((await signals()).rows.map(({ event }) => event),['catalog','inventory','orders']);
 
   await first.query("select public.edit_bazaar_order($1,null,'Updated test note')",[sale]);
   await first.query("select public.void_bazaar_order($1,'Test stock restoration')",[sale]);
-  assert.equal((await owner.query('select stock from public.products where id::text=$1',[id])).rows[0].stock,1);
+  assert.equal((await owner.query('select stock from public.products where id::text=$1',[id])).rows[0].stock,2);
   assert.deepEqual((await signals()).rows.map(({ event }) => event),['catalog','catalog','inventory','inventory','orders','orders','orders']);
 
   const visible = async (client,topic) => {

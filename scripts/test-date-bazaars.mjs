@@ -160,6 +160,12 @@ try {
   const paid = await sale(randomUUID(),first,product,1,30,30);
   assertStock(await row(product),11,165);
   const { customer_id:orderCustomer } = await one('select customer_id from public.sales where id=$1',[order]);
+  const unusedCustomer = (await one("insert into public.customers(name) values('Incorrect Customer Fixture') returning id")).id;
+  await query('select public.delete_bazaar_customer($1)',[unusedCustomer]);
+  await query('select public.delete_bazaar_customer($1)',[unusedCustomer]);
+  assert.equal(await one('select id from public.customers where id=$1',[unusedCustomer]),undefined);
+  assert.ok((await one("insert into public.customers(name) values('Incorrect Customer Fixture') returning id")).id);
+  await assert.rejects(query('select public.delete_bazaar_customer($1)',[orderCustomer]),/has linked records/);
   await query('update public.customers set archived=true where id=$1',[orderCustomer]);
   assert.equal(await one('select id from public.customers where id=$1 and not archived',[orderCustomer]),undefined);
   assert.equal((await one('select customer_id from public.sales where id=$1',[order])).customer_id,orderCustomer);
@@ -396,6 +402,7 @@ try {
   assert.deepEqual(await query("select topic from realtime.messages where topic='kkc-bazaar-admin'"),[]);
   await query("select set_config('request.jwt.claim.sub',$1,false)",[unverified]);
   assert.deepEqual(await query('select event from realtime.messages'),[]);
+  await assert.rejects(query('select public.delete_bazaar_customer($1)',[orderCustomer]),/Access denied/);
   await db.exec('reset role');
   await testProductPerformance(db,admin,unverified,finalStockEvent);
   await testProfitSharing(db,admin,unverified);

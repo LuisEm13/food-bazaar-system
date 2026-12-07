@@ -19,6 +19,8 @@ const session = {
   refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
 };
 const customer = { id:randomUUID(), name:'Alex Fixture', contact:'09171234567', archived:false, created_at:stamp };
+const unusedCustomer = { id:randomUUID(),name:'Incorrect Name Fixture',archived:false,created_at:stamp };
+const customers = [customer,unusedCustomer];
 const event = { id:randomUUID(), name:'Bazaar · Nov 1, 2022', event_date:'2022-11-01', status:'completed', created_at:stamp };
 const summary = { id:randomUUID(), name:'November 29', event_date:'2022-11-01', recording_method:'profit_only', net_profit:4000 };
 const sale = { id:randomUUID(), order_no:15, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
@@ -63,7 +65,15 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       Object.assign(customer,data);
       return respond(customer);
     }
-    return respond([customer]);
+    return respond(customers);
+  }
+  if (key === 'delete_bazaar_customer') {
+    const data = request.postDataJSON();
+    calls.push({ key,data });
+    if (data.p_customer===customer.id) return route.fulfill({ status:400,headers,json:{ code:'P0001',message:'This customer has linked records. Edit their name to correct it.' } });
+    const index = customers.findIndex((item) => item.id===data.p_customer);
+    if (index>=0) customers.splice(index,1);
+    return respond(null);
   }
   if (key === 'bazaar_events') return respond([event]);
   if (key === 'previous_bazaar_summaries') return respond([summary]);
@@ -212,7 +222,17 @@ try {
   const remove = page.getByRole('dialog',{ name:'Remove customer' });
   await remove.getByText(customer.name,{ exact:true }).waitFor();
   await remove.getByRole('button',{ name:'Remove customer' }).click();
-  await customerRow.waitFor({ state:'hidden' });
+  await remove.getByRole('alert').getByText('This customer has linked records. Edit their name to correct it.').waitFor();
+  await remove.getByRole('button',{ name:'Cancel' }).click();
+  await customerRow.waitFor();
+  await search.clear();
+  const unusedRow=page.getByRole('row').filter({hasText:unusedCustomer.name});
+  await unusedRow.getByRole('button',{name:'Remove customer'}).click();
+  await remove.getByRole('button',{name:'Remove customer'}).click();
+  await unusedRow.waitFor({state:'hidden'});
+  assert.deepEqual(calls.filter((call) => call.key==='delete_bazaar_customer').map(({data}) => data.p_customer),[customer.id,unusedCustomer.id]);
+  customer.archived=true;
+  await page.reload();
   await page.getByLabel('Show customers').selectOption('archived');
   await customerRow.getByRole('button',{ name:'View',exact:true }).click();
   await details.getByRole('cell',{ name:'₱60.00',exact:true }).waitFor();
@@ -221,9 +241,7 @@ try {
   await customerRow.waitFor({ state:'hidden' });
   await page.getByLabel('Show customers').selectOption('active');
   await customerRow.waitFor();
-  assert.deepEqual(calls.filter((call) => call.key === 'customers').slice(-2).map(({ data }) => data),[
-    { archived:true }, { archived:false },
-  ]);
+  assert.deepEqual(calls.filter((call) => call.key === 'customers').at(-1).data,{ archived:false });
   await page.goto(app + '/bazaars');
   await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
   await page.getByRole('heading',{ name:'Nov 1, 2022',exact:true }).waitFor();

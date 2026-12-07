@@ -6,7 +6,7 @@ import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { receiptsData } from '../services/previousBalanceService';
-import { saveCustomer } from '../services/customerService';
+import { deleteCustomer, saveCustomer } from '../services/customerService';
 import { Details, Field, FormDialog, Header, Load, SearchField, Select } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import { Dialog } from '../components/ConfirmDialog';
@@ -29,6 +29,7 @@ export default function Customers() {
   const [order, setOrder] = useState(null);
   const [previous, setPrevious] = useState(null);
   const admin = profile.role === 'admin';
+  const restoring = dialog?.mode === 'restore';
   const close = () => setDialog(null);
   const saved = () => { close(); query.reload(); };
   return <><Header title={t("Customers")} subtitle={t("Find customer details, order history, and unpaid balances.")}><button className="button primary" onClick={() => setDialog({ mode:'edit' })}><Plus size={17} />{t(" Add customer")}</button></Header>
@@ -61,23 +62,27 @@ export default function Customers() {
         { key:'actions', label:'Actions', render:(item) => <div className="table-actions">
           <button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>{t("View")}</button>
           {(admin || !item.archived) && <button className="text-button" onClick={() => setDialog({ mode:'edit', id:item.id })}>{t("Edit")}</button>}
-          {admin && <button className="text-button" onClick={() => setDialog({ mode:'archive', id:item.id })}>{item.archived ? t("Restore customer") : t("Remove customer")}</button>}
+          {admin && <>
+            {item.archived && <button className="text-button" onClick={() => setDialog({ mode:'restore',id:item.id })}>{t("Restore customer")}</button>}
+            <button className="text-button" onClick={() => setDialog({ mode:'remove',id:item.id })}>{t("Remove customer")}</button>
+          </>}
         </div> },
       ]} />
       {dialog?.mode === 'edit' && <FormDialog title={selected ? t("Edit customer") : t("Add customer")} onClose={close} onSubmit={async (form) => {
         await saveCustomer({ name:String(form.get('name')).trim(), notes:String(form.get('notes')).trim() }, selected?.id);
         notify(selected ? 'Customer updated.' : 'Customer added.'); saved();
       }}><Field label={t("Customer name")} full><input name="name" defaultValue={selected?.name} required maxLength={160} /></Field><Field label="Notes" full><textarea name="notes" defaultValue={selected?.notes} maxLength={500} /></Field></FormDialog>}
-      {dialog?.mode === 'archive' && selected && admin && <FormDialog
-        title={selected.archived ? t("Restore customer") : t("Remove customer")}
-        onClose={close} submit={selected.archived ? t("Restore customer") : t("Remove customer")} danger={!selected.archived}
+      {(restoring || dialog?.mode === 'remove') && selected && admin && <FormDialog
+        title={t(restoring ? 'Restore customer' : 'Remove customer')}
+        onClose={close} submit={t(restoring ? 'Restore customer' : 'Remove customer')} danger={!restoring}
         onSubmit={async () => {
-          await saveCustomer({ archived:!selected.archived }, selected.id);
-          notify(selected.archived ? 'Customer restored.' : 'Customer archived.');
+          if (restoring) await saveCustomer({ archived:false },selected.id);
+          else await deleteCustomer(selected.id);
+          notify(restoring ? 'Customer restored.' : 'Customer permanently removed.');
           saved();
         }}>
         <strong className="full">{selected.name}</strong>
-        <p className="full">{selected.archived ? t("This customer will appear in the new-order selector.") : t("This customer will move to Archived customers. Their orders, payments, and outstanding balances will stay available.")}</p>
+        <p className="full">{t(restoring ? 'This customer will appear in the new-order selector.' : 'This permanently removes the customer. If they have linked transactions, correct the name using Edit.')}</p>
       </FormDialog>}
       {dialog?.mode === 'view' && selected && !activeOrder && <Dialog title={selected.name} onClose={close} wide>
         <Details entries={[[ 'Registered',dateTime(selected.created_at) ],['Notes',selected.notes || '—'],['Orders',selected.count],
@@ -90,7 +95,8 @@ export default function Customers() {
           { key:'order', label:'Source', render:(item) => item.balance_id ? 'Imported balance · ' + dateOnly(item.bazaar_date) : orderNumber(data.sales.find((sale) => sale.id === item.sale_id)) },
           { key:'paid_at', label:'Date', render:(item) => dateTime(item.paid_at) },{ key:'method', label:'Method' },{ key:'amount', label:'Amount', render:(item) => money(item.amount) },{ key:'reference', label:'Reference' },
         ]} />{admin && <div className="form-actions">
-          <button className={selected.archived ? 'button secondary' : 'button danger'} onClick={() => setDialog({ mode:'archive', id:selected.id })}>{selected.archived ? t("Restore customer") : t("Remove customer")}</button></div>}
+          {selected.archived && <button className="button secondary" onClick={() => setDialog({ mode:'restore',id:selected.id })}>{t("Restore customer")}</button>}
+          <button className="button danger" onClick={() => setDialog({ mode:'remove',id:selected.id })}>{t("Remove customer")}</button></div>}
       </Dialog>}
       {activeOrder && <OrderDetails sale={activeOrder} payments={data.payments} recorders={data.recorders} customers={data.customers} initial={order.mode} onClose={() => setOrder(null)} onSaved={query.reload} />}
       {previous && <PreviousBalanceDialog action={previous} data={data} onClose={() => setPrevious(null)} onChanged={query.reload} />}

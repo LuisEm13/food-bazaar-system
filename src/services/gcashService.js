@@ -3,7 +3,6 @@ import { rpc } from './api';
 
 export const getPaymentSettings = () => rpc('get_gcash_payment_settings');
 export const savePaymentSettings = (settings) => rpc('save_gcash_payment_settings',{p_settings:settings});
-export const gcashStatus = (key) => rpc('gcash_payment_status',{p_key:key});
 export const openPayment = (selection) => rpc('open_gcash_payment',{p_selection:selection});
 export const paymentSubmissionCount = () => rpc('count_pending_gcash_payments');
 export const submissions = ({status,search,bazaar,from,to,page}) => rpc('list_gcash_submissions',{
@@ -13,6 +12,8 @@ export const paymentDetail = (id,amount = null,received = null) => rpc('get_gcas
   p_id:id,p_amount:amount || null,p_received:received || null,
 });
 export const reviewPayment = (details) => rpc('review_gcash_payment',details);
+export const rejectPayment = (id,note,reason) => rpc('reject_gcash_payment',{p_id:id,p_note:note,p_customer_reason:reason});
+export const paymentStatusRecovery = (id) => rpc('get_gcash_status_recovery',{p_id:id});
 export const deleteSubmission = (id,status) => rpc('delete_gcash_submission',{p_id:id,p_expected_status:status});
 export const retryPaymentEmail = (id) => rpc('retry_gcash_notification',{p_id:id});
 

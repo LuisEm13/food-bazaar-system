@@ -1,23 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { CloudUpload, Download } from 'lucide-react';
 import { translate as t, translateError, useLanguage } from '../localization/language';
-import { appUrl } from '../lib/supabase';
-import { gcashStatus, openPayment, paymentImage } from '../services/gcashService';
-import { money } from '../utils/formatCurrency';
-import { dateTime } from '../utils/formatDate';
+import { openPayment, paymentImage } from '../services/gcashService';
 import { Dialog } from './ConfirmDialog';
-import { Details, Field, FormDialog } from './Ui';
+import { Field, FormDialog } from './Ui';
 
 const maxBytes=5*1024*1024;
 const imageTypes=['image/jpeg','image/png','image/webp'];
-const paymentStatuses={pending:'Pending Verification',approved:'Payment Confirmed',rejected:'Payment Not Confirmed',removed:'Submission Removed'};
-
-export default function CustomerGcashDialog({ selection, onClose }) {
+export default function CustomerGcashDialog({ selection, onClose, onSubmitted }) {
   useLanguage();
   const [payment,setPayment]=useState(null);
   const [loadError,setLoadError]=useState('');
   const [loadAttempt,setLoadAttempt]=useState(0);
-  const [receipt,setReceipt]=useState(null);
   const [photo,setPhoto]=useState(null);
   const [preview,setPreview]=useState('');
   const [imageError,setImageError]=useState('');
@@ -63,16 +57,6 @@ export default function CustomerGcashDialog({ selection, onClose }) {
     setPreview(URL.createObjectURL(file));
     setRequest(crypto.randomUUID());
   }
-  if (receipt) {
-    const url=new URL(appUrl('check-balance'));
-    url.hash=new URLSearchParams({payment_status:receipt.status_key}).toString();
-    return <Dialog title={t('Payment proof received')} onClose={onClose}>
-      <p className="notice success">{t('We received your payment proof. An administrator will verify it before your balance changes.')}</p>
-      <Details entries={[[ 'Submission ID',receipt.id ]]} />
-      <a className="button primary" href={url.href} target="_blank" rel="noreferrer">{t('Open your private status link')}</a>
-      <Field label={t('Private status code')}><input readOnly value={receipt.status_key} /></Field>
-    </Dialog>;
-  }
   if (!payment) return <Dialog title={t('Pay with GCash')} onClose={onClose}>
     {loadError ? <>
       <p className="notice error" role="alert">{translateError(loadError)}</p>
@@ -87,7 +71,10 @@ export default function CustomerGcashDialog({ selection, onClose }) {
     const amount=String(form.get('amount'));
     if (Number(amount)<=0 || Number(amount)>Number(payment.outstanding)) throw new Error('The payment amount exceeds the current outstanding balance.');
     setProgress(0);
-    try { setReceipt(await paymentImage('proof',{token:payment.token,requestId:request,amount,file:photo,onProgress:setProgress})); }
+    try {
+      const receipt=await paymentImage('proof',{token:payment.token,requestId:request,amount,file:photo,onProgress:setProgress});
+      await onSubmitted(receipt.status_key);
+    }
     finally { setProgress(null); }
   }}>
     <div className="payment-qr full">
@@ -113,30 +100,5 @@ export default function CustomerGcashDialog({ selection, onClose }) {
     {imageError && <p className="notice error full" role="alert">{t(imageError)}</p>}
     {progress!=null && <div className="full"><progress aria-label={t('Uploading screenshot')} max="1" value={progress} /><p role="status">{progress===1 ? t('Saving payment proof…') : t('Uploading screenshot')+' '+Math.round(progress*100)+'%'}</p></div>}
     <small className="muted full">{t('Once verified, your payment will go to your oldest unpaid balances first.')}</small>
-  </FormDialog>;
-}
-
-export function CustomerPaymentStatus({ statusKey, onClose }) {
-  useLanguage();
-  const [checked,setChecked]=useState(null);
-  const [error,setError]=useState('');
-  async function check(key) {
-    setError('');
-    try {
-      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key)) throw new Error('Enter a valid payment status code.');
-      const result=await gcashStatus(key);
-      if (result?.error) throw new Error(result.error);
-      if (!result) throw new Error('The payment status link is invalid or expired.');
-      setChecked(result);
-    } catch (problem) { setError(problem.message); }
-  }
-  return <FormDialog title={t('Check Payment Status')} onClose={onClose} submit={t('Check status')} onSubmit={async (form) => check(String(form.get('status')).trim())}>
-    <Field label={t('Private status code')} full><input name="status" defaultValue={statusKey} maxLength={36} required /></Field>
-    {error && <p className="notice error full" role="alert">{translateError(error)}</p>}
-    {checked && <div className="full"><Details entries={[
-      ['Submission ID',checked.id],['Payment status',t(paymentStatuses[checked.status])],
-      ['Submitted amount',money(checked.amount)],['Submitted at',dateTime(checked.created_at)],
-      ...(checked.reason ? [['Reason',checked.reason]] : []),
-    ]} /></div>}
   </FormDialog>;
 }

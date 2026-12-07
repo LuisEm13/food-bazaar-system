@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { imageType } from '../supabase/functions/gcash-payments/images.mjs';
+import { createPaymentStatusHandler } from '../api/payment-status.mjs';
 
 const {chromium}=await import(process.env.KKC_PLAYWRIGHT_MODULE ? pathToFileURL(process.env.KKC_PLAYWRIGHT_MODULE).href : 'playwright-core');
 const browser=await chromium.launch({executablePath:process.env.KKC_CHROMIUM,headless:true});
@@ -12,7 +13,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const imageUrl='https://bazaar-test.supabase.co/protected-fixture.png';
 const fixture={
   name:'GCash Fixture',selection:randomUUID(),token:randomUUID(),id:randomUUID(),status_key:randomUUID(),
-  code:'abcdef123456abcdef123456',status:'pending',amount:65,created_at:'2026-12-05T01:00:00Z',
+  code:'abcdef123456abcdef123456',status:'pending',amount:65,created_at:new Date().toISOString(),
 };
 const profile={id:randomUUID(),email:'admin@example.test',account_email:'admin@example.test',display_name:'Fixture Admin',
   approval_status:'approved',role:'admin',active:true,aud:'authenticated',user_metadata:{},app_metadata:{},email_confirmed_at:fixture.created_at};
@@ -23,10 +24,26 @@ const headers={'access-control-allow-origin':'*','access-control-allow-headers':
 const plan=[{id:randomUUID(),kind:'previous',date:'2026-11-29',balance:50,amount:50},{id:randomUUID(),kind:'order',date:'2026-12-05',balance:80,amount:15}];
 const calls=[];
 const errors=[];
-let enabled=true, paid=false, admin=false, deleted=false, status='pending';
+let enabled=true, paid=false, admin=false, deleted=false, submitted=false, status='pending';
 let settings={enabled:true,account_name:'Authorized Fixture',qr_path:'qr.png',instructions:'Use the official QR.',email_enabled:true,recipient:'fixture@example.test'};
 
 await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
+const handler=createPaymentStatusHandler({VITE_SUPABASE_URL:'https://bazaar-test.supabase.co',VITE_SUPABASE_PUBLISHABLE_KEY:'test'},async (url,options) => {
+  const input=JSON.parse(options.body);
+  if (url.pathname.endsWith('/gcash_payment_status')) return Response.json(submitted && input.p_key===fixture.status_key ? {created_at:fixture.created_at,status} : null);
+  const rows=submitted && input.p_selection===fixture.selection && input.p_keys.includes(fixture.status_key) ? [{
+    method:'GCash',status,amount:fixture.amount,submitted_at:fixture.created_at,
+    confirmed_at:status==='approved'?fixture.created_at:null,rejection_reason:status==='rejected'?'unreadable':null,
+  }] : [];
+  return Response.json({rows});
+});
+await context.route('**/api/payment-status',async (route) => {
+  const req=route.request();
+  const responseHeaders={};
+  const response={setHeader:(name,value) => { responseHeaders[name]=Array.isArray(value)?value[0]:value; },end:(body) => { response.body=body; }};
+  await handler({method:req.method(),headers:{...await req.allHeaders(),host:new URL(req.url()).host},body:req.postDataJSON()},response);
+  await route.fulfill({status:response.statusCode,headers:responseHeaders,body:response.body});
+});
 await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   const request=route.request();
   const path=new URL(request.url()).pathname;
@@ -38,7 +55,7 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     const action=request.headers()['x-gcash-action'];
     calls.push({action,headers:request.headers()});
     if (action==='qr') return route.fulfill({contentType:'image/png',body:png,headers});
-    if (action==='proof') return send({id:fixture.id,status_key:fixture.status_key});
+    if (action==='proof') { submitted=true; return send({id:fixture.id,status_key:fixture.status_key}); }
     if (!admin || request.headers().authorization!=='Bearer '+session.access_token) return send({error:'Unauthorized.'},403);
     if (action==='admin-upload-qr') return send({path:'replacement.png'});
     return send({url:imageUrl});
@@ -58,7 +75,6 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     return send(enabled ? {token:fixture.token,outstanding:130,account_name:'Authorized Fixture',instructions:''}
       : {error:'Online GCash payments are unavailable.'});
   }
-  if (endpoint==='gcash_payment_status') return send(input.p_key===fixture.status_key ? {...fixture,status} : null);
   if (endpoint==='get_gcash_payment_settings') return send(settings);
   if (endpoint==='save_gcash_payment_settings') {
     settings={...settings,...input.p_settings};
@@ -82,13 +98,21 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
 });
 
 try {
+  const crossOrigin=await context.request.post(app+'/api/payment-status',{
+    headers:{Origin:'https://untrusted.example'},data:{key:fixture.status_key},
+  });
+  assert.equal(crossOrigin.status(),403);
   const page=await context.newPage();
+  await page.clock.install();
   page.on('pageerror',(error) => errors.push(error.message));
   await page.goto(app+'/check-balance');
   await page.getByRole('button',{name:'Pumasok'}).click();
   await page.getByLabel('Pangalan Mo').fill('GCash');
   await page.getByRole('button',{name:fixture.name,exact:true}).click();
   const pay=page.getByRole('button',{name:'Magbayad Dito',exact:true});
+  await pay.waitFor();
+  const history=page.getByRole('region',{name:'Status ng mga Isinumiteng Bayad'});
+  assert.equal(await history.count(),0);
   await pay.click();
   let dialog=page.getByRole('dialog');
   await dialog.getByRole('img',{name:'Opisyal na GCash QR Code'}).waitFor();
@@ -118,7 +142,18 @@ try {
   await file.setInputFiles({name:'replacement.webp',mimeType:'image/webp',buffer:Buffer.from(proofs[2].data,'base64')});
   await dialog.locator('[name=amount]').fill('65');
   await dialog.getByRole('button',{name:'Isumite ang Bayad'}).click();
-  await dialog.getByText('Natanggap na namin ang patunay ng iyong bayad.',{exact:false}).waitFor();
+  await page.getByText('Natanggap na namin ang patunay ng iyong bayad.',{exact:false}).waitFor();
+  await dialog.waitFor({state:'hidden'});
+  await history.getByText('Sinusuri pa ang Bayad',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Pangalan Mo').inputValue(),fixture.name);
+  assert.equal(await page.locator('input[name=status]').count(),0);
+  assert.equal(await history.getByText(fixture.id,{exact:true}).count(),0);
+  assert.equal(await page.evaluate(() => document.cookie.includes('kkc-payment')),false);
+  assert.equal((await context.cookies()).some((cookie) => cookie.httpOnly && cookie.secure && cookie.path==='/api/payment-status'),true);
+  assert.deepEqual(await page.evaluate(async (selection) => {
+    const response=await fetch('/api/payment-status',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({selection})});
+    return response.json();
+  },fixture.selection),{rows:[]});
   const upload=calls.find((call) => call.action==='proof');
   assert.equal(upload.headers['x-gcash-amount'],'65');
   assert.equal(upload.headers['x-gcash-token'],fixture.token);
@@ -126,9 +161,16 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth<=innerWidth),true);
 
   await page.goto(app+'/check-balance#payment_status='+fixture.status_key);
-  dialog=page.getByRole('dialog');
-  await dialog.getByRole('button',{name:'Tingnan ang Status',exact:true}).click();
-  await dialog.getByText('Sinusuri pa ang Bayad',{exact:true}).waitFor();
+  await page.waitForURL(app+'/check-balance');
+  await page.getByLabel('Pangalan Mo').fill('GCash');
+  await page.getByRole('button',{name:fixture.name,exact:true}).click();
+  await history.getByText('Sinusuri pa ang Bayad',{exact:true}).waitFor();
+  await history.getByText('Sinusuri pa ang Bayad',{exact:true}).waitFor();
+  status='rejected';
+  await page.clock.fastForward(45000);
+  await history.getByText('Hindi Nakumpirma ang Bayad',{exact:true}).waitFor();
+  await history.getByText('Malabo o kulang ang screenshot ng bayad.',{exact:true}).waitFor();
+  status='pending';
   await page.goto(app+'/check-balance#gcash_code='+fixture.code);
   await page.getByLabel('Pangalan Mo').fill('GCash');
   await page.getByRole('button',{name:fixture.name,exact:true}).click();
@@ -139,11 +181,15 @@ try {
   await dialog.getByRole('button',{name:'Subukan Ulit'}).click();
   await dialog.getByRole('img',{name:'Opisyal na GCash QR Code'}).waitFor();
   await page.keyboard.press('Escape');
+  status='approved';
   paid=true;
   await page.getByRole('button',{name:'I-refresh ang Utang'}).click();
   await page.getByText('Wala ka nang natitirang utang.',{exact:false}).waitFor();
   assert.equal(await pay.count(),0);
+  await history.getByText('Kumpirmado na ang Bayad',{exact:true}).waitFor();
+  await history.getByText(/Petsa ng Pagkumpirma/).waitFor();
 
+  status='pending';
   const review='/payments?tab=submissions&submission='+fixture.id;
   await page.goto(app+review);
   await page.waitForURL(app+'/login');

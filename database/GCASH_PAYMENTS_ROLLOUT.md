@@ -16,6 +16,8 @@
 
 For the direct payment update, apply [20261206090000_direct_gcash_payment.sql](migrations/20261206090000_direct_gcash_payment.sql) before deploying the updated frontend from `main`. The existing Edge Functions support the new upload sessions.
 
+For inline payment status, apply [20261207100000_customer_payment_status.sql](migrations/20261207100000_customer_payment_status.sql) before deploying from `main`. The Vercel payment-status function reads the existing `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` environment variables. It does not require a service-role key or changes to the deployed mailer.
+
 The account approval mailer already deployed can keep running during this rollout. The repository's registration mailer now imports the same SMTP helper as the new worker. Its templates, outbox, endpoint, and secrets are unchanged. Supabase Auth SMTP requires no changes.
 
 ## Configuration
@@ -29,11 +31,11 @@ The account approval mailer already deployed can keep running during this rollou
 | Supabase Vault | `kkc_project_url`, `kkc_registration_worker_secret` | Existing scheduler values. The worker secret matches the Edge Function secret. |
 | App settings | Notification recipient | Administrator-managed destination. The sender stays `kkcfoodbazaar@gmail.com`. |
 
-The private `payment-proofs` and `payment-qr` buckets accept JPEG, PNG, and WebP files up to 5 MB. The upload function checks the size and image structure before storage. Proofs use random paths and are available to verified administrators through 60-second signed URLs. The customer receives a separate status link valid for 90 days.
+The private `payment-proofs` and `payment-qr` buckets accept JPEG, PNG, and WebP files up to 5 MB. The upload function checks the size and image structure before storage. Proofs use random paths and are available to verified administrators through 60-second signed URLs. Check My Balance remembers recent payment receipts for up to 90 days in first-party `HttpOnly` cookies. The database matches each receipt to the selected balance record before returning its status.
 
 ## Verification and exception handling
 
-- Ask the customer to keep their private receipt link. Selecting their balance in the public checker lets **Magbayad Dito** open the QR and issue a 15-minute session for submitting proof against that balance. The administrator confirms the actual payment before any credit is posted.
+- Selecting a balance in the public checker lets **Magbayad Dito** open the QR and issue a 15-minute session for submitting proof against that balance. On a new device, an administrator can use **Copy private recovery link** from the submission details after confirming the customer's identity. Opening the link saves access on that browser. Confirm the actual payment before posting credit.
 - Verify the actual funds in official GCash transaction history and enter the verified transaction reference when available. The same normalized reference cannot be credited through both the proof workflow and the manual payment workflow. Empty references are supported.
 - Review the oldest-first breakdown before confirming. The database checks the outstanding balances from the time of submission again and posts allocations atomically. Orders created later are outside that submission's scope. Date-based bazaar payments and imported debt collections keep their original source links and actual receipt date. A single verified transfer can therefore appear as several allocation rows without double counting.
 - If the amount exceeds eligible balances or the customer already paid, use **Reconcile Payment** to record the amount, date, reference, and investigation note. Resolve the discrepancy in official GCash history before approving an eligible amount. A reconciliation note alone posts no money. Any excess refund or other settlement happens outside this workflow and should be documented before approval.

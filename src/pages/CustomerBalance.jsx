@@ -1,16 +1,21 @@
 import { translate as t, translateError, useLanguage } from '../localization/language';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, RefreshCw, Search, Wallet, X } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/branding/logo.webp';
 import { Details } from '../components/Ui';
-import { getCustomerBalance, searchCustomerBalances } from '../services/publicBalanceService';
+import { getCustomerBalance, getPaymentSubmissions, rememberPayment, searchCustomerBalances } from '../services/publicBalanceService';
 import { money, number } from '../utils/formatCurrency';
 import { dateOnly, dateTime } from '../utils/formatDate';
+import { rejectionReasons } from '../utils/gcashStatus';
 
 const statuses = { paid:'Fully Paid', partial:'Partially Paid', unpaid:'Unpaid' };
 const GcashDialog = lazy(() => import('../components/CustomerGcashDialog'));
-const GcashStatus = lazy(() => import('../components/CustomerGcashDialog').then(({CustomerPaymentStatus}) => ({default:CustomerPaymentStatus})));
+const submissionStates = { pending:'Pending Verification',approved:'Payment Confirmed',rejected:'Payment Not Confirmed' };
+const submissionDescriptions = {
+  pending:'We received your screenshot. Wait for administrator confirmation before your balance changes.',
+  approved:'Your payment was confirmed and deducted from your balance. Thank you!',
+};
 const filters = [
   ['all','All Events'],
   ['outstanding','Outstanding Balances'],
@@ -40,7 +45,24 @@ function HistoryTable({ caption, columns, rows }) {
   </table>;
 }
 
-function BalanceDetails({ balance, onRefresh, onClear, onPay }) {
+function SubmittedPayments({ rows }) {
+  const [limit,setLimit] = useState(5);
+  if (!rows.length) return null;
+  return <section className="customer-history submitted-payments" aria-labelledby="submitted-payments">
+    <h2 id="submitted-payments">{t('Submitted Payment Status')}</h2>
+    <ul className="customer-submissions">{rows.slice(0,limit).map((row,index) => <li key={row.submitted_at+':'+index} className="customer-event">
+      <div className="customer-summary-head"><strong>{row.method} · {money(row.amount)}</strong>
+        <span className={'customer-payment-status '+row.status}>{t(submissionStates[row.status])}</span></div>
+      <small className="muted">{t('Submitted at')} {dateTime(row.submitted_at)}</small>
+      {row.confirmed_at && <small className="muted">{t('Confirmed at')} {dateTime(row.confirmed_at)}</small>}
+      <p>{t(submissionDescriptions[row.status] ?? rejectionReasons[row.rejection_reason] ?? rejectionReasons.unverified)}</p>
+      {row.status==='rejected' && <small>{t('Submit a corrected screenshot using Click Here to Pay if needed.')}</small>}
+    </li>)}</ul>
+    {rows.length>limit && <button type="button" className="text-button" onClick={() => setLimit(limit+5)}>{t('View more submissions')}</button>}
+  </section>;
+}
+
+function BalanceDetails({ balance, submissions, feedback, onRefresh, onClear, onPay }) {
   useLanguage();
   const [filter, setFilter] = useState('all');
   const visible = (event) => filter === 'all' || (filter === 'paid' ? event.status === 'paid' : event.status !== 'paid');
@@ -61,6 +83,8 @@ function BalanceDetails({ balance, onRefresh, onClear, onPay }) {
         <button type="button" className="button secondary" onClick={onClear}><Search size={16} aria-hidden="true" />{t(" Search Another Name")}</button>
       </div>
     </section>
+    {feedback}
+    <SubmittedPayments rows={submissions} />
     {historical.length > 0 && <section className="customer-history" aria-labelledby="previous-balances">
       <h2 id="previous-balances">{t("Previous Bazaar Balances")}</h2>
       {historical.some(visible) ? historical.filter(visible).map((entry, index) => (
@@ -114,8 +138,8 @@ function Skeleton({ message, detail = false }) {
 
 export default function CustomerBalance() {
   const {hash}=useLocation();
-  const [entered, setEntered] = useState(false);
-  if (entered || /(?:^#|&)(?:gcash_code|payment_status)=/.test(hash)) return <BalanceChecker key={hash} hash={hash} />;
+  const [entered, setEntered] = useState(() => /(?:^#|&)(?:gcash_code|payment_status)=/.test(hash));
+  if (entered) return <BalanceChecker hash={hash} />;
 
   return <main className="balance-welcome" aria-labelledby="balance-welcome-title">
     <div className="balance-welcome-content">
@@ -134,6 +158,7 @@ export default function CustomerBalance() {
 
 function BalanceChecker({ hash }) {
   useLanguage();
+  const navigate = useNavigate();
   const heading = useRef(null);
   const input = useRef(null);
   const [name, setName] = useState('');
@@ -143,13 +168,31 @@ function BalanceChecker({ hash }) {
   const [result, setResult] = useState(null);
   const [refresh, setRefresh] = useState(0);
   const [suggestionsOpen, setSuggestionsOpen] = useState(true);
-  const [link] = useState(() => new URLSearchParams(hash.slice(1)));
-  const [paymentDialog,setPaymentDialog] = useState(() => link.has('payment_status') ? 'status' : null);
+  const [paymentDialog,setPaymentDialog] = useState(false);
+  const [submissions,setSubmissions] = useState([]);
+  const [paymentNotice,setPaymentNotice] = useState(null);
+  const [linkNotice,setLinkNotice] = useState('');
+  const [retrying,setRetrying] = useState(false);
+  const hasPending = submissions.some((submission) => submission.status==='pending');
   const term = name.trim();
   const canSearch = term !== '' && !selection;
   const matches = search?.matches;
 
   useEffect(() => heading.current?.focus({ preventScroll:true }),[]);
+
+  useEffect(() => {
+    const key = new URLSearchParams(hash.slice(1)).get('payment_status');
+    if (!key) return;
+    const request = new AbortController();
+    rememberPayment(key,request.signal).then(() => {
+      if (!request.signal.aborted) setRefresh((attempt) => attempt+1);
+    }).catch((error) => {
+      if (!request.signal.aborted) setLinkNotice(error.message);
+    }).finally(() => {
+      if (!request.signal.aborted) navigate({hash:''},{replace:true,preventScrollReset:true});
+    });
+    return () => request.abort();
+  },[hash,navigate]);
 
   useEffect(() => {
     if (!canSearch) return;
@@ -168,19 +211,37 @@ function BalanceChecker({ hash }) {
   useEffect(() => {
     if (!selection) return;
     const request = new AbortController();
-    getCustomerBalance(selection,request.signal).then((balance) => {
-      if (!request.signal.aborted) setResult({ balance });
-    }).catch((error) => {
-      if (!request.signal.aborted) setResult({ error:error.message });
-    });
+    async function loadBalance() {
+      const history = await getPaymentSubmissions(selection,request.signal).catch(() => null);
+      if (request.signal.aborted) return;
+      try {
+        const balance = await getCustomerBalance(selection,request.signal);
+        if (request.signal.aborted) return;
+        setResult({ balance });
+        if (history) setSubmissions(history.rows);
+      } catch (error) {
+        if (!request.signal.aborted) setResult({ error:error.message });
+      }
+    }
+    loadBalance();
     return () => request.abort();
   },[selection,refresh]);
+
+  useEffect(() => {
+    if (!selection || !hasPending || result?.error) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState==='visible') setRefresh((attempt) => attempt+1);
+    },45000);
+    return () => window.clearInterval(timer);
+  },[selection,hasPending,result?.error]);
 
   function updateName(value) {
     if (value.trim() !== term || selection) setSearch(null);
     setName(value);
     setSelection(null);
     setResult(null);
+    setSubmissions([]);
+    setPaymentNotice(null);
     setSuggestionsOpen(true);
   }
 
@@ -193,13 +254,39 @@ function BalanceChecker({ hash }) {
     setName(match.name);
     setSelection(match.selection);
     setResult(null);
+    setSubmissions([]);
+    setPaymentNotice(null);
     setSuggestionsOpen(false);
   }
 
   function reloadBalance() {
-    setResult(null);
     setRefresh((attempt) => attempt + 1);
   }
+
+  async function saveReceipt(key) {
+    try {
+      await rememberPayment(key);
+      setPaymentNotice({});
+    } catch {
+      setPaymentNotice({key});
+    }
+    reloadBalance();
+  }
+
+  async function submitted(key) {
+    await saveReceipt(key);
+    setPaymentDialog(false);
+  }
+
+  const feedback = paymentNotice && <div className="customer-submission-feedback">
+    <p className="notice success" role="status">{t('We received your payment proof. An administrator will verify it before your balance changes.')}</p>
+    {paymentNotice.key && <><p className="notice error" role="alert">{t('Your payment was submitted. Try saving its status on this device again.')}</p>
+      <button type="button" className="text-button" disabled={retrying} onClick={async () => {
+        setRetrying(true);
+        try { await saveReceipt(paymentNotice.key); }
+        finally { setRetrying(false); }
+      }}>{t('Try again')}</button></>}
+  </div>;
 
   return <main className="auth-page customer-balance-page">
     <section className="auth-form-side customer-balance-card">
@@ -235,17 +322,17 @@ function BalanceChecker({ hash }) {
             </button>
           </li>)}</ul> : <p className="customer-empty" role="status">{t("No customer found. Please check your spelling and try again.")}</p>)}
       </section>
+      {linkNotice && <p className="notice error" role="alert">{translateError(linkNotice)}</p>}
       {selection && (!result ? <Skeleton message={t("Loading balance…")} detail /> : result.error ?
         <div className="customer-search-feedback"><p className="notice error" role="alert">{translateError(result.error)}</p>
           <div className="actions wrap">
             <button type="button" className="button secondary" onClick={reloadBalance}>{t("Refresh Balance")}</button>
             <button type="button" className="button secondary" onClick={clear}>{t("Search Another Name")}</button>
           </div>
-        </div> : <BalanceDetails balance={result.balance} onRefresh={reloadBalance} onClear={clear} onPay={() => setPaymentDialog('pay')} />)}
-      <button type="button" className="text-button" onClick={() => setPaymentDialog('status')}>{t('Check Payment Status')}</button>
+        </div> : <BalanceDetails key={selection} balance={result.balance} submissions={submissions} feedback={feedback}
+          onRefresh={reloadBalance} onClear={clear} onPay={() => setPaymentDialog(true)} />)}
       {paymentDialog && <Suspense fallback={<Skeleton message={t('Loading…')} />}>
-        {paymentDialog==='status' ? <GcashStatus statusKey={link.get('payment_status') ?? ''} onClose={() => setPaymentDialog(null)} />
-          : <GcashDialog key={selection} selection={selection} onClose={() => setPaymentDialog(null)} />}
+        <GcashDialog key={selection} selection={selection} onClose={() => setPaymentDialog(false)} onSubmitted={submitted} />
       </Suspense>}
       <footer className="customer-balance-footer">{t("For payment concerns or balance discrepancies, please contact the bazaar administrator.")}</footer>
     </section>

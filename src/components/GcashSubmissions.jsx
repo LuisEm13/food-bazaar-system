@@ -3,9 +3,11 @@ import { translate as t, translateError, useLanguage } from '../localization/lan
 import { useSearchParams } from 'react-router-dom';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { deleteSubmission, paymentDetail, paymentImage, retryPaymentEmail, reviewPayment, submissions } from '../services/gcashService';
+import { deleteSubmission, paymentDetail, paymentImage, paymentStatusRecovery, rejectPayment, retryPaymentEmail, reviewPayment, submissions } from '../services/gcashService';
+import { appUrl } from '../lib/supabase';
 import { dateOnly, dateTime, fromLocal, localTime } from '../utils/formatDate';
 import { money } from '../utils/formatCurrency';
+import { rejectionReasons } from '../utils/gcashStatus';
 import { Dialog } from './ConfirmDialog';
 import DataTable from './DataTable';
 import RowActions from './RowActions';
@@ -37,8 +39,9 @@ function ReviewForm({ row, mode, onBack, onSaved }) {
   const expected=quote?.amount===amount && quote?.received===received ? quote.plan : null;
   return <FormDialog title={t(title)} submit={t(title)} danger={reject} onClose={onBack} wide onSubmit={async (form) => {
     if (!reject && !reconcile && (!expected || Number(expected.applied)!==Number(amount))) throw new Error('Preview and confirm the eligible payment allocation.');
-    await reviewPayment({ p_id:row.id,p_decision:mode,p_verified:form.has('verified'),p_amount:reject?null:amount,
-      p_received:reject?null:fromLocal(received),p_reference:form.get('reference'),p_note:form.get('note'),p_expected:expected?.allocations ?? null });
+    if (reject) await rejectPayment(row.id,form.get('note'),form.get('customerReason'));
+    else await reviewPayment({ p_id:row.id,p_decision:mode,p_verified:form.has('verified'),p_amount:amount,
+      p_received:fromLocal(received),p_reference:form.get('reference'),p_note:form.get('note'),p_expected:expected?.allocations ?? null });
     onSaved(mode);
   }}>
     <strong className="full">{row.name} · {money(row.amount)}</strong>
@@ -63,7 +66,8 @@ function ReviewForm({ row, mode, onBack, onSaved }) {
       </div>}
       {reconcile && <p className="notice full">{t('Save the received amount and investigation notes. The submission stays pending while the payment is reconciled.')}</p>}
     </>}
-    <Field label={t('Reason')} full><textarea name="note" maxLength={500} defaultValue={row.review_note ?? ''} required={reject || reconcile
+    {reject && <Select label={t('Reason shown to customer')} name="customerReason" options={Object.entries(rejectionReasons).map(([code,label]) => [code,t(label)])} />}
+    <Field label={t(reject ? 'Private admin note' : 'Reason')} full><textarea name="note" maxLength={500} defaultValue={row.review_note ?? ''} required={reject || reconcile
       || Number(amount)!==Number(row.amount) || Number(amount)!==Number(row.verified_amount ?? amount)} /></Field>
   </FormDialog>;
 }
@@ -75,6 +79,7 @@ function SubmissionDetail({ id, initial, onClose, onChange, onDelete }) {
   const [image,setImage]=useState(null);
   const [imageError,setImageError]=useState('');
   const [emailError,setEmailError]=useState('');
+  const [recoveryError,setRecoveryError]=useState('');
   const load=useCallback(async () => await paymentDetail(id) ?? {missing:true},[id]);
   const query=useData(load,'finance orders receivables');
   const row=query.data;
@@ -109,10 +114,20 @@ function SubmissionDetail({ id, initial, onClose, onChange, onDelete }) {
           try { await retryPaymentEmail(id); query.reload(); onChange(); }
           catch (error) { setEmailError(error.message); }
         }}>{t('Retry notification')}</button>}
+        <button className="button secondary" onClick={async () => {
+          setRecoveryError('');
+          try {
+            const key=await paymentStatusRecovery(id);
+            const url=new URL(appUrl('check-balance'));
+            url.hash=new URLSearchParams({payment_status:key}).toString();
+            await navigator.clipboard.writeText(url.href);
+            notify('Private link copied. Share only with the customer after verifying their identity.');
+          } catch (error) { setRecoveryError(error.message); }
+        }}>{t('Copy private recovery link')}</button>
         <button className="button danger" onClick={() => onDelete(record)}>{t('Delete Submission')}</button>
       </div>
       {record.notification_error && <p className="muted">{t(record.notification_error)}</p>}
-      {(imageError || emailError) && <p className="notice error" role="alert">{translateError(imageError || emailError)}</p>}
+      {(imageError || emailError || recoveryError) && <p className="notice error" role="alert">{translateError(imageError || emailError || recoveryError)}</p>}
       {image && <a href={image} target="_blank" rel="noreferrer"><img className="payment-proof-preview" src={image} alt={t('Payment screenshot')} referrerPolicy="no-referrer" /></a>}
       <h3 className="section-label">{t('Original payment allocation')}</h3><Allocation plan={record.original_plan} />
       {record.status==='approved' && record.posted_plan?.allocations && <>

@@ -509,6 +509,14 @@ form > .notice { margin-top: 11px; }
 .customer-payment-status.paid { color: #18552e; background: #e1f4e4; }
 .customer-payment-status.partial { color: #774400; background: #ffebba; }
 .customer-payment-status.unpaid { color: var(--red-deep); background: #fce3e3; }
+.customer-payment-status.pending { color: #774400; background: #ffebba; }
+.customer-payment-status.approved { color: #18552e; background: #e1f4e4; }
+.customer-payment-status.rejected { color: var(--red-deep); background: #fce3e3; }
+.customer-submissions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.customer-submissions > li { display: grid; gap: 4px; padding: 10px 12px; background: var(--paper); }
+.customer-submissions p,.customer-submissions small { margin: 0; font-size: .84rem; }
+.submitted-payments > .text-button { justify-self: start; }
+.customer-submission-feedback { margin-top: 12px; }
 .customer-event { border: 1px solid var(--line); border-radius: 10px; }
 .customer-event > summary { display: flex; align-items: center; gap: 8px; padding: 11px 12px; min-height: 44px; cursor: pointer; list-style: none; }
 .customer-event > summary::-webkit-details-marker { display: none; }

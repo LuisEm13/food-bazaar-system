@@ -20,6 +20,8 @@ export async function testGcashPayments(db,admin,staff) {
   const receiptTime=() => value('select clock_timestamp()::text as value');
   const budget=() => value('select public.bazaar_event_budget($1) as value',[event]);
   const status=(key) => value('select public.gcash_payment_status($1) as value',[key]);
+  const customerHistory=(selection,keys) => value('select public.get_customer_payment_submissions($1,$2) as value',[selection,keys]);
+  const recovery=(id) => value('select public.get_gcash_status_recovery($1) as value',[id]);
   const detail=(id,amount,date) => value('select public.get_gcash_submission($1,$2,$3) as value',[id,amount ?? null,date ?? null]);
   const portal=(selection) => value('select public.open_gcash_payment($1) as value',[selection]);
   const legacyPortal=(selection,code) => value('select public.open_gcash_payment($1,$2) as value',[selection,code]);
@@ -97,6 +99,14 @@ export async function testGcashPayments(db,admin,staff) {
   assert.equal(await value('select public.claim_gcash_notification() as value'),null);
   assert.deepEqual(await value('select public.orphaned_gcash_proofs() as value'),['orphan.webp']);
 
+  await logIn('','anon');
+  assert.deepEqual(await customerHistory(mySelection,[]),{rows:[]});
+  assert.deepEqual(await customerHistory(mySelection,[rejected.status_key,randomUUID()]),{rows:[]});
+  assert.deepEqual(await customerHistory(otherSelection,[rejected.status_key]),{rows:[]});
+  await assert.rejects(recovery(sent.id),/permission denied/);
+  await assert.rejects(query('select * from bazaar_private.payment_submissions'),/permission denied/);
+  assert.equal((await customerHistory(mySelection,[sent.status_key])).rows[0].status,'pending');
+
   await logIn(admin);
   assert.deepEqual(await budget(),baseline);
   assert.equal((await detail(sent.id)).notification_status,'failed');
@@ -123,7 +133,9 @@ export async function testGcashPayments(db,admin,staff) {
   const stamp=await receiptTime();
   const plan=(await detail(sent.id,120,stamp)).plan.allocations;
   assert.deepEqual(plan.map(({kind,amount}) => [kind,amount]),[['previous',100],['order',20]]);
-  await approve(rejected.id,null,null,null,null,false,'reject','Screenshot did not match GCash history');
+  assert.equal(await recovery(sent.id),sent.status_key);
+  await assert.rejects(query('select public.reject_gcash_payment($1,$2,$3)',[rejected.id,'Private note','arbitrary text']),/valid customer-facing reason/);
+  await query('select public.reject_gcash_payment($1,$2,$3)',[rejected.id,'Private admin note: screenshot did not match GCash history','unreadable']);
   assert.deepEqual(await budget(),baseline);
   await assert.rejects(approve(sent.id,120,stamp,plan,'ref-101',false),/Verify/);
   await assert.rejects(approve(sent.id,120,stamp,[],'ref-101'),/balances changed/);
@@ -153,7 +165,14 @@ export async function testGcashPayments(db,admin,staff) {
   assert.equal((await query('select id from public.payments where sale_id=$1',[otherOrder])).length,1);
   await logIn('','anon');
   assert.equal((await status(sent.status_key)).status,'approved');
-  assert.match((await status(rejected.status_key)).reason,/did not match/);
+  const approvedStatus=(await customerHistory(mySelection,[sent.status_key,rejected.status_key])).rows[0];
+  assert.equal(approvedStatus.status,'approved');
+  assert.ok(approvedStatus.confirmed_at);
+  assert.deepEqual(Object.keys(approvedStatus).sort(),['amount','confirmed_at','method','rejection_reason','status','submitted_at']);
+  const newOtherSelection=(await value("select public.search_customer_balances('Other GCash Fixture') as value")).matches[0].selection;
+  const rejectedStatus=(await customerHistory(newOtherSelection,[rejected.status_key])).rows[0];
+  assert.deepEqual([rejectedStatus.status,rejectedStatus.rejection_reason],['rejected','unreadable']);
+  assert.deepEqual(Object.keys(await status(rejected.status_key)).sort(),['amount','created_at','status']);
   assert.equal(await status(sent.id),null);
   await assert.rejects(detail(sent.id),/permission denied/);
   await assert.rejects(remove(changed.id,'pending'),/permission denied/);
@@ -180,6 +199,8 @@ export async function testGcashPayments(db,admin,staff) {
   assert.equal((await status(changed.status_key)).status,'removed');
   assert.equal((await status(rejected.status_key)).status,'removed');
   assert.equal((await status(sent.status_key)).status,'approved');
+  assert.equal((await customerHistory(mySelection,[sent.status_key])).rows[0].status,'approved');
+  assert.deepEqual(await customerHistory(newOtherSelection,[rejected.status_key]),{rows:[]});
   await logIn('','service_role');
   assert.equal(await value('select public.claim_gcash_notification() as value'),null);
   await db.exec('reset role');

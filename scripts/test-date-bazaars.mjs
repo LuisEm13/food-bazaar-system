@@ -20,6 +20,7 @@ const budgetMigration = '20261205110000_fixed_bazaar_budget.sql';
 const gcashMigration = '20261205120000_gcash_payment_submissions.sql';
 const directPaymentMigration = '20261206090000_direct_gcash_payment.sql';
 const deleteSubmissionMigration = '20261206100000_delete_gcash_submissions.sql';
+const customerPaymentStatusMigration = '20261207100000_customer_payment_status.sql';
 const admin = '10000000-0000-4000-8000-000000000005';
 const query = async (sql, values = []) => (await db.query(sql,values)).rows;
 const one = async (...args) => (await query(...args))[0];
@@ -62,7 +63,7 @@ try {
       (select sum(net_profit) from public.previous_bazaar_summaries) as imported_profit`);
   }
   for (const filename of filenames) {
-    if ([budgetMigration,gcashMigration,directPaymentMigration,deleteSubmissionMigration].includes(filename)) continue;
+    if ([budgetMigration,gcashMigration,directPaymentMigration,deleteSubmissionMigration,customerPaymentStatusMigration].includes(filename)) continue;
     if (filename === '20261201110000_date_bazaars_and_catalog.sql') {
       const historic = (await one("insert into public.bazaar_events(name,event_date,status) values ('Historic','2026-11-30','completed') returning id")).id;
       await query("insert into public.bazaar_events(name,event_date,status) values ('Existing date','2026-11-30','upcoming')");
@@ -410,6 +411,7 @@ try {
   await db.exec(await readFile(new URL(gcashMigration,migrations),'utf8'));
   await db.exec(await readFile(new URL(directPaymentMigration,migrations),'utf8'));
   await db.exec(await readFile(new URL(deleteSubmissionMigration,migrations),'utf8'));
+  await db.exec(await readFile(new URL(customerPaymentStatusMigration,migrations),'utf8'));
   await testGcashPayments(db,admin,unverified);
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {

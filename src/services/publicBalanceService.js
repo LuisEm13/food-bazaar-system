@@ -21,3 +21,16 @@ export async function searchCustomerBalances(name, signal) {
 
 export const getCustomerBalance = (selection, signal) =>
   lookup('get_customer_balance',{ p_selection:selection },signal);
+
+async function paymentStatus(input,signal) {
+  const response = await fetch('/api/payment-status',{
+    method:'POST',headers:{ 'Content-Type':'application/json' },credentials:'same-origin',cache:'no-store',
+    body:JSON.stringify(input),signal,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || 'Payment status could not be loaded. Try refreshing your balance.');
+  return data;
+}
+
+export const rememberPayment = (key,signal) => paymentStatus({ key },signal);
+export const getPaymentSubmissions = (selection,signal) => paymentStatus({ selection },signal);

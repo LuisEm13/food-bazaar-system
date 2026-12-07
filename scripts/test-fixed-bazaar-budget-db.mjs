@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { profitAfterReceivables } from '../src/utils/profitReceivables.js';
 
 export async function testFixedBazaarBudget(db, admin, staff, migration) {
+  const sample = { profit:763,unpaid:350,contributorShares:0 };
+  assert.equal(profitAfterReceivables(sample).adjusted,413);
+  assert.equal(profitAfterReceivables({ ...sample,unpaid:250 }).adjusted,513);
+  assert.equal(profitAfterReceivables({ ...sample,unpaid:0 }).adjusted,763);
+  assert.equal(profitAfterReceivables({ ...sample,profit:null }).adjusted,null);
+  assert.equal(profitAfterReceivables({ ...sample,contributorShares:null }).adjusted,null);
+  const dated = { ...sample,sharedProductIds:new Set(['42']) };
+  assert.equal(profitAfterReceivables(dated,[{sale_items:[{product_id:'41'}]}]).adjusted,413);
+  assert.equal(profitAfterReceivables(dated,[{sale_items:[{product_id:'42'}]}]).partialShareScope,true);
   const rows = async (sql, args = []) => (await db.query(sql,args)).rows;
   const value = async (...args) => (await rows(...args))[0]?.value;
   async function as(user, role = 'authenticated') {
@@ -17,6 +27,10 @@ export async function testFixedBazaarBudget(db, admin, staff, migration) {
   const create = (id,date) => rows("select public.create_date_bazaar($1,$2,'[]')",[id,date]);
   const summary = (id) => value('select public.bazaar_financial_summary($1) as value',[id]);
   const share = () => value('select public.bazaar_product_share_summary($1) as value',[event]);
+  async function receivableProfit() {
+    const report = await summary(event);
+    return profitAfterReceivables({ ...report,contributorShares:(await share()).contributor_shares });
+  }
   const allocate = (request,amount) => rows("select public.allocate_bazaar_budget($1,$2,$3,'Cash','Extra stock budget')",[request,event,amount]);
   const reimb = (expense,amount,source,part = 'advance',request=randomUUID()) => rows(
     "select public.record_bazaar_funded_reimbursement($1,$2,$3,'Cash',$4,null,null,$5,$6)",[request,expense,amount,today,part,source]);
@@ -79,6 +93,9 @@ export async function testFixedBazaarBudget(db, admin, staff, migration) {
   assert.equal((await budget()).starting,1600);
   await order(personal,5,60,300);
   const oldDebt = await order(shop,1,60,0);
+  const activeProfit = await receivableProfit();
+  assert.equal(activeProfit.adjusted,activeProfit.retained-60);
+  assert.ok(activeProfit.adjusted<0);
   assert.deepEqual([(await budget()).collected,(await budget()).outstanding,(await budget()).remaining],[300,60,633]);
   const paidGeneral = (await funds()).available;
   await reimb(payable.expense_id,20,'general');
@@ -114,15 +131,31 @@ export async function testFixedBazaarBudget(db, admin, staff, migration) {
   await create(next,'2027-02-27');
   assert.equal((await budget(next)).remaining,1600);
   await rows("select public.transition_bazaar($1,'active')",[next]);
-  await rows("select public.record_bazaar_payment($1,$2,60,'Cash','',null)",[oldDebt,randomUUID()]);
+  const outstanding = await summary(event);
+  const nextBeforePayment = await summary(next);
+  const balanceBeforePayment = await funds();
+  assert.deepEqual(await receivableProfit(),activeProfit);
+  await rows("select public.record_bazaar_payment($1,$2,20,'Cash','',null)",[oldDebt,randomUUID()]);
+  assert.deepEqual([(await summary(event)).unpaid,(await receivableProfit()).adjusted],[40,activeProfit.adjusted+20]);
+  assert.equal((await funds()).cash,balanceBeforePayment.cash+20);
+  await rows("select public.record_bazaar_payment($1,$2,40,'GCash','Profit test',null)",[oldDebt,randomUUID()]);
+  assert.deepEqual(await summary(next),nextBeforePayment);
+  assert.equal((await funds()).gcash,balanceBeforePayment.gcash+40);
+  const settled = await summary(event);
+  assert.deepEqual([settled.sales,settled.profit,settled.orders,settled.unpaid],[outstanding.sales,outstanding.profit,outstanding.orders,0]);
+  assert.equal((await receivableProfit()).adjusted,snapshot.retained_earnings);
   assert.equal((await budget(next)).collected,0,'Past bazaar payments are not sales for the active bazaar');
   assert.deepEqual(await budget(event,true),snapshot,'Completion snapshot preserves receivables as they stood on close');
   assert.deepEqual([(await budget()).collected,(await budget()).outstanding,(await budget()).remaining],[360,0,683]);
+  await rows("select public.record_bazaar_payment($1,$2,10,'GCash','Fixture refund',null,true)",[oldDebt,randomUUID()]);
+  assert.equal((await receivableProfit()).adjusted,snapshot.retained_earnings-10);
+  assert.equal((await funds()).gcash,balanceBeforePayment.gcash+30);
+  assert.deepEqual(await summary(next),nextBeforePayment);
   await as(staff);
   await assert.rejects(budget(),/Access denied/);
   await assert.rejects(allocate(randomUUID(),100),/Access denied/);
   await as('','anon');
   await assert.rejects(budget(),/permission denied/);
   await db.exec('reset role');
-  console.log('Passed: automatic budget, legacy records, no duplicate reserve/debit, spending and overspending, voids, payments, Abono, profit sharing, closing, new bazaar and access controls.');
+  console.log('Passed: fixed budget, retained profit, late Cash and GCash collections, event isolation, closing snapshots, Abono, profit sharing, and access controls.');
 }

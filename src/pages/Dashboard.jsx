@@ -6,13 +6,15 @@ import banner from '../assets/branding/food-bazaar-banner.webp';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
-import { dashboardData, financialSummary } from '../services/reportService';
+import { useFundsRefresh } from '../hooks/useFundsRefresh';
+import { dashboardData, financialOverview } from '../services/reportService';
 import { closingValues } from '../services/productService';
 import { Breakdown, SeriesChart } from '../components/DeferredCharts';
 import { DateRange, EventSelect, Load, Panel, Select, Status } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
-import ProfitSharing from '../components/ProfitSharing';
+import { ProfitSharingPanel } from '../components/ProfitSharing';
+import ProfitReceivableCards from '../components/ProfitReceivableCards';
 import EmptyState from '../components/EmptyState';
 import { dateOnly, dateTime, rangeFor } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
@@ -20,22 +22,22 @@ import { indexBy, labelFor, orderNumber, sum, sumMoney } from '../utils/calculat
 import { productSales, scopeData, trends } from '../utils/reporting';
 
 const periods = [['current','Current Active Bazaar'],['upcoming','Upcoming Bazaar'],['previous','Previous Bazaar'],['specific','Specific Bazaar Date'],['all','All Bazaars'],['today','Today'],['week','This Week'],['month','This Month'],['custom','Custom Date Range']];
-function DashboardMetrics({totals,scoped}) {
+function DashboardMetrics({totals,scoped,sales}) {
   const display = (formatter,value) => value == null ? '?' : formatter(value);
   const metrics = [
     ['Total Sales',display(money,totals?.sales ?? (scoped && sumMoney(scoped.sales,'total'))),Wallet],
     ...(totals ? [
       ['Actual Product Purchases',display(money,totals.purchases),Coins],
       ['Gross Profit',totals.gross == null ? 'Incomplete' : money(totals.gross),ChartNoAxesColumnIncreasing],
-      ['Net Profit',totals.profit == null ? 'Incomplete' : money(totals.profit),ChartNoAxesColumnIncreasing,'red'],
     ] : []),
     ['Total Collected Payments',display(money,totals?.collected ?? (scoped && sumMoney(scoped.payments,'amount'))),HandCoins],
-    ['Total Unpaid Balance',display(money,totals?.unpaid ?? (scoped && sumMoney(scoped.sales,'balance'))),Clock3,'red'],
+    ...(!totals ? [['Total Unpaid Balance',display(money,scoped && sumMoney(scoped.sales,'balance')),Clock3,'red']] : []),
     ['Unpaid orders',display(number,totals?.unpaid_orders ?? (scoped && scoped.sales.filter((item) => item.balance > 0).length)),Clock3],
     ['Total Orders',display(number,totals?.orders ?? scoped?.orders.length),ShoppingBag],
     ['Total Items Sold',display(number,totals?.items ?? (scoped && sum(scoped.sales.flatMap((sale) => sale.sale_items),'quantity'))),Package],
   ];
-  return <div className="stat-grid dashboard-stats">{metrics.map(([label,value,icon,tone]) => <StatCard key={label} label={label} value={value} icon={icon} tone={tone} />)}</div>;
+  return <div className="stat-grid dashboard-stats">{totals && <ProfitReceivableCards summary={totals} sales={sales} unavailable="Incomplete" />}
+    {metrics.map(([label,value,icon,tone]) => <StatCard key={label} label={label} value={value} icon={icon} tone={tone} />)}</div>;
 }
 
 export default function Dashboard() {
@@ -59,9 +61,10 @@ export default function Dashboard() {
   const query = useData(loadData,admin ? 'catalog orders finance inventory' : 'catalog orders',{abortable:true});
   const loadSummary = useCallback(async () => {
     if (!admin || missingScope) return missingScope ? { profit:0 } : {};
-    return financialSummary({ event, from:dates.from, to:dates.to });
+    return financialOverview({ event, from:dates.from, to:dates.to });
   }, [admin,event,dates.from,dates.to,missingScope]);
   const totalsQuery = useData(loadSummary,admin && !missingScope ? 'events orders finance inventory' : '');
+  useFundsRefresh(totalsQuery.reload,admin && !missingScope);
   const closedId = selected?.inventory_isolated && selected.status === 'completed' ? selected.id : null;
   const loadClosing = useCallback(() => admin && closedId ? closingValues(closedId) : Promise.resolve([]),[admin,closedId]);
   const closingQuery = useData(loadClosing,admin && closedId ? 'catalog inventory' : '');
@@ -76,8 +79,10 @@ export default function Dashboard() {
     <Load query={eventsQuery}>{() => missingScope
       ? <EmptyState title={period === 'specific' ? t("Choose a bazaar date") : t("No bazaar for this selection")}>{t("Choose a different date to see sales and collections.")}</EmptyState>
       : <>
-    {admin && <Load query={totalsQuery} hideStale>{(totals) => <DashboardMetrics totals={totals} />}</Load>}
-    {admin && selected && <ProfitSharing event={selected} compact />}
+    {admin && <Load query={totalsQuery} hideStale>{(totals) => <>
+      <DashboardMetrics totals={totals} sales={query.data?.sales} />
+      {selected && <ProfitSharingPanel event={selected} compact query={{ data:totals.sharing,error:totals.sharingError,reload:totalsQuery.reload }} />}
+    </>}</Load>}
     <Load query={query} hideStale>{(data) => {
       const scoped = scopeData(data, { event, ...dates });
       const chart = trends(scoped);

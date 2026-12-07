@@ -86,7 +86,7 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (key === 'bazaar_previous_receivables') return respond(balances);
   if (key === 'bazaar_previous_collections') return respond(collections);
   if (key === 'bazaar_financial_summary') return respond(request.postDataJSON().p_event === event.id
-    ? { ...report, capital:1000, expenses:488, profit:113.20,
+    ? { ...report, capital:1000, expenses:488, profit:113.20,unpaid:sale.balance,
       cash:event.status === 'completed' ? 100 : 612, available:event.status === 'completed' ? 100 : 612,
       capital_returns:event.status === 'completed' ? 512 : 0 } : report);
   if (key === 'bazaar_available_funds') return respond({ cash:0,gcash:40,available:40,movements:{
@@ -250,6 +250,8 @@ try {
   const bazaarDetails = page.getByRole('dialog');
   await bazaarDetails.getByRole('article').filter({ hasText:'Expense/Capital' }).getByText('₱488.00',{ exact:true }).waitFor();
   await bazaarDetails.getByRole('article').filter({ hasText:'Net profit' }).getByText('₱113.20',{ exact:true }).waitFor();
+  await bazaarDetails.getByRole('article').filter({ has:page.getByText('Outstanding Customer Balance',{ exact:true }) }).getByText('₱35.00',{ exact:true }).waitFor();
+  await bazaarDetails.getByRole('article').filter({ hasText:'Profit Less Outstanding Receivables' }).getByText('₱78.20',{ exact:true }).waitFor();
   await bazaarDetails.getByRole('article').filter({ hasText:'Opening Balance' }).getByText('₱1,000.00',{ exact:true }).waitFor();
   await bazaarDetails.getByRole('article').filter({ hasText:'Cash on Hand' }).getByText('₱512.00',{ exact:true }).waitFor();
   await bazaarDetails.getByText('Unused opening cash at completion',{ exact:true }).waitFor();

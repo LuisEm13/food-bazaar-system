@@ -13,6 +13,7 @@ const product = { id:'1',event_id:event.id,product_name:'Squid Ball',stock:2,pri
 const customer = { id:randomUUID(),name:'Test buyer',created_at:stamp };
 const sales = [];
 let contributorShare = 30;
+let outstanding = 350;
 const peers = new Map();
 const headers = { 'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'*' };
 const errors = [];
@@ -73,6 +74,14 @@ async function session(role) {
     if (key === 'products') return respond([product]);
     if (key === 'bazaar_product_costs') return respond([{id:product.id,cost_per_serving:12}]);
     if (key === 'bazaar_inventory_values') return respond([{id:product.id,stock_value:12*product.stock}]);
+    if (key === 'bazaar_financial_summary') {
+      assert.equal(role,'admin');
+      return respond({ sales:1000,profit:763,gross:800,unpaid:outstanding,orders:2,items:2,complete_cost:true });
+    }
+    if (key === 'bazaar_reimbursement_payables') {
+      assert.equal(role,'admin');
+      return respond([{id:'fixture-share',event_id:event.id,product_id:product.id}]);
+    }
     if (key === 'bazaar_product_share_summary') {
       assert.equal(role,'admin');
       return respond({rows:[{contributor_share:contributorShare}],product_gross:100,direct_costs_and_losses:0,
@@ -242,14 +251,41 @@ try {
   await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));
   const shareValue = (page,value) => page.locator('dd').filter({hasText:new RegExp('^₱'+value)}).first();
   await Promise.all([cashier.page,manager.page].map((page) => shareValue(page,'30\\.00$').waitFor()));
+  const card = (page,label,value) => page.locator('.stat').filter({ has:page.getByText(label,{exact:true}) }).getByText(value,{exact:true});
+  const adjusted = (page,value) => card(page,'Profit Less Outstanding Receivables',value);
+  await adjusted(manager.page,'₱383.00').waitFor();
   const summaryReads = manager.reads.bazaar_product_share_summary;
   contributorShare = 50;
   broadcast('realtime:kkc-bazaar-admin','finance');
   await Promise.all([cashier.page,manager.page].map((page) => shareValue(page,'50\\.00$').waitFor()));
   assert.equal(manager.reads.bazaar_product_share_summary,summaryReads+1);
+  await adjusted(manager.page,'₱363.00').waitFor();
+  await cashier.page.goto(app+'/reports?tab=profit&event='+event.id);
+  await status(cashier.page,'Live');
+  await adjusted(cashier.page,'₱363.00').waitFor();
+  const profitCard = cashier.page.locator('.stat').filter({ has:cashier.page.getByText('Profit Less Outstanding Receivables',{exact:true}) });
+  await profitCard.getByLabel('About this metric').click();
+  await profitCard.getByText(/Use Cash and GCash balances/).waitFor();
+  const previousSummaryReads = manager.reads.bazaar_financial_summary;
+  outstanding = 250;
+  broadcast('realtime:kkc-bazaar','orders');
+  await Promise.all([cashier.page,manager.page].map((page) => adjusted(page,'₱463.00').waitFor()));
+  await card(manager.page,'Net profit','₱763.00').waitFor();
+  assert.equal(manager.reads.bazaar_financial_summary,previousSummaryReads+1);
+  await cashier.page.getByLabel('Bazaar date').selectOption('');
+  await adjusted(cashier.page,'₱463.00').waitFor();
+  event.status = 'completed';
+  await cashier.page.goto(app+'/bazaars');
+  await status(cashier.page,'Live');
+  await cashier.page.getByRole('button',{name:'View Bazaar Details',exact:true}).click();
+  await adjusted(cashier.page,'₱463.00').waitFor();
+  outstanding = 0;
+  broadcast('realtime:kkc-bazaar','orders');
+  await adjusted(cashier.page,'₱713.00').waitFor();
+  await card(cashier.page,'Outstanding Customer Balance','₱0.00').waitFor();
   assert.equal(viewer.reads.bazaar_product_share_summary,undefined);
   assert.deepEqual(errors,[]);
-  console.log('Passed: multi-session stock, orders and profit shares, private topics, offline recovery, route changes, below-cost pricing, stale cart confirmation, mobile bundle tiers and receipts.');
+  console.log('Passed: multi-session stock, private Realtime, offline recovery, stale cart, mobile bundle receipts, live profit-sharing and receivables in Dashboard, Reports and completed Bazaar History.');
 } finally {
   await browser.close();
 }

@@ -4,7 +4,8 @@ import { listExpenses } from './expenseService';
 import { listMovements } from './inventoryService';
 import { listCategories, readProductRows } from './productService';
 import { salesData } from './salesService';
-import { listReimbursements } from './reimbursementService';
+import { listReimbursements, profitShareSummary } from './reimbursementService';
+import { sumMoney } from '../utils/calculations';
 export async function reportProducts() {
   const { products } = await readProductRows('id:id::text,product_name,price,stock,category_id,is_active,low_stock_threshold,event_id,closing_stock,serving_size,configuration');
   return products;
@@ -47,6 +48,32 @@ export async function productPerformance(event) {
   return { ...data, rows:products };
 }
 export const financialSummary = ({ event, from, to, collection } = {}) => rpc('bazaar_financial_summary', { p_event:event || null, p_from:from || null, p_to:to || null, p_collection_event:collection || false });
+
+const shareTotal = (sharing) => sharing.rows.length ? sharing.contributor_shares ?? null : 0;
+
+async function financialProfitShares({ event, from, to }) {
+  if (event && !from && !to) {
+    const sharing = await profitShareSummary(event);
+    return { sharing, contributorShares:shareTotal(sharing) };
+  }
+  const agreements = await rows('bazaar_reimbursement_payables','id,event_id,product_id','record_date',{
+    filter:(query) => event ? query.gt('share_percentage',0).eq('event_id',event) : query.gt('share_percentage',0),
+  });
+  if (from || to) return { contributorShares:0, sharedProductIds:new Set(agreements.map((row) => String(row.product_id))) };
+  const events = [...new Set(agreements.map((row) => row.event_id).filter(Boolean))];
+  const shares = [];
+  for (let offset = 0; offset < events.length; offset += 6) {
+    shares.push(...await Promise.all(events.slice(offset,offset+6).map(async (id) => shareTotal(await profitShareSummary(id)))));
+  }
+  return { contributorShares:shares.some((share) => share == null) ? null : sumMoney(shares,(share) => share) };
+}
+
+export async function financialOverview(options) {
+  const [summary, sharing] = await Promise.all([financialSummary(options),financialProfitShares(options).catch((error) => ({
+    contributorShares:null, sharingError:error.message,
+  }))]);
+  return { ...summary,...sharing };
+}
 export async function reportData() {
   const [orders, capital, expenses, movements, products, categories, reimbursements] = await Promise.all([salesData(),listCapital(),listExpenses(),listMovements(),reportProducts(),listCategories(),listReimbursements()]);
   return { ...orders, capital, expenses, movements, products, categories, reimbursements };

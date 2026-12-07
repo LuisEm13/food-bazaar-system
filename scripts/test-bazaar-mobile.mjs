@@ -935,6 +935,8 @@ async function testLocalization() {
   await page.getByRole('button',{name:'Mag-login',exact:true}).click();
   await page.waitForURL(app+'/');
   await visible(page.getByText('Kabuuang Benta',{exact:true}).first());
+  await visible(page.getByText('Totoong kita di kasama yung utang',{exact:true}));
+  await visible(page.getByText('Malinis na kita matapos ibawas ang hindi pa nakokolektang bayad.',{exact:true}));
   await checkPages(managementPages,'fil');
   await page.goto(app+'/products');
   await page.getByRole('button',{name:'Baguhin ang Presyo',exact:true}).first().click();

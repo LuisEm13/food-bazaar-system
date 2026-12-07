@@ -129,6 +129,12 @@ legend { font-family: var(--font-display); font-size: .96rem; font-weight: 600; 
 .stat p { font-size: .78rem; margin-bottom: 1px; color: #66564d; font-weight: 600; }
 .stat strong { display: block; font: 700 clamp(1.02rem, 1.6vw, 1.43rem)/1.2 var(--font-display); letter-spacing: -.04em; }
 .stat small { display: block; font-size: .73rem; color: var(--ink-muted); margin-top: 3px; }
+.stat:has(.stat-help) { position: relative; }
+.stat-label { display: flex; align-items: flex-start; gap: 4px; }
+.stat-help { flex: none; }
+.stat-help summary { display: grid; place-items: center; width: 26px; height: 26px; margin-top: -4px; border-radius: 6px; color: var(--red-deep); cursor: pointer; list-style: none; }
+.stat-help summary::-webkit-details-marker { display: none; }
+.stat-help-text { position: absolute; z-index: 2; inset-inline: 8px; margin-top: 4px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: white; box-shadow: var(--shadow); color: var(--ink-muted); font-size: .78rem; }
 .status { display: inline-flex; max-width: 100%; align-items: center; padding: 2px 8px; border-radius: 100px; background: #f3eae2; color: #574438; font-weight: 650; font-size: .73rem; line-height: 1.55; white-space: nowrap; text-transform: capitalize; }
 .status-paid,.status-active,.status-recorded,.status-completed { color: #205c31; background: #e9f6e9; }
 .status-partially-paid,.status-low-stock,.status-upcoming { color: #7b420a; background: #feebd3; }
@@ -663,6 +669,7 @@ form > .notice { margin-top: 11px; }
   .report-print tr { break-inside: avoid; }
   .report-print th,.report-print td { padding: 4px; font-size: 9pt; overflow-wrap: anywhere; }
   .report-print .panel,.report-print .stat { break-inside: avoid; }
+  .report-print .stat-help { display: none; }
   .report-print .stat-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .stat,.panel,.receipt,.table-card { box-shadow: none; }
 }

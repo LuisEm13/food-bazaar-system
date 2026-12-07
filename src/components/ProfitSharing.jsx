@@ -60,8 +60,13 @@ export default function ProfitSharing({ event, compact = false }) {
   const loader = useCallback(() => eventId ? profitShareSummary(eventId) : null,[eventId]);
   const query = useData(loader,eventId ? 'orders finance inventory events' : '');
   useFundsRefresh(query.reload,Boolean(eventId));
+  return <ProfitSharingPanel event={event} compact={compact} query={query} />;
+}
+
+export function ProfitSharingPanel({ event, compact = false, query }) {
+  useLanguage();
   const [adjustment,setAdjustment] = useState(null);
-  if (!eventId || !query.error && !query.data?.rows.length) return null;
+  if (!event || !query.error && !query.data?.rows.length) return null;
   const isFinal = event.status === 'completed';
   return <Panel title={t('Profit sharing')}><Load query={query}>{(summary) => {
     const retained = summary.product_earnings == null || summary.contributor_shares == null ? null

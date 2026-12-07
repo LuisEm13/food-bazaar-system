@@ -10,7 +10,7 @@ import { deleteEvent, deletePreviousBazaar, listPreviousBazaars, savePreviousBaz
 import { depositPreviousProfit, eventBudget, openingFundsForBazaar } from '../services/fundsService';
 import { closingValues, inventoryValues, sellingPrice } from '../services/productService';
 import { rows } from '../services/api';
-import { compareEvents, financialSummary, reportData, staffData } from '../services/reportService';
+import { compareEvents, financialOverview, financialSummary, reportData, staffData } from '../services/reportService';
 import { Dialog } from '../components/ConfirmDialog';
 import { Details, FormDialog, Header, Load, SearchField, Select, Status, Tabs } from '../components/Ui';
 import { CreateBazaarDialog } from '../components/ProductSetup';
@@ -147,7 +147,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
   const [open,setOpen] = useState(null);
   const completed = event.status === 'completed';
   const load = useCallback(async () => {
-    const [data,summary,values,opening,budget] = await Promise.all([admin ? reportData() : staffData(),admin ? financialSummary({ event:event.id }) : null,
+    const [data,summary,values,opening,budget] = await Promise.all([admin ? reportData() : staffData(),admin ? financialOverview({ event:event.id }) : null,
       admin && event.inventory_isolated ? completed ? closingValues(event.id) : inventoryValues() : [],
       admin ? openingFundsForBazaar(event.id) : null,admin ? eventBudget(event.id,true) : null]);
     let cashOnHand = null;

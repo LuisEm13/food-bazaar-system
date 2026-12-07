@@ -6,7 +6,7 @@ import { Download, Printer } from 'lucide-react';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { listPreviousBazaars } from '../services/bazaarService';
-import { compareEvents, financialSummary } from '../services/reportService';
+import { compareEvents, financialOverview, financialSummary } from '../services/reportService';
 import { financialReportData } from '../services/previousBalanceService';
 import { availableFunds } from '../services/fundsService';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
@@ -16,7 +16,7 @@ import DataTable from '../components/DataTable';
 import OrderProducts from '../components/OrderProducts';
 import ReportMetrics from '../components/ReportMetrics';
 import ProductPerformance from '../components/ProductPerformance';
-import ProfitSharing from '../components/ProfitSharing';
+import { ProfitSharingPanel } from '../components/ProfitSharing';
 import { bazaarDate, day, dateOnly, dateTime, inRange, rangeFor } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
 import { humanize, indexBy, labelFor, orderNumber, productNames, sumMoney } from '../utils/calculations';
@@ -175,24 +175,26 @@ export default function Reports() {
   const [second, setSecond] = useState('');
   const [printing, setPrinting] = useState(false);
   const { from, to } = period === 'custom' ? custom : rangeFor(period,day());
-  const eventScope = tab === 'compare' ? '' : event;
-  const collectionScope = tab === 'cash' || (tab === 'payments' && collection);
+  const comparing = tab === 'compare';
+  const cashFlow = tab === 'cash';
+  const eventScope = comparing ? '' : event;
+  const collectionScope = cashFlow || (tab === 'payments' && collection);
   const loadTotals = useCallback(async () => {
     if (aggregateOnly) return null;
     const options = { event:eventScope, collection:collectionScope };
-    const period = financialSummary({ ...options, from,to });
-    if (!eventScope && tab === 'cash') {
+    const period = (comparing ? financialSummary : financialOverview)({ ...options, from,to });
+    if (!eventScope && cashFlow) {
       const [summary,funds] = await Promise.all([period,availableFunds({ from,to })]);
       return { ...summary,funds };
     }
-    if (tab !== 'cash' || !from) return period;
+    if (!cashFlow || !from) return period;
     const prior = new Date(from + 'T12:00:00+08:00');
     prior.setUTCDate(prior.getUTCDate() - 1);
     const [summary, opening, closing] = await Promise.all([
       period, financialSummary({ ...options, to:day(prior) }), financialSummary({ ...options, to }),
     ]);
     return { ...summary, opening, closing };
-  },[aggregateOnly,eventScope,from,to,collectionScope,tab]);
+  },[aggregateOnly,eventScope,from,to,collectionScope,comparing,cashFlow]);
   const totals = useData(loadTotals,aggregateOnly ? '' : 'events orders receivables finance inventory openings');
   useFundsRefresh(totals.reload,!aggregateOnly);
   useFundsRefresh(query.reload,!aggregateOnly);
@@ -249,12 +251,13 @@ export default function Reports() {
       return <><div className="actions report-actions"><button className="button secondary" disabled={!report.rows.length} onClick={() => csv('bazaar-' + tab + '-report',report.rows,report.columns.map((column) => [column.value,column.label]))}><Download size={17} />{t(" Export CSV")}</button><button className="button secondary" onClick={print}><Printer size={17} />{t(" Print report")}</button></div>
         <section className="report-print print-area">
           <div className="section-heading"><div><h2>{title}</h2><p>{scope}</p></div></div>
-          {tab !== 'compare' && <ReportMetrics summary={metrics} />}
+          {tab !== 'compare' && <ReportMetrics summary={metrics} sales={scoped.sales} />}
           {tab === 'cash' && summary.funds?.configured && <p className="notice">{summary.funds.before_cutoff ? t("The selected dates end before the opening balance.") : t('Business-wide movements use the end-of-day opening balance on {date}.',{ date:dateOnly(summary.funds.effective_date) })}</p>}
           {tab === 'cash' && eventScope && <p className="muted">{t("Choose All bazaars to see how reimbursements and historical balance collections affect shared Cash and GCash.")}</p>}
           {!summary.complete_cost && (tab === 'profit' || tab === 'sales') && <p className="notice">{t("Profit is unavailable because one or more sales have no cost-per-serving snapshot.")}</p>}
           <ReportChart tab={tab} scoped={scoped} timeline={timeline} comparison={comparison} categories={data.categories} funds={summary.funds} />
-          {tab === 'profit' && eventScope && !from && !to && <ProfitSharing event={events.find((item) => item.id === eventScope)} compact />}
+          {tab === 'profit' && eventScope && !from && !to && <ProfitSharingPanel event={events.find((item) => item.id === eventScope)} compact
+            query={{ data:summary.sharing,error:summary.sharingError,reload:totals.reload }} />}
           {tab === 'inventory' && !eventScope && !from && !to && <Panel title={t("Current stock")}><DataTable rows={data.products} pageSize={printing ? Math.max(1,data.products.length) : 15} columns={[{ key:'product_name',label:'Product' },{ key:'stock',label:'Available servings' }]} /></Panel>}
           <DataTable key={tab} columns={columns} rows={report.rows} pageSize={printing ? Math.max(1,report.rows.length) : 15} empty={t("No records in this reporting period")} />
         </section>

@@ -58,7 +58,7 @@ export const requestReset = (email) => result(supabase.auth.resetPasswordForEmai
   { redirectTo: appUrl('reset-password') },
 )).catch((error) => { throw emailDeliveryError(error); });
 export const updateAccount = (values) => result(supabase.auth.updateUser(values, { emailRedirectTo: authCallback() }));
-export const profileFor = (id) => result(supabase.from('profiles').select('*').eq('id', id).maybeSingle());
+export const profileFor = (id, signal) => result(supabase.from('profiles').select('*').eq('id',id).abortSignal(signal).maybeSingle());
 export const updateName = (name) => rpc('update_profile_name', { p_name: name });
 export const listUsers = async () => (await rows('profiles')).filter((profile) => !profile.deleted_at || profile.auth_user_id);
 export async function deleteUser(id) {

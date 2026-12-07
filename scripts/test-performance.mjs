@@ -43,7 +43,7 @@ async function measure(url, signedIn) {
   try {
     const expiresAt = Math.floor(Date.now()/1000)+3600;
     const encoded = Buffer.from(JSON.stringify({sub:id,exp:expiresAt})).toString('base64url');
-    const user = {id,role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{}};
+    const user = {id,role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},email_confirmed_at:'2026-11-01T00:00:00Z'};
     await context.addInitScript(({signedIn,user,encoded,expiresAt}) => {
       localStorage.setItem('kkc-language','en');
       if (signedIn) localStorage.setItem('sb-bazaar-test-auth-token',JSON.stringify({

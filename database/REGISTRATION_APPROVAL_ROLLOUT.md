@@ -11,6 +11,8 @@
 
 For the Review Account email update on an existing deployment, publish the frontend before redeploying `registration-mailer`. The existing approval and rejection links continue to work until they expire.
 
+For automatic dashboard redirection, apply [the session preservation migration](migrations/20261207110000_preserve_pending_approval_sessions.sql) before publishing the frontend. It keeps valid sessions at first approval. The browser refreshes its own profile while the pending page is visible, using the existing profile RLS policy. Sessions revoked before the migration require a fresh sign-in.
+
 ```sql
 -- Run as the database owner with the verified owner's actual email.
 update public.profiles p

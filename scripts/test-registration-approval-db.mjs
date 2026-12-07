@@ -87,11 +87,8 @@ export async function testRegistrationApproval(db, admin) {
   assert.ok(approved.approved_at);
 
   await caller(applicant,initialSession);
-  assert.deepEqual(await memberRecords(),[],'previous pending session was revoked');
-  await reset();
-  const staffSession = await authSession(applicant);
-  await caller(applicant,staffSession);
-  assert.equal((await memberRecords()).length,1);
+  assert.equal((await memberRecords()).length,1,'existing verified session gains staff access on approval');
+  const staffSession = initialSession;
   assert.deepEqual(await query('select id from public.expenses limit 1'),[]);
   await assert.rejects(decide('role',applicant,null,null,'super_admin'),/Only a super administrator/);
   await assert.rejects(query("select public.set_user_access($1,'admin',true)",[applicant]),/permission denied/);
@@ -128,6 +125,7 @@ export async function testRegistrationApproval(db, admin) {
   await assert.rejects(query('update auth.users set deleted_at=now() where id=$1',[admin]),/Super administrator accounts are protected/);
 
   const rejected = await create('rejected@example.test','Another applicant');
+  const rejectedSession = await authSession(rejected);
   const original = newToken();
   await worker();
   const failed = await claim(original);
@@ -174,6 +172,9 @@ export async function testRegistrationApproval(db, admin) {
   await assert.rejects(review(replacement),/unavailable to your account/);
   await caller(admin);
   await decide('reject',null,replacement,'Please contact us.');
+  await reset();
+  assert.equal(await one('select id from auth.sessions where id=$1',[rejectedSession]),undefined);
+  await caller(admin);
   assert.equal((await profile(rejected)).rejected_by,admin);
   assert.equal((await profile(rejected)).rejection_reason,'Please contact us.');
   const audits = await query("select actor_id,after_values->>'approval_status' as status from public.audit_logs where table_name='profiles' and record_id=$1",[rejected]);

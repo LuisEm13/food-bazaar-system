@@ -2,7 +2,7 @@ import { translate as t, translateError, useLanguage } from '../localization/lan
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound, Wallet } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
+import { accountDestination, useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { register, requestReset, resendSignupVerification, signIn, signOut, updateAccount, verificationCooldownSeconds, verificationRetryAfter } from '../services/authService';
 import { Field } from '../components/Ui';
@@ -110,10 +110,10 @@ export default function Login({ mode = 'login' }) {
     return () => request.abort();
   }, [login, rememberMe, auth.loading, auth.user]);
 
-  if ((login || (signUp && !busy)) && !auth.loading && auth.user) {
-    if (auth.recovery) return <Navigate replace to="/reset-password" />;
-    if (auth.profile?.approval_status === 'pending') return <Navigate replace to="/account-pending" />;
-    if (!auth.profile?.active) return <Navigate replace to="/unauthorized" />;
+  const verifyingSignup = pendingSignup && auth.status === 'unverified';
+  if ((login || (signUp && !busy && !verifyingSignup)) && auth.user) {
+    if (auth.loading) return <main className="center-page"><LoadingSpinner /></main>;
+    if (auth.status !== 'approved') return <Navigate replace to={accountDestination(auth.status)} />;
     const destination = typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.includes('\\') ? from : '/';
     return <Navigate replace to={destination} />;
   }
@@ -151,7 +151,6 @@ export default function Login({ mode = 'login' }) {
         const { status } = await register(name, email, password);
         if (status === 'verification-requested') startVerificationCooldown(email, verificationCooldownSeconds);
         if (status !== 'existing') {
-          if (status === 'signed-in') await signOut({ scope:'local' });
           navigate('/account-pending',{ replace:true, state:{ registeredEmail:email } });
           return;
         }

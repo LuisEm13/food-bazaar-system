@@ -23,6 +23,10 @@ const requests = { [first]:applicant, [second]:other };
 const calls = [];
 const errors = [];
 let deletionAttempt = 0;
+let verifiedApplicant = false;
+let profileFailure = false;
+let applicantProfileChecks = 0;
+let applicantSignIns = 0;
 const jwt = (account) => Buffer.from('{"alg":"HS256"}').toString('base64url') + '.'
   + Buffer.from(JSON.stringify({ sub:account.id,exp:Math.floor(Date.now()/1000)+3600 })).toString('base64url') + '.dGVzdA';
 const authUser = (account, verified=true) => ({
@@ -66,6 +70,8 @@ async function newPage() {
     if (path === '/auth/v1/token') {
       const person = accounts.find((account) => account.account_email === request.postDataJSON().email);
       if (!person) return respond({ msg:'Invalid login credentials' },400);
+      if (person === applicant && !verifiedApplicant) return respond({error_code:'email_not_confirmed',msg:'Email not confirmed'},400);
+      if (person === applicant) applicantSignIns++;
       return respond({ access_token:jwt(person),refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:authUser(person) });
     }
     if (path === '/auth/v1/logout') return route.fulfill({ status:204,headers });
@@ -84,6 +90,10 @@ async function newPage() {
     }
     if (path === '/rest/v1/profiles') {
       const id = url.searchParams.get('id')?.slice(3);
+      if (id === applicant.id) {
+        applicantProfileChecks++;
+        if (profileFailure) return respond({message:'Profile temporarily unavailable'},503);
+      }
       const selected = id ? accounts.filter((account) => account.id===id) : accounts;
       return respond(request.headers().accept?.includes('application/vnd.pgrst.object') ? selected[0] : selected);
     }
@@ -126,7 +136,7 @@ try {
   await page.getByLabel('Password',{ exact:true }).fill('fixture-password');
   await page.getByLabel('Confirm Password').fill('fixture-password');
   await page.getByRole('button',{ name:'Create account' }).click();
-  await wait(page.getByRole('heading',{ name:'Account Pending Approval' }));
+  await wait(page.getByRole('heading',{ name:'Verify your email' }));
   await wait(page.getByText(applicant.account_email,{ exact:true }));
   assert.ok(await viewportFits(page));
   await page.getByRole('link',{ name:'Back to Login' }).click();
@@ -136,12 +146,25 @@ try {
   await wait(page.getByText('If this account exists, a password reset link will arrive by email.'));
   assert.deepEqual(calls.find((call) => call.path === '/auth/v1/recover'),{ path:'/auth/v1/recover',method:'POST',redirect:app + '/reset-password' });
   await page.getByRole('link',{ name:'Back to sign in' }).click();
-  await login(page,applicant.account_email);
-  await wait(page.getByText('Your account is still awaiting administrator approval.',{ exact:false }));
-  await page.goto(app + '/orders/new');
-  await wait(page.getByRole('heading',{ name:'Account Pending Approval' }));
-  await page.getByRole('button',{ name:'Back to Login' }).click();
-  await wait(page.getByRole('heading',{ name:'Magandang araw!' }));
+  const pending = await newPage();
+  await pending.context().routeWebSocket('wss://bazaar-test.supabase.co/**',(socket) => socket.close());
+  await pending.clock.install();
+  await pending.goto(app+'/login');
+  await login(pending,applicant.account_email);
+  await wait(pending.getByText('I-verify muna ang email mo bago mag-login.',{exact:false}));
+  verifiedApplicant = true;
+  await login(pending,applicant.account_email);
+  await wait(pending.getByRole('heading',{name:'Account Pending Approval'}));
+  await wait(pending.getByText('Checking approval status…',{exact:true}));
+  assert.equal(await pending.getByRole('link',{name:'Back to dashboard'}).count(),0);
+  await pending.goto(app+'/orders/new');
+  await pending.waitForURL(app+'/account-pending');
+  await wait(pending.getByRole('heading',{name:'Account Pending Approval'}));
+  profileFailure = true;
+  const failedLookup = pending.waitForResponse((response) => response.url().includes('/rest/v1/profiles') && response.status()===503);
+  await pending.clock.fastForward(6500);
+  await failedLookup;
+  assert.equal(await pending.getByRole('heading',{name:'Access unavailable'}).count(),0);
 
   await page.goto(link('review',first));
   await wait(page.getByRole('link',{ name:'Sign in to continue' }));
@@ -163,6 +186,30 @@ try {
   assert.equal(calls.filter((call) => call.operation === 'manage_registration').length,0);
   await page.getByRole('button',{ name:'Confirm Approval' }).click();
   await wait(page.getByRole('heading',{ name:'Account Approved' }));
+  profileFailure = false;
+  await pending.clock.fastForward(14500);
+  await pending.waitForURL(app+'/');
+  await wait(pending.getByRole('heading',{name:'Bazaar overview'}));
+  assert.equal(applicantSignIns,1);
+  assert.ok(applicantProfileChecks<10);
+  await pending.reload();
+  await wait(pending.getByRole('heading',{name:'Bazaar overview'}));
+  for (const path of ['/account-pending','/unauthorized']) {
+    await pending.goto(app+path);
+    await pending.waitForURL(app+'/');
+    await wait(pending.getByRole('heading',{name:'Bazaar overview'}));
+  }
+  await pending.goto(app+'/finance');
+  await wait(pending.getByRole('heading',{name:'Access unavailable'}));
+  await pending.getByRole('link',{name:'Back to dashboard'}).click();
+  await pending.waitForURL(app+'/');
+  applicant.approval_status='suspended';
+  applicant.active=false;
+  await pending.clock.fastForward(46000);
+  await wait(pending.getByRole('heading',{name:'Account Suspended'}));
+  await pending.close();
+  applicant.approval_status='approved';
+  applicant.active=true;
   assert.equal(new URL(page.url()).hash,'');
   await page.getByRole('link',{ name:'Go to User Management' }).click();
   await wait(page.getByRole('heading',{ name:'User Management' }));
@@ -218,7 +265,7 @@ try {
   await row.waitFor({ state:'detached',timeout:10000 });
   assert.equal(calls.filter((call) => call.action === 'delete').length,3);
   assert.deepEqual(errors,[]);
-  console.log('Passed signup, approval, rejection, access controls, and verified deletion UI with failure and retry at ' + width + 'px.');
+  console.log('Passed signup, approval in another browser, automatic dashboard, profile error recovery, session restoration, role denial, suspension, rejection, and deletion at ' + width + 'px.');
 } finally {
   await browser.close();
 }

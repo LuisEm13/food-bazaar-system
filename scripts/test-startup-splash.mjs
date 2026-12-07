@@ -84,7 +84,7 @@ try {
   await hungPage.close();
 
   const expiresAt = Math.floor(Date.now()/1000) + 3600;
-  const user = {id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{}};
+  const user = {id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},email_confirmed_at:'2026-11-01T00:00:00Z'};
   const access = Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:userId,exp:expiresAt})).toString('base64url')+'.dGVzdA';
   await page.addInitScript((session) => localStorage.setItem('sb-bazaar-test-auth-token',JSON.stringify(session)),{
     user,access_token:access,refresh_token:'test-refresh',expires_at:expiresAt,token_type:'bearer',
@@ -128,7 +128,7 @@ try {
 
   profileUnavailable = true;
   await page.goto(app+'/orders/new',{waitUntil:'commit'});
-  await verifyAppReady('Access unavailable');
+  await verifyAppReady('Account status unavailable');
   await visible(page.getByRole('button',{name:'Retry profile'}));
   console.log(`Passed startup splash at ${width}×${height}${reducedMotion ? ' with reduced motion' : ''}.`);
 } finally {

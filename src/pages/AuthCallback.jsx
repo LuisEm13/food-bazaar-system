@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
+import { accountDestination, useAuth } from '../hooks/useAuth';
 import { signupConfirmationFragment } from '../lib/supabase';
 import LoadingSpinner from '../components/LoadingSpinner';
 
@@ -21,9 +21,6 @@ export default function AuthCallback() {
       ? <Navigate replace to="/login" state={{ signupMessage: 'Email verified. You can access the system after an administrator approves your registration.' }} />
       : <Navigate replace to="/sign-up" state={{ signupError: 'Open the verification link from your email to continue.' }} />;
   }
-  if (auth.recovery) return <Navigate replace to="/reset-password" />;
-  if (auth.profile?.approval_status === 'pending') return <Navigate replace to="/account-pending" />;
-  if (auth.user && auth.profile?.active) return <Navigate replace to="/" />;
-  if (auth.user) return <Navigate replace to="/unauthorized" />;
+  if (auth.user) return <Navigate replace to={accountDestination(auth.status)} />;
   return <Navigate replace to="/login" state={{ signupMessage: 'Sign in to continue. If you still need to verify your email, open the link in your inbox.' }} />;
 }

@@ -21,7 +21,7 @@ export default function AccountApproval() {
   const rejected = action === 'reject';
   const choosing = action === 'review';
   const validLink = ['review','approve','reject'].includes(action) && /^[a-f0-9]{64}$/.test(token ?? '');
-  const authorized = Boolean(auth.profile?.active && auth.profile.is_super_admin && !auth.recovery);
+  const authorized = Boolean(auth.status === 'approved' && auth.profile.is_super_admin);
   const load = useCallback(() => authorized && validLink ? reviewRegistration(token) : Promise.resolve(null),
     [authorized,validLink,token]);
   const query = useData(load);
@@ -62,7 +62,7 @@ export default function AccountApproval() {
       <Link className="button primary" to="/login" state={{ from:pathname + hash }}>{t("Sign in to continue")}</Link>
     </> : !authorized ? <>
       <p className="notice error" role="alert">{t("Only an authorized super administrator can review this registration.")}</p>
-      <Link className="button secondary" to="/unauthorized">{t("Account access")}</Link>
+      <Link className="button secondary" to="/unauthorized" state={{permission:'superAdmin'}}>{t("Account access")}</Link>
     </> : <Load query={query}>{(person) => <form className="auth-form" onSubmit={confirm}>
       <Details entries={[[ 'Registered name',person.name ],[ 'Email',person.email ],[ 'Registered',dateTime(person.registered_at) ]]} />
       {rejected && <Field label={t("Rejection reason (optional)")}><textarea name="reason" maxLength={500} rows={3} /></Field>}

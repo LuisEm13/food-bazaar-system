@@ -29,7 +29,7 @@ async function session(role) {
   const expiration = Math.floor(Date.now()/1000)+3600;
   const jwt = Buffer.from('{"alg":"HS256"}').toString('base64url') + '.'
     + Buffer.from(JSON.stringify({ sub:id,exp:expiration,role:'authenticated' })).toString('base64url') + '.dGVzdA';
-  const user = { id,email:account.account_email,role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{} };
+  const user = { id,email:account.account_email,role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},email_confirmed_at:'2026-11-01T00:00:00Z' };
   const context = await browser.newContext({ viewport:{ width:1280,height:850 } });
   await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
   const reads = {};

@@ -12,7 +12,7 @@ await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 const page = await context.newPage();
 const userId = '10000000-0000-4000-8000-000000000004';
 const expiresAt = Math.floor(Date.now()/1000) + 3600;
-const user = {id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{}};
+const user = {id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},email_confirmed_at:'2026-11-01T00:00:00Z'};
 const access = Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:userId,exp:expiresAt})).toString('base64url')+'.dGVzdA';
 const nav = page.getByRole('navigation',{name:'Main navigation'});
 const missingModule = /\/assets\/Transactions-[\w-]+\.js$/;
@@ -39,7 +39,7 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   if (request.method() === 'OPTIONS') return route.fulfill({status:204,headers});
   const resource = new URL(request.url()).pathname.split('/').at(-1);
   let data = [];
-  if (resource === 'profiles') data = [{id:userId,display_name:'Fixture admin',role:'admin',active:true}];
+  if (resource === 'profiles') data = [{id:userId,display_name:'Fixture admin',role:'admin',active:true,approval_status:'approved'}];
   if (resource === 'system_settings') data = [{id:true,system_name:'KKC Food Bazaar'}];
   if (resource === 'sales' && salesMode === 'malformed') data = [{id:'broken-fixture',sale_items:null}];
   if (resource === 'sales' && salesMode === 'unavailable') {

@@ -54,6 +54,7 @@ export default function App() {
               <Route path="/login" element={<Login key="login" />} />
               <Route path="/check-balance" element={<CustomerBalance />} />
               <Route path="/account-pending" element={<AccountPending />} />
+              <Route path="/account-status" element={<AccountPending />} />
               <Route path="/account-approval" element={<AccountApproval />} />
               <Route path="/auth/callback" element={<AuthCallback />} />
               <Route path="/sign-up" element={<Login key="signup" mode="signup" />} />

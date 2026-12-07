@@ -21,7 +21,7 @@ const upcoming = '10000000-0000-4000-8000-000000000002';
 const complete = '10000000-0000-4000-8000-000000000003';
 const userId = '10000000-0000-4000-8000-000000000004';
 const expiresAt = Math.floor(Date.now()/1000)+3600;
-const fakeUser = { id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},created_at:'2026-11-01T00:00:00Z' };
+const fakeUser = { id:userId,email:'admin@example.test',role:'authenticated',aud:'authenticated',app_metadata:{},user_metadata:{},created_at:'2026-11-01T00:00:00Z',email_confirmed_at:'2026-11-01T00:00:00Z' };
 const access = Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from(JSON.stringify({ sub:userId, exp:expiresAt })).toString('base64url')+'.dGVzdA';
 const errors = [];
 const calls = [];
@@ -50,7 +50,7 @@ const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event
 const financeEntry = { event_id:active,record_date:'2026-11-30',created_at:'2026-11-30T02:00:00Z',method:'Cash' };
 const orderProducts = ['Squid Ball','Penoy','Kwek-kwek','Kikiam'];
 const resources = {
-  profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true }],
+  profiles:[{ id:userId,display_name:'Test admin',role:'admin',active:true,approval_status:'approved' }],
   bazaar_events:events, products, categories, bazaar_product_templates:templates, previous_bazaar_summaries:[previousBazaar],
   system_settings:[{ id:true,system_name:'KKC Food Bazaar',organization:'KKC Food Bazaar',default_threshold:5,...branding }],
   capital_contributions:[{ ...financeEntry,id:'fixture-capital',contributor:'Capital fixture',kind:'initial',amount:500 }],
@@ -859,8 +859,6 @@ async function testLocalization() {
     ['/reset-password','Ilagay ang Password Mo','Set your password'],
     ['/check-balance','Tingnan ang Iyong Utang','Check Your Balance'],
     ['/account-approval','Aprubahan ang Account','Approve Account'],
-    ['/account-pending','Naghihintay ng Approval','Account Pending Approval'],
-    ['/unauthorized','Walang access','Access unavailable'],
   ];
   const managementPages = [
     ['/orders/new','Bagong Order','New Order'], ['/transactions','Mga Transaksyon','Transactions'],

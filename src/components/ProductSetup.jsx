@@ -115,8 +115,8 @@ export function CreateBazaarDialog({ events, requestId, sourceEventId, onClose, 
   return <FormDialog title={t("Create Bazaar")} submit={t("Create Bazaar")} formClassName="create-bazaar-form" onClose={onClose} onSubmit={async (form) => {
     if (events.some((event) => event.event_date === date)) throw new Error('A bazaar already exists for this date.');
     if (source !== 'empty' && !form.has('lineup')) throw new Error('Wait for the product options to load.');
-    await createEvent(requestId,date,readLineup(form));
-    onSaved();
+    const id = await createEvent(requestId,date,readLineup(form));
+    onSaved(id);
   }}>
     <Field label={t("Bazaar date")} full><input type="date" name="event_date" required value={date} onChange={(event) => { setDate(event.target.value); if (!sourceEventId) setSource('empty'); }} /></Field>
     <ProductSetup date={date} source={source} onSource={setSource} events={events} sourceEventId={sourceEventId} />

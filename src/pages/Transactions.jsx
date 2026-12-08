@@ -1,12 +1,12 @@
 import { translate as t, useLanguage } from '../localization/language';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { EventSelect, Header, Load, SearchField, Select } from '../components/Ui';
+import { BazaarSelect, Header, Load, SearchField, Select } from '../components/Ui';
 import SalesTable from '../components/SalesTable';
 import { OrderDetails } from '../components/OrderDetails';
 import { useData } from '../hooks/useData';
-import { useBazaar } from '../hooks/useBazaar';
+import { useBazaar, useBazaarScope } from '../hooks/useBazaar';
 import { salesData } from '../services/salesService';
 import { csv } from '../utils/exportCsv';
 import { dateTime } from '../utils/formatDate';
@@ -14,10 +14,12 @@ import { groupBy, labelFor, matches, methods, orderDigits, orderNumber, paymentL
 
 export default function Transactions() {
   useLanguage();
-  const { events } = useBazaar();
-  const query = useData(salesData,'orders customers');
+  const { events, eventsQuery } = useBazaar();
+  const [eventId, setEventId] = useBazaarScope('');
+  const load = useCallback((signal) => eventId == null ? null : salesData({ event:eventId,signal }),[eventId]);
+  const query = useData(load,eventId == null ? '' : 'orders customers',{abortable:true});
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState({ event: '', product: '', method: '', status: '', sort: 'new' });
+  const [filter, setFilter] = useState({ product: '', method: '', status: '', sort: 'new' });
   const [detail, setDetail] = useState(null);
   function exportOrders(rows, data, payments) {
     csv('bazaar-transactions', rows, [
@@ -30,11 +32,14 @@ export default function Transactions() {
     ]);
   }
   return <><Header title={t("Transactions")} subtitle={t("Search orders, review payments, and manage receipts.")}><Link className="button primary" to="/orders/new"><Plus size={17} />{t(" New Order")}</Link></Header>
+    <div className="toolbar card-toolbar"><BazaarSelect value={eventId} onChange={(id) => {
+      setEventId(id); setDetail(null); setFilter((current) => ({ ...current, product:'' }));
+    }} modes={[[ '', 'All bazaars' ]]} /></div>
+    {eventId == null && <Load query={eventsQuery}>{() => <p className="muted">{t("Choose a bazaar to view its transactions.")}</p>}</Load>}
     <Load query={query}>{(data) => {
       const payments = groupBy(data.payments, 'sale_id');
       const products = [...new Map(data.sales.flatMap((sale) => sale.sale_items.map((item) => [item.product_id, item.product_name]))).entries()].sort((a,b) => a[1].localeCompare(b[1]));
       const orders = data.sales.filter((sale) => matches(search, orderNumber(sale), orderDigits(sale), sale.order_no, sale.customer_name)
-        && (!filter.event || sale.event_id === filter.event)
         && (!filter.product || sale.sale_items.some((item) => String(item.product_id) === filter.product))
         && (!filter.status || sale.status === filter.status)
         && (!filter.method || (payments.get(sale.id) || []).some((item) => item.method === filter.method && item.amount > 0)));
@@ -42,7 +47,6 @@ export default function Transactions() {
       const selected = detail && data.sales.find((sale) => sale.id === detail.id);
       return <><div className="toolbar card-toolbar">
           <SearchField value={search} onChange={setSearch} placeholder={t("Customer or order number")} />
-          <EventSelect events={events} value={filter.event} onChange={(event) => setFilter({ ...filter, event: event.target.value })} />
           <Select label={t("Product")} options={products} empty={t("All products")} value={filter.product} onChange={(event) => setFilter({ ...filter, product: event.target.value })} />
           <Select label={t("Method")} translateOptions options={methods} empty={t("All methods")} value={filter.method} onChange={(event) => setFilter({ ...filter, method: event.target.value })} />
           <Select label="Status" translateOptions options={paymentLabels} empty={t("All statuses")} value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })} />

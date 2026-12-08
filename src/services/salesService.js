@@ -11,14 +11,17 @@ async function withPricingSnapshot(read) {
     return read(fields + ')');
   }
 }
-export const listSales = () => withPricingSnapshot((selection) => rows('sales', selection));
+export const listSales = (options) => withPricingSnapshot((selection) => rows('sales', selection, 'created_at', options));
 export const getSale = (id) => withPricingSnapshot((selection) => result(supabase.from('sales').select(selection + ',payments(*)').eq('id', id).single()));
 export const createOrder = (values) => rpc('create_bazaar_order', values);
 export const editOrder = (values) => rpc('edit_bazaar_order', values);
 export const voidOrder = (id, reason) => rpc('void_bazaar_order', { p_sale: id, p_reason: reason });
 export const listRecorders = () => rpc('bazaar_recorders');
 
-export async function salesData() {
-  const [sales, payments, customers, recorders] = await Promise.all([listSales(), listPayments(), listCustomers(), listRecorders()]);
+export async function salesData({ event, collection, signal } = {}) {
+  // Collection reports need the original orders for customer names and receipt references.
+  const orders = { signal, filter:event && !collection ? (query) => query.eq('event_id',event) : undefined };
+  const receipts = { signal, filter:event ? (query) => query.eq(collection ? 'collection_event_id' : 'event_id',event) : undefined };
+  const [sales, payments, customers, recorders] = await Promise.all([listSales(orders), listPayments(receipts), listCustomers(), listRecorders()]);
   return { sales, payments, customers, recorders };
 }

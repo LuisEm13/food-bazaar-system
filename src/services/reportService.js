@@ -74,8 +74,12 @@ export async function financialOverview(options) {
   }))]);
   return { ...summary,...sharing };
 }
-export async function reportData() {
-  const [orders, capital, expenses, movements, products, categories, reimbursements] = await Promise.all([salesData(),listCapital(),listExpenses(),listMovements(),reportProducts(),listCategories(),listReimbursements()]);
+export async function reportData({ event, collection, signal } = {}) {
+  const scope = { signal, filter:event ? (query) => query.eq('event_id',event) : undefined };
+  const transferScope = { signal, filter:event ? (query) => query.or(`event_id.eq.${event},source_event_id.eq.${event}`) : undefined };
+  const [orders, capital, expenses, movements, products, categories, reimbursements] = await Promise.all([
+    salesData({event,collection,signal}),listCapital(transferScope),listExpenses(scope),listMovements(scope),reportProducts(),listCategories(),listReimbursements(),
+  ]);
   return { ...orders, capital, expenses, movements, products, categories, reimbursements };
 }
 export async function staffData() {

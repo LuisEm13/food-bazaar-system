@@ -6,6 +6,7 @@ import { availableFunds, eventBudget } from '../services/fundsService';
 import { listRecorders } from '../services/salesService';
 import { signedImage } from '../services/api';
 import { useData } from '../hooks/useData';
+import { useBazaarScope } from '../hooks/useBazaar';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { useToast } from '../hooks/useToast';
 import { day, dateOnly, dateTime } from '../utils/formatDate';
@@ -15,7 +16,7 @@ import { ProfitShareDetails } from './ProfitSharing';
 import { Dialog } from './ConfirmDialog';
 import DataTable from './DataTable';
 import StatCard from './StatCard';
-import { Details, EventSelect, Field, FormDialog, Load, SearchField, Select, Status } from './Ui';
+import { BazaarSelect, Details, Field, FormDialog, Load, SearchField, Select, Status } from './Ui';
 
 const statuses = ['Unpaid','Partially Paid','Fully Reimbursed'];
 const sources = { general:'General funds',sales:'Collected sales',budget:'Allocated bazaar budget' };
@@ -118,18 +119,18 @@ function PaymentHistory({ payable, payments, users, bazaar, onClose, onPay }) {
   </Dialog>;
 }
 
-export default function Reimbursements({ events, initialEvent = '' }) {
+export default function Reimbursements({ events }) {
   useLanguage();
   const query = useData(loadReimbursements,'finance orders inventory events');
   useFundsRefresh(query.reload);
   const notify = useToast();
   const [search,setSearch] = useState('');
-  const [eventId,setEventId] = useState(initialEvent);
+  const [eventId,setEventId] = useBazaarScope('');
   const [status,setStatus] = useState('');
   const [dialog,setDialog] = useState(null);
   const bazaar = (id) => events.find((item) => item.id === id)?.name || '—';
   return <Load query={query}>{({ payables, payments, users }) => {
-    const scoped = payables.filter((row) => !eventId || eventId === row.event_id);
+    const scoped = payables.filter((row) => eventId === '' || (eventId && eventId === row.event_id));
     const visible = scoped.filter((row) => (!status || status === row.status) && matches(search,row.name,row.description,row.contributor));
     const selected = payables.find((row) => row.id === dialog?.id);
     const contributorKey = (row) => row.contributor.trim().replace(/\s+/g,' ').toLowerCase();
@@ -157,11 +158,12 @@ export default function Reimbursements({ events, initialEvent = '' }) {
         <StatCard label={t("Total Personal Advances")} value={money(sumMoney(scoped,'advanced'))} icon={Coins} />
         <StatCard label={t("Total Reimbursed")} value={money(sumMoney(scoped,'reimbursed'))} icon={HandCoins} />
         <StatCard label={t("Outstanding Reimbursement Balance")} value={money(sumMoney(scoped,'remaining'))} icon={Wallet} tone="red" />
+        {eventId !== '' && <StatCard label={t("Outstanding reimbursements across all bazaars")} value={money(sumMoney(payables,'remaining'))} icon={Wallet} tone="red" />}
         <StatCard label={t("Unpaid Contributors")} value={number(unpaid)} icon={Users} />
       </div>
       <div className="toolbar card-toolbar">
         <SearchField value={search} onChange={setSearch} placeholder={t("Search contributor or purchase")} />
-        <EventSelect events={events} value={eventId} onChange={(event) => setEventId(event.target.value)} />
+        <BazaarSelect value={eventId} onChange={(id) => { setEventId(id); setDialog(null); }} modes={[[ '', 'All bazaars' ]]} />
         <Select label="Status" empty={t("All statuses")} translateOptions options={statuses} value={status} onChange={(event) => setStatus(event.target.value)} />
       </div>
       {anySharing && grouped.size ? [...grouped].map(([key,rows]) => <details className="customer-event" key={key} open={grouped.size === 1 || undefined}>

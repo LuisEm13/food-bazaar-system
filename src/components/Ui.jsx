@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { AlertCircle, CalendarDays, Search } from 'lucide-react';
 import { Dialog } from './ConfirmDialog';
 import LoadingSpinner from './LoadingSpinner';
+import { useBazaar } from '../hooks/useBazaar';
 
 export function Header({ title, subtitle, children }) {
   return <div className="page-heading"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{children && <div className="actions">{children}</div>}</div>;
@@ -49,6 +50,16 @@ export function DateRange({ filters, setFilters }) {
 export function EventSelect({ events, empty = 'All bazaars', ...props }) {
   useLanguage();
   return <Select label={t("Bazaar date")} options={events.map((event) => [event.id, event.name])} empty={empty} {...props} />;
+}
+export function BazaarSelect({ value, onChange, modes = [] }) {
+  useLanguage();
+  const { selectableEvents, selected, selectEvent } = useBazaar();
+  const scope = value === undefined ? selected?.id : value;
+  return <Select label={t("Bazaar date")} value={scope ?? 'unselected'} options={[
+    ...(scope == null ? [['unselected',t("Choose a bazaar")]] : []),
+    ...selectableEvents.map((event) => [event.id, event.name + ' · ' + t(event.status)]),
+    ...modes.map(([id,label]) => [id,t(label)]),
+  ]} onChange={(event) => (onChange ?? selectEvent)(event.target.value)} />;
 }
 export function ActiveNotice({ event }) {
   useLanguage();

@@ -140,6 +140,7 @@ try {
   await orderMenu.getByRole('button',{ name:'Record payment',exact:true }).waitFor();
   await page.keyboard.press('Escape');
   await orderMenu.waitFor({ state:'hidden' });
+  await page.getByRole('button',{name:'Outstanding balances across all bazaars'}).click();
   await page.getByRole('button',{ name:'Add Previous Balance' }).click();
   const add = page.getByRole('dialog',{ name:'Add Previous Balance' });
   await add.getByRole('combobox',{ name:'Customer name' }).fill('Al');
@@ -290,6 +291,7 @@ try {
   await bazaarDetails.getByRole('article').filter({ hasText:'Cash on Hand' }).getByText('₱512.00',{ exact:true }).waitFor();
   await bazaarDetails.getByText('Unused opening cash',{ exact:true }).waitFor();
   await page.goto(app + '/reports?tab=payments');
+  await page.getByLabel('Bazaar date').selectOption('');
   await page.getByRole('cell',{ name:'Historical balance collection',exact:true }).first().waitFor();
   await page.getByRole('button',{ name:'Cash Flow Report',exact:true }).click();
   await page.getByRole('cell',{ name:'Historical balance collections',exact:true }).waitFor();

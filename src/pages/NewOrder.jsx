@@ -7,7 +7,7 @@ import { useToast } from '../hooks/useToast';
 import { catalog, sellingPrice } from '../services/productService';
 import { listOrderCustomers } from '../services/customerService';
 import { createOrder, getSale } from '../services/salesService';
-import { Header, Panel, Load, Field, Select, SearchField, ActiveNotice, Tabs } from '../components/Ui';
+import { Header, Panel, Load, Field, Select, SearchField, ActiveNotice, BazaarSelect, Tabs } from '../components/Ui';
 import { Dialog } from '../components/ConfirmDialog';
 import CustomerName from '../components/CustomerName';
 import EmptyState from '../components/EmptyState';
@@ -23,24 +23,30 @@ const productQuote = (product) => ({ ...productPricing(product), servingSize:pro
 
 export default function NewOrder() {
   useLanguage();
-  const { active } = useBazaar();
-  const activeId = active?.id;
-  const isolated = active?.inventory_isolated;
+  const { active, selected, eventsQuery, settings } = useBazaar();
+  const canOrder = Boolean(active && selected?.id === active.id && !eventsQuery.error);
+  const activeId = canOrder ? active.id : null;
+  const isolated = canOrder && active.inventory_isolated;
   const loadMenu = useCallback((signal) => activeId
     ? catalog({event:{id:activeId,inventory_isolated:isolated},signal}) : emptyMenu,[activeId,isolated]);
   const loadCustomers = useCallback((signal) => activeId ? listOrderCustomers(signal) : emptyCustomers,[activeId]);
   const menu = useData(loadMenu,'catalog',{abortable:true});
   const customers = useData(loadCustomers,'customers',{abortable:true});
   return <><Header title={t("New Order")} subtitle={t("Choose servings, review your cart, and record the payment.")} />
-    <Load query={menu}>{() => null}</Load><Load query={customers}>{() => null}</Load>
-    <OrderDesk data={menu.data ?? emptyMenu} customers={customers.data ?? emptyCustomers} reload={menu.reload}
-      dataReady={Boolean(menu.data && customers.data && !menu.error && !customers.error)} />
+    <div className="toolbar card-toolbar"><BazaarSelect /></div>
+    <Load query={eventsQuery} hideStale>{() => <><ActiveNotice event={active} />
+      {canOrder ? <>
+        <Load query={menu}>{() => null}</Load><Load query={customers}>{() => null}</Load>
+        <OrderDesk key={activeId} active={active} settings={settings} data={menu.data ?? emptyMenu} customers={customers.data ?? emptyCustomers}
+          reload={menu.reload} dataReady={Boolean(menu.data && customers.data && !menu.error && !customers.error)} />
+      </> : selected && <EmptyState title={t("Orders are only available for the active bazaar.")} />}
+    </>}</Load>
   </>;
 }
 
-function OrderDesk({ data, customers, reload, dataReady }) {
+function OrderDesk({ active, settings, data, customers, reload, dataReady }) {
   useLanguage();
-  const { active, eventsQuery, settings } = useBazaar();
+  const { eventsQuery } = useBazaar();
   const notify = useToast();
   const lock = useRef(false);
   const [request, setRequest] = useState(() => crypto.randomUUID());
@@ -110,7 +116,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
     setCart({}); setRejectedCatalog(null);
   }
   function reset() {
-    clearCart(); setPaidInput(null); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerName(''); setCustomerId(null); setError(''); reload(); eventsQuery.reload();
+    clearCart(); setPaidInput(null); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerName(''); setCustomerId(null); setError(''); reload();
   }
   async function checkout(event) {
     event.preventDefault();
@@ -145,7 +151,7 @@ function OrderDesk({ data, customers, reload, dataReady }) {
     }
     finally { lock.current = false; setBusy(false); }
   }
-  return <><ActiveNotice event={active} /><div className="pos-grid">
+  return <><div className="pos-grid">
     <section className="pos-menu"><div className="panel-head"><h2>{t("Product menu")}</h2>{settings?.menu && <button className="button secondary" onClick={() => setMenuOpen(true)}>{t("View menu poster")}</button>}</div><div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search products")} /><Select label={t("Category")} empty={t("All categories")} options={data.categories.filter((item) => item.kind === 'product' && item.active).map((item) => [item.id, item.name])} value={category} onChange={(event) => setCategory(event.target.value)} /></div>
       {visible.length ? <div className="product-cards">{visible.map((product) => <article className="product-card" key={product.id}><div className="product-image">{product.image ? <img src={product.image} loading="lazy" decoding="async" alt="" /> : <Utensils size={35} />}</div><div className="product-body"><small>{categoryIndex.get(product.category_id)?.name || t("Uncategorized")}</small><h3>{product.product_name}</h3><p>{product.serving_size || t('Serving')} · {t('{count} available',{count:product.stock})}</p><div><span><strong>{money(sellingPrice(product))}</strong><BundlePriceList bundles={bundlePrices(product)} /></span><button type="button" className="icon-button add-product" aria-label={t("Add ") + product.product_name} disabled={frozen || product.stock <= Number(cart[product.id]?.input || 0)} onClick={() => quantity(product.id, 1)}><Plus size={20} /></button></div></div></article>)}</div> : dataReady && <EmptyState title={t("No products match this view")} />}
     </section>

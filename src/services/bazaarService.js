@@ -1,8 +1,8 @@
 import { supabase } from '../lib/supabase';
 import { result, rows, rpc, save } from './api';
 import { bazaarDate } from '../utils/formatDate';
-export async function listEvents() {
-  const events = await rows('bazaar_events', '*', 'event_date');
+export async function listEvents(signal) {
+  const events = await rows('bazaar_events', '*', 'event_date', { signal });
   const counts = new Map();
   for (const event of events) counts.set(event.event_date, (counts.get(event.event_date) || 0) + 1);
   return events.map((event) => ({

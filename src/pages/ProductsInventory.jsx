@@ -1,9 +1,8 @@
 import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { Box, ChartNoAxesColumnIncreasing, CircleAlert, Layers, Plus, Utensils } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useBazaar } from '../hooks/useBazaar';
+import { useBazaar, useBazaarScope } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { batchReference, catalog, closingValues, inventoryValues, listTemplates, productCosts, saveProductPicture, sellingPrice, storeProduct, storeProducedProduct, transferInventory } from '../services/productService';
@@ -11,7 +10,7 @@ import { previousLineup } from '../services/bazaarService';
 import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, receivePurchase, withPersonalAdvance } from '../services/inventoryService';
 import { listRecorders } from '../services/salesService';
 import { Dialog } from '../components/ConfirmDialog';
-import { DateRange, Details, EventSelect, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status, Tabs } from '../components/Ui';
+import { BazaarSelect, DateRange, Details, EventSelect, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status, Tabs } from '../components/Ui';
 import { ImportProductsDialog, ProductMasterList } from '../components/ProductSetup';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
@@ -57,17 +56,22 @@ function RecordedProductFields({ production, drinks, batch, price, product, read
 export default function ProductsInventory() {
   useLanguage();
   const admin = useAuth().profile.role === 'admin';
-  const { events, settings, active } = useBazaar();
-  const [params,setParams] = useSearchParams();
-  const selectedId = params.get('event') || active?.id || events.find((event) => event.status === 'upcoming')?.id || 'shared';
-  const selectedEvent = events.find((event) => event.id === selectedId);
+  const { eventsQuery, selected } = useBazaar();
+  const [selectedId, setSelectedId] = useBazaarScope('shared');
+  const [tab, setTab] = useState('Event Inventory');
+  const selectedEvent = selectedId === 'shared' && tab !== 'Product Performance' ? undefined : selected;
+  return <InventoryPage key={selectedId ?? 'unselected'} admin={admin} selectedEvent={selectedEvent}
+    selectedId={selectedId} setSelectedId={setSelectedId} tab={tab} setTab={setTab} eventsQuery={eventsQuery} />;
+}
+
+function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, setTab, eventsQuery }) {
+  const { events, settings } = useBazaar();
   const selectedDate = selectedEvent?.event_date;
   const isolated = Boolean(selectedEvent?.inventory_isolated);
   const closed = selectedEvent?.status === 'completed' || selectedEvent?.status === 'cancelled';
   const canAdjustPrice = admin && isolated && selectedEvent?.status === 'active';
   const stockEvents = events.filter((event) => ['upcoming','active'].includes(event.status) && (isolated ? event.id === selectedId : !event.inventory_isolated));
   const notify = useToast();
-  const [tab, setTab] = useState('Event Inventory');
   const [showHistory,setShowHistory] = useState(false);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
@@ -75,10 +79,15 @@ export default function ProductsInventory() {
   const [filter, setFilter] = useState({ event:'', kind:'', product:'' });
   const [dialog, setDialog] = useState(null);
   const [kind, setKind] = useState('addition');
-  const loader = useCallback(async () => {
-    if (tab !== 'Event Inventory') return null;
+  const loader = useCallback(async (signal) => {
+    if (tab !== 'Event Inventory' || selectedId == null) return null;
+    const inventoryEvent = {id:selectedId,inventory_isolated:isolated};
+    const scope = { signal, filter:(query) => selectedId === 'shared' ? query.is('event_id',null) : query.eq('event_id',selectedId) };
+    // Open isolated inventories need the prior stock records for the transfer dialog.
+    const transferSources = admin && isolated && !closed;
     const [menu, costs, movements, recorders, batches, stockValues, historicalValues, templates, prior] = await Promise.all([
-      catalog({pictures:(product) => isolated ? product.event_id === selectedId : product.event_id == null}), admin ? productCosts() : [], admin ? listMovements() : [], admin ? listRecorders() : [], admin ? listPurchaseBatches() : [],
+      catalog({event:transferSources ? undefined : inventoryEvent,signal,pictures:(product) => isolated ? product.event_id === selectedId : product.event_id == null}),
+      admin ? productCosts() : [], admin ? listMovements(scope) : [], admin ? listRecorders() : [], admin ? listPurchaseBatches() : [],
       admin ? inventoryValues() : [], admin && closed && isolated ? closingValues(selectedId) : [],
       admin && isolated ? listTemplates() : [], admin && isolated ? previousLineup(events,selectedDate) : null,
     ]);
@@ -90,17 +99,17 @@ export default function ProductsInventory() {
       closing_value:closingMap.get(product.id)?.stock_value,
     })) };
   }, [admin,closed,isolated,selectedId,events,selectedDate,tab]);
-  const query = useData(loader,tab !== 'Event Inventory' ? '' : admin ? 'catalog inventory templates finance' : 'catalog');
+  const query = useData(loader,tab !== 'Event Inventory' || selectedId == null ? '' : admin ? 'catalog inventory templates finance' : 'catalog',{abortable:true});
   function saved(message) { notify(message); setDialog(null); query.reload(); }
   return <><Header title={t("Products & Inventory")} subtitle={t("Manage each bazaar lineup and its stock.")}>
-    {admin && !closed && tab === 'Event Inventory' && <button className="button primary" onClick={() => setDialog({ mode:'edit', requestId:crypto.randomUUID() })}><Plus size={17} />{t(" Add product")}</button>}
+    {admin && selectedId != null && !closed && tab === 'Event Inventory' && <button className="button primary" onClick={() => setDialog({ mode:'edit', requestId:crypto.randomUUID() })}><Plus size={17} />{t(" Add product")}</button>}
   </Header>
-    <div className="toolbar card-toolbar"><Select label={t("Bazaar date")} options={[[ 'shared',t("Shared inventory") ],...events.map((event) => [event.id,event.name + ' · ' + t(event.status)])]} value={selectedId} onChange={(event) => {
-      setParams({ event:event.target.value }); setDialog(null); setFilter({ kind:'', product:'' });
-    }} /></div>
+    <div className="toolbar card-toolbar"><BazaarSelect value={tab === 'Product Performance' ? selectedEvent?.id ?? null : selectedId}
+      onChange={setSelectedId} modes={tab === 'Product Performance' ? [] : [[ 'shared','Shared inventory' ]]} /></div>
     {admin && <Tabs items={['Event Inventory','Product Master List','Product Performance']} value={tab} onChange={(value) => { setTab(value); setDialog(null); }} />}
-    {tab === 'Product Performance' ? <ProductPerformance event={selectedEvent} /> :
-      tab === 'Product Master List' ? <ProductMasterList event={selectedEvent} notify={notify} onImported={query.reload} /> : <Load query={query}>{(data) => {
+    {tab === 'Product Performance' ? <Load query={eventsQuery}>{() => <ProductPerformance event={selectedEvent} />}</Load> :
+      tab === 'Product Master List' ? <ProductMasterList event={selectedEvent} notify={notify} onImported={query.reload} /> :
+      selectedId == null ? <Load query={eventsQuery}>{() => <p className="muted">{t("Choose a bazaar to view its inventory.")}</p>}</Load> : <Load query={query}>{(data) => {
       const products = data.products.filter((product) => isolated ? product.event_id === selectedId : product.event_id == null).map((product) => ({
         ...product, stock:closed && isolated ? product.closing_stock ?? product.stock : product.stock,
         loose_pieces:closed && isolated ? product.closing_loose_pieces ?? 0 : product.loose_pieces,

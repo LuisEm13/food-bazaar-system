@@ -4,13 +4,13 @@ import { CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Coins, HandCoins, Pa
 import { Link } from 'react-router-dom';
 import banner from '../assets/branding/food-bazaar-banner.webp';
 import { useAuth } from '../hooks/useAuth';
-import { useBazaar } from '../hooks/useBazaar';
+import { useBazaar, useBazaarScope } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { dashboardData, financialOverview } from '../services/reportService';
 import { closingValues } from '../services/productService';
 import { Breakdown, SeriesChart } from '../components/DeferredCharts';
-import { DateRange, EventSelect, Load, Panel, Select, Status } from '../components/Ui';
+import { BazaarSelect, DateRange, Load, Panel, Select, Status } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
 import { ProfitSharingPanel } from '../components/ProfitSharing';
@@ -21,7 +21,7 @@ import { money, number } from '../utils/formatCurrency';
 import { indexBy, labelFor, orderNumber, sum, sumMoney } from '../utils/calculations';
 import { productSales, scopeData, trends } from '../utils/reporting';
 
-const periods = [['current','Current Active Bazaar'],['upcoming','Upcoming Bazaar'],['previous','Previous Bazaar'],['specific','Specific Bazaar Date'],['all','All Bazaars'],['today','Today'],['week','This Week'],['month','This Month'],['custom','Custom Date Range']];
+const periods = [['all','All time'],['today','Today'],['week','This Week'],['month','This Month'],['custom','Custom Date Range']];
 function DashboardMetrics({totals,scoped,sales}) {
   const display = (formatter,value) => value == null ? '?' : formatter(value);
   const metrics = [
@@ -43,18 +43,13 @@ function DashboardMetrics({totals,scoped,sales}) {
 export default function Dashboard() {
   useLanguage();
   const admin = useAuth().profile.role === 'admin';
-  const { events, active, settings, eventsQuery } = useBazaar();
-  const [period, setPeriod] = useState('current');
+  const { active, selected:focused, settings, eventsQuery } = useBazaar();
+  const [event, setEvent] = useBazaarScope('');
+  const [period, setPeriod] = useState('all');
   const [custom, setCustom] = useState({});
-  const [specific, setSpecific] = useState('');
-  const previous = events.find((event) => event.status === 'completed');
-  const upcoming = events.filter((event) => event.status === 'upcoming').at(-1);
-  const selected = period === 'current' ? active : period === 'previous' ? previous : period === 'upcoming' ? upcoming
-    : period === 'specific' ? events.find((event) => event.id === specific) : null;
-  const hasEventScope = ['current','previous','upcoming','specific'].includes(period);
-  const missingScope = hasEventScope && !selected;
+  const selected = event ? focused : null;
+  const missingScope = event === null;
   const dates = period === 'custom' ? custom : rangeFor(period);
-  const event = selected?.id;
   const inventoryEvent = selected ? selected.inventory_isolated ? event : null : undefined;
   const loadData = useCallback((signal) => missingScope ? null
     : dashboardData({event,inventoryEvent,from:dates.from,to:dates.to,admin,signal}),[admin,event,inventoryEvent,dates.from,dates.to,missingScope]);
@@ -75,9 +70,13 @@ export default function Dashboard() {
         {!active && <><p>{t("No bazaar is currently active.")}</p><div className="actions wrap"><Link className="button primary" to="/bazaars">{t("View bazaars")}</Link></div></>}
       </div>
     </section>
-    <div className="dashboard-tools"><div><h2>{hasEventScope ? t("Bazaar overview") : t("Performance overview")}</h2><p>{selected?.name || t(periods.find(([id]) => id === period)?.[1])}</p>{selected && <Status value={selected.status} />}</div><div className="toolbar"><Select label={t("Dashboard period")} translateOptions options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'specific' && <EventSelect events={events} value={specific} empty={t("Choose a bazaar date")} onChange={(event) => setSpecific(event.target.value)} />}{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}</div></div>
+    <div className="dashboard-tools"><div><h2>{event === '' ? t("Performance overview") : t("Bazaar overview")}</h2><p>{selected?.name ?? (event === '' ? t("All bazaars") : '')}</p>{selected && <Status value={selected.status} />}</div><div className="toolbar">
+      <BazaarSelect value={event} onChange={setEvent} modes={[[ '', 'All bazaars' ]]} />
+      <Select label={t("Dashboard period")} translateOptions options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />
+      {period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}
+    </div></div>
     <Load query={eventsQuery}>{() => missingScope
-      ? <EmptyState title={period === 'specific' ? t("Choose a bazaar date") : t("No bazaar for this selection")}>{t("Choose a different date to see sales and collections.")}</EmptyState>
+      ? <EmptyState title={t("No bazaar for this selection")}>{t("Choose a different date to see sales and collections.")}</EmptyState>
       : <>
     {admin && <Load query={totalsQuery} hideStale>{(totals) => <>
       <DashboardMetrics totals={totals} sales={query.data?.sales} />

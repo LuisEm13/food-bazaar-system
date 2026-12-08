@@ -1,4 +1,11 @@
 export default {
+  "orders are only available for the active bazaar.": "Sa kasalukuyang aktibong bazaar lang puwedeng mag-record ng order.",
+  "choose a bazaar to view its transactions.": "Pumili ng bazaar para makita ang mga transaksyon nito.",
+  "choose a bazaar to view its reports.": "Pumili ng bazaar para makita ang mga report nito.",
+  "choose a bazaar to view its inventory.": "Pumili ng bazaar para makita ang inventory nito.",
+  "outstanding balances across all bazaars": "Mga Natitirang Utang sa Lahat ng Bazaar",
+  "selected bazaar balance": "Natitirang Utang sa Napiling Bazaar",
+  "outstanding reimbursements across all bazaars": "Natitirang Abono sa Lahat ng Bazaar",
   "payment settings": "Settings ng Bayad",
   "click here to pay": "Magbayad Dito",
   "pay with gcash": "Magbayad gamit ang GCash",

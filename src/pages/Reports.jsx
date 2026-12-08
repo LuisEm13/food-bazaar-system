@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Download, Printer } from 'lucide-react';
-import { useBazaar } from '../hooks/useBazaar';
+import { useBazaar, useBazaarScope } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { listPreviousBazaars } from '../services/bazaarService';
 import { compareEvents, financialOverview, financialSummary } from '../services/reportService';
@@ -11,7 +11,7 @@ import { financialReportData } from '../services/previousBalanceService';
 import { availableFunds } from '../services/fundsService';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { Breakdown, SeriesChart } from '../components/DeferredCharts';
-import { DateRange, EventSelect, Header, Load, Panel, Select, Tabs } from '../components/Ui';
+import { BazaarSelect, DateRange, Header, Load, Panel, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import OrderProducts from '../components/OrderProducts';
 import ReportMetrics from '../components/ReportMetrics';
@@ -157,16 +157,15 @@ function ReportChart({ tab, scoped, timeline, comparison, categories, funds }) {
 
 export default function Reports() {
   const language = useLanguage();
-  const { events } = useBazaar();
+  const { events, eventsQuery, selected } = useBazaar();
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
   const reportTab = ['capital','expenses'].includes(requestedTab) ? 'expense-capital' : requestedTab;
   const tab = reportTabs.some(([id]) => id === reportTab) ? reportTab : 'sales';
   const aggregateOnly = tab === 'product-performance';
-  const query = useData(aggregateOnly ? noReportData : financialReportData,aggregateOnly ? '' : 'catalog customers orders receivables finance inventory');
   const imports = useData(tab === 'compare' ? listPreviousBazaars : noReportData,tab === 'compare' ? 'history' : '');
   const imported = imports.data;
-  const [event, setEvent] = useState(() => params.get('event') || '');
+  const [event, setEvent] = useBazaarScope('');
   const [period, setPeriod] = useState('all');
   const [custom, setCustom] = useState({});
   const [group, setGroup] = useState('daily');
@@ -178,9 +177,13 @@ export default function Reports() {
   const comparing = tab === 'compare';
   const cashFlow = tab === 'cash';
   const eventScope = comparing ? '' : event;
-  const collectionScope = cashFlow || (tab === 'payments' && collection);
+  const collectionScope = (cashFlow && Boolean(eventScope)) || (tab === 'payments' && collection);
+  const hasReportScope = !aggregateOnly && eventScope !== null;
+  const loadReport = useCallback((signal) => hasReportScope
+    ? financialReportData({ event:eventScope,collection:collectionScope,signal }) : null,[hasReportScope,eventScope,collectionScope]);
+  const query = useData(loadReport,hasReportScope ? 'catalog customers orders receivables finance inventory' : '',{abortable:true});
   const loadTotals = useCallback(async () => {
-    if (aggregateOnly) return null;
+    if (!hasReportScope) return null;
     const options = { event:eventScope, collection:collectionScope };
     const period = (comparing ? financialSummary : financialOverview)({ ...options, from,to });
     if (!eventScope && cashFlow) {
@@ -194,10 +197,10 @@ export default function Reports() {
       period, financialSummary({ ...options, to:day(prior) }), financialSummary({ ...options, to }),
     ]);
     return { ...summary, opening, closing };
-  },[aggregateOnly,eventScope,from,to,collectionScope,comparing,cashFlow]);
-  const totals = useData(loadTotals,aggregateOnly ? '' : 'events orders receivables finance inventory openings');
-  useFundsRefresh(totals.reload,!aggregateOnly);
-  useFundsRefresh(query.reload,!aggregateOnly);
+  },[hasReportScope,eventScope,from,to,collectionScope,comparing,cashFlow]);
+  const totals = useData(loadTotals,hasReportScope ? 'events orders receivables finance inventory openings' : '');
+  useFundsRefresh(totals.reload,hasReportScope);
+  useFundsRefresh(query.reload,hasReportScope);
   const loadComparison = useCallback(async () => {
     if (tab !== 'compare') return [];
     const chosen = (item) => !first && !second || item.id === first || item.id === second;
@@ -221,16 +224,17 @@ export default function Reports() {
   return <><Header title={t("Sales & Financial Reports")} subtitle={t("Review sales, collections, capital, and expenses by bazaar.")} />
     <Tabs items={reportTabs} value={tab} onChange={(id) => setParams(id === 'sales' ? {} : { tab:id })} />
     {tab === 'product-performance' ? <>
-      <div className="toolbar card-toolbar"><EventSelect events={events} empty={t("Choose a bazaar")} value={event} onChange={(e) => setEvent(e.target.value)} /></div>
-      <ProductPerformance event={events.find((item) => item.id === event)} />
+      <div className="toolbar card-toolbar"><BazaarSelect onChange={setEvent} /></div>
+      <Load query={eventsQuery}>{() => <ProductPerformance event={selected} />}</Load>
     </> : <>
     <div className="toolbar card-toolbar">
-      {tab === 'compare' ? <><Select label={t("First bazaar")} options={comparable.map((item) => [item.id,item.name])} empty={t("Any bazaar")} value={first} onChange={(e) => { setFirst(e.target.value); if (e.target.value === second) setSecond(''); }} /><Select label={t("Second bazaar")} options={comparable.filter((item) => item.id !== first).map((item) => [item.id,item.name])} empty={t("Any bazaar")} value={second} onChange={(e) => setSecond(e.target.value)} /></> : <EventSelect events={events} value={event} onChange={(e) => setEvent(e.target.value)} />}
+      {comparing ? <><Select label={t("First bazaar")} options={comparable.map((item) => [item.id,item.name])} empty={t("Any bazaar")} value={first} onChange={(e) => { setFirst(e.target.value); if (e.target.value === second) setSecond(''); }} /><Select label={t("Second bazaar")} options={comparable.filter((item) => item.id !== first).map((item) => [item.id,item.name])} empty={t("Any bazaar")} value={second} onChange={(e) => setSecond(e.target.value)} /></> : <BazaarSelect value={event} onChange={setEvent} modes={[[ '', 'All bazaars' ]]} />}
       <Select label={t("Date scope")} translateOptions options={periods} value={period} onChange={(e) => setPeriod(e.target.value)} />{period === 'custom' && <DateRange filters={custom} setFilters={setCustom} />}
       {tab !== 'compare' && <Select label={t("Group by")} translateOptions options={grouping} value={group} onChange={(e) => setGroup(e.target.value)} />}
       {tab === 'payments' && <Select label={t("Payment attribution")} options={[[ 'original',t("Original order bazaar") ],['collection',t("Collection bazaar")]]} value={collection ? 'collection' : 'original'} onChange={(e) => setCollection(e.target.value === 'collection')} />}
     </div>
-    <Load query={query}>{(data) => <Load query={totals}>{(summary) => <Load query={comparisonQuery}>{(comparison) => {
+    {eventScope === null && <Load query={eventsQuery}>{() => <p className="muted">{t("Choose a bazaar to view its reports.")}</p>}</Load>}
+    <Load query={query} hideStale>{(data) => <Load query={totals} hideStale>{(summary) => <Load query={comparisonQuery}>{(comparison) => {
       const scoped = scopeData(data,{ event:eventScope,from,to,collection:collectionScope });
       const timeline = trends(tab === 'payments' || tab === 'cash' ? scoped : { ...scoped,previousCollections:[] },group);
       const report = configureReport(tab,data,scoped,summary,comparison,timeline,events);

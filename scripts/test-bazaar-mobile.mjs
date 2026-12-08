@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const { chromium } = await import(process.env.KKC_PLAYWRIGHT_MODULE
@@ -108,6 +109,9 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     calls.push({action,input});
     if (action === 'create_date_bazaar') {
       events.unshift(dateRow(input.p_id,input.p_date,'upcoming'));
+      products.push(...input.p_products.map(({product_name,...values},index) => ({
+        ...product('created-' + index,input.p_id,product_name),...values,
+      })));
       body = input.p_id;
     } else if (action === 'bazaar_reusable_lineup') {
       body = ['Previous Fries','Kikiam','Squid Ball'].map((product_name,index) => ({
@@ -169,6 +173,12 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     }
   } else {
     body = resources[path.split('/').at(-1)] ?? [];
+    const params = new URL(request.url()).searchParams;
+    for (const column of ['event_id','collection_event_id']) {
+      const value = params.get(column);
+      if (value?.startsWith('eq.')) body = body.filter((row) => row[column] === value.slice(3));
+      if (value === 'is.null') body = body.filter((row) => row[column] == null);
+    }
     if (path === '/rest/v1/previous_bazaar_summaries' && request.method() === 'POST') {
       const input = request.postDataJSON();
       calls.push({action:'save_previous_bazaar',input});
@@ -435,7 +445,65 @@ async function testBazaar() {
   assert.deepEqual(created.p_products[0].configuration.bundle_prices,[{quantity:2,price:39}]);
   await noPageOverflow();
 
-  await page.goto(app+'/products');
+  const eventSelect = page.getByRole('combobox',{name:'Bazaar date',exact:true});
+  async function selectedEventIs(id) {
+    await page.waitForFunction((selectedId) => {
+      const control = [...document.querySelectorAll('.main select')].find((select) => select.labels?.[0]?.innerText.startsWith('Bazaar date'));
+      return control?.value === selectedId;
+    },id);
+    assert.equal(await eventSelect.inputValue(),id);
+  }
+  await page.waitForFunction(({userId,eventId}) => localStorage.getItem('kkc-selected-bazaar:' + userId) === eventId,{userId,eventId:created.p_id});
+  for (const path of ['/','/reports','/transactions','/payments','/finance','/products','/orders/new']) {
+    await page.goto(app+path,{waitUntil:'domcontentloaded'});
+    await selectedEventIs(created.p_id);
+    await noPageOverflow();
+  }
+  await visible(page.getByText('Orders are only available for the active bazaar.',{exact:true}));
+  assert.equal(await page.getByRole('button',{name:'Complete order',exact:true}).count(),0);
+  await page.goto(app+'/products',{waitUntil:'domcontentloaded'});
+  await visible(page.getByText('Default Hotdog',{exact:true}));
+  assert.equal(await page.getByText('French Fries',{exact:true}).count(),0);
+  await page.goto(app+'/finance',{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Add Expense',exact:true}).click();
+  assert.equal(await modal.getByLabel('Bazaar date').inputValue(),created.p_id);
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Reimbursements / Abono',exact:true}).click();
+  await selectedEventIs(created.p_id);
+  resources.sales.push({ ...resources.sales[0],id:'older-order',event_id:complete,
+    sale_items:[{ id:'older-item',product_id:'older-product',product_name:'Older product',quantity:1,subtotal:30 }],
+  });
+  await page.goto(app+'/reports?tab=products',{waitUntil:'domcontentloaded'});
+  await selectedEventIs(created.p_id);
+  await visible(page.getByText('No records in this reporting period',{exact:true}));
+  await eventSelect.selectOption('');
+  await visible(page.getByRole('cell',{name:'Squid Ball',exact:true}));
+  await visible(page.getByRole('cell',{name:'Older product',exact:true}));
+  await eventSelect.selectOption(active);
+  await visible(page.getByRole('cell',{name:'Squid Ball',exact:true}));
+  await page.getByRole('cell',{name:'Older product',exact:true}).waitFor({state:'hidden'});
+  const exportDownload = page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+  const exportContent = await readFile(await (await exportDownload).path(),'utf8');
+  assert.match(exportContent,/Squid Ball/);
+  assert.doesNotMatch(exportContent,/Older product/);
+  resources.sales.pop();
+  await page.evaluate(() => { window.print = () => {
+    document.body.dataset.printedReport = document.querySelector('.report-print')?.textContent;
+  }; });
+  await page.getByRole('button',{name:'Print report',exact:true}).click();
+  assert.match(await page.locator('body').getAttribute('data-printed-report'),/December 6, 2026/);
+  await page.getByLabel('Date scope').selectOption('custom');
+  const dateRequest = page.waitForRequest((request) => request.url().endsWith('/rpc/bazaar_financial_summary')
+    && request.postDataJSON().p_event === active && request.postDataJSON().p_from === '2026-11-30');
+  await page.getByLabel('From date',{exact:true}).fill('2026-11-30');
+  await dateRequest;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await selectedEventIs(active);
+  const menu = page.getByRole('button',{name:'Open navigation',exact:true});
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('#app-sidebar').getByRole('link',{name:'Products & Inventory',exact:true}).click();
+  await selectedEventIs(active);
   await visible(page.getByText('French Fries',{exact:true}));
   assert.equal(await page.getByText('Upcoming Hotdog',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Add product',exact:true}).click();
@@ -642,13 +710,13 @@ async function testBazaar() {
   const reportCards = page.locator('.report-print article.stat');
   const cardValue = (label,value) => reportCards.filter({has:page.getByText(label,{exact:true})}).getByText(value,{exact:true});
   await visible(cardValue('Capital received','₱500.00'));
-  await visible(cardValue('Cash order payments','₱70.00'));
+  await visible(cardValue('Cash order payments','₱50.00'));
   await visible(cardValue('GCash order payments','₱30.00'));
   for (const label of ['Available funds','Available cash','Available GCash']) {
     assert.equal(await reportCards.getByText(label,{exact:true}).count(),0);
   }
-  await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption(active);
-  await visible(cardValue('Cash order payments','₱50.00'));
+  await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption('');
+  await visible(cardValue('Cash order payments','₱70.00'));
   assert.equal(calls.filter(({action}) => action === 'bazaar_available_funds').length,priorFundsRequests);
   delete resources.payments;
   delete summary.capital;
@@ -661,6 +729,12 @@ async function testBazaar() {
   await visible(netProfitRow.getByRole('cell',{name:'-₱302.00',exact:true}));
   await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption(active);
   await visible(netProfitRow.getByRole('cell',{name:'₱0.00',exact:true}));
+  await page.goto(app+'/reports?event='+upcoming,{waitUntil:'domcontentloaded'});
+  await selectedEventIs(upcoming);
+  await eventSelect.selectOption(active);
+  await page.waitForURL(app+'/reports');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await selectedEventIs(active);
 
   await page.goto(app+'/products?event='+complete);
   await visible(page.getByText('Archived Cup',{exact:true}));
@@ -684,10 +758,12 @@ async function testBazaar() {
   await visible(page.getByRole('dialog').getByText('Archived Cup · Member A · Finalized',{exact:true}));
   await page.goto(app+'/finance');
   const funds = page.getByRole('region',{name:'Bazaar budget summary'});
+  const bazaarDate = page.getByRole('combobox',{name:'Bazaar date',exact:true});
+  await selectedEventIs(complete);
+  await bazaarDate.selectOption(active);
   await visible(funds);
   assert.deepEqual(await funds.locator('article p').allTextContents(),['Starting Budget','Budget Spending','Remaining Budget','Collected Sales Payments']);
   assert.deepEqual(await funds.locator('article strong').allTextContents(),['₱1,600.00','₱967.00','₱633.00','₱300.00']);
-  const bazaarDate = page.getByRole('combobox',{name:'Bazaar date',exact:true});
   assert.equal(await bazaarDate.inputValue(),active);
   await bazaarDate.selectOption(upcoming);
   await visible(funds.getByRole('article').filter({hasText:'Remaining Budget'}).getByText('₱1,600.00',{exact:true}));
@@ -835,6 +911,7 @@ async function testBazaar() {
   await visible(correctedBazaar.getByText('Net profit added',{exact:true}));
   assert.equal(calls.filter(({action}) => action === 'deposit_previous_bazaar_profit').length,1);
   await page.goto(app+'/reports?tab=cash');
+  await eventSelect.selectOption('');
   const closingFunds = page.getByRole('row').filter({hasText:'Closing available funds'});
   await visible(closingFunds.getByText('₱4,150.00',{exact:true}));
   await page.goto(app+'/bazaars');
@@ -845,7 +922,28 @@ async function testBazaar() {
   await modal.getByRole('button',{name:'Delete Previous Bazaar',exact:true}).click();
   await correctedBazaar.waitFor({state:'hidden',timeout:10000});
   await page.goto(app+'/reports?tab=cash');
+  await eventSelect.selectOption('');
   await visible(closingFunds.getByText('₱150.00',{exact:true}));
+
+  const savedKey = 'kkc-selected-bazaar:' + userId;
+  await page.evaluate((key) => localStorage.setItem(key,'unavailable-event'),savedKey);
+  await page.goto(app+'/reports?event=unavailable-event',{waitUntil:'domcontentloaded'});
+  await selectedEventIs(active);
+  const normalEvents = [...events];
+  const near = dateRow('10000000-0000-4000-8000-000000000005','2099-12-01','upcoming');
+  const far = dateRow('10000000-0000-4000-8000-000000000006','2099-12-07','upcoming');
+  events.splice(0,events.length,far,near,normalEvents.find((event) => event.id === complete));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await selectedEventIs(near.id);
+  events.splice(0,2);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await selectedEventIs(complete);
+  events.splice(0,events.length);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await visible(page.getByText('Choose a bazaar to view its reports.',{exact:true}));
+  assert.equal(await eventSelect.inputValue(),'unselected');
+  events.push(...normalEvents);
+
   await page.goto(app+'/settings');
   await visible(page.getByRole('img',{name:'Current logo'}));
   await visible(page.getByText('Preview unavailable',{exact:true}));

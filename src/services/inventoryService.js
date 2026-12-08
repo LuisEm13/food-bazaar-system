@@ -1,5 +1,5 @@
 import { rows, rpc, withImages } from './api';
-export const listMovements = () => rows('inventory_movements', 'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text');
+export const listMovements = (options) => rows('inventory_movements', 'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text','created_at',options);
 export const adjustStock = (values) => rpc('adjust_bazaar_stock_once', values);
 export const listPurchaseBatches = () => rows('inventory_purchase_batches');
 export const receivePurchase = (requestId, productId, batch) => rpc('receive_bazaar_purchase', {

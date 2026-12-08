@@ -2,7 +2,7 @@ import { translate as t, useLanguage } from '../localization/language';
 import { lazy, Suspense, useState } from 'react';
 import { Banknote, HandCoins, Hourglass, Plus, Users, Wallet } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { DateRange, EventSelect, Field, Header, Load, SearchField, Select, Tabs } from '../components/Ui';
+import { BazaarSelect, DateRange, Field, Header, Load, SearchField, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
 import RowActions from '../components/RowActions';
 import SalesTable from '../components/SalesTable';
@@ -13,7 +13,7 @@ import StatCard from '../components/StatCard';
 import Receipt from '../components/Receipt';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useData } from '../hooks/useData';
-import { useBazaar } from '../hooks/useBazaar';
+import { useBazaar, useBazaarScope } from '../hooks/useBazaar';
 import { useAuth } from '../hooks/useAuth';
 import { receiptsData } from '../services/previousBalanceService';
 import { paymentSubmissionCount } from '../services/gcashService';
@@ -32,14 +32,15 @@ const sources = [['previous','Previous Bazaars'],['current','Current Bazaar'],['
 export default function Payments() {
   useLanguage();
   const query = useData(receiptsData,'orders customers receivables');
-  const { events, active } = useBazaar();
+  const { events, active, eventsQuery } = useBazaar();
+  const [eventId, setEventId] = useBazaarScope('');
   const admin = useAuth().profile.role === 'admin';
   const [params, setParams] = useSearchParams();
   const paymentTabs = admin ? [...tabs.slice(0,1),['submissions','Submitted Payments'],...tabs.slice(1)] : tabs;
   const tab = paymentTabs.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'outstanding';
   const pending = useData(admin && tab!=='submissions' ? loadPending : noPending,admin && tab!=='submissions' ? 'finance' : '');
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState({ event:'', status:'', source:'' });
+  const [filter, setFilter] = useState({ status:'', source:'' });
   const [detail, setDetail] = useState(null);
   const [previous, setPrevious] = useState(null);
   const originalDate = params.get('date') || '';
@@ -49,7 +50,7 @@ export default function Payments() {
   </Header>
     <Tabs items={paymentTabs} value={tab} onChange={(id) => { setParams(originalDate && id!=='submissions' ? { tab:id,date:originalDate } : { tab:id }); setFilter({ ...filter, status:'' }); }} />
     {tab==='submissions' ? <Suspense fallback={<LoadingSpinner />}><GcashSubmissions onChanged={query.reload} /></Suspense> :
-    <Load query={query}>{(data) => {
+    <Load query={eventsQuery}>{() => <Load query={query}>{(data) => {
       const bySale = indexBy(data.sales);
       const paysBySale = groupBy(data.payments,'sale_id');
       const byEvent = indexBy(events);
@@ -59,19 +60,21 @@ export default function Payments() {
       const recordedDate = (sale) => byEvent.get(sale.event_id)?.event_date;
       const customerName = (row) => byCustomer.get(row.customer_id)?.name;
       const inScope = (row, date, source, ...terms) => row
-        && (!filter.event || row.event_id === filter.event) && (!originalDate || originalDate === date)
+        && (eventId === '' || (eventId && row.event_id === eventId)) && (!originalDate || originalDate === date)
         && (!filter.status || row.status === filter.status)
         && (!filter.source || filter.source === source || (filter.source === 'previous' && source === 'imported'))
         && matches(search,...terms);
       const inSalesScope = (sale) => sale && inScope(sale,recordedDate(sale),isCurrent(sale) ? 'current' : 'previous',
         sale.customer_name,customerName(sale),orderNumber(sale),orderDigits(sale),sale.order_no);
       const inPreviousScope = (row) => row && inScope(row,row.bazaar_date,'imported',customerName(row));
-      const sales = validSales(data.sales).filter((sale) => inSalesScope(sale) && inRange(sale.created_at,filter.from,filter.to));
+      const recordedSales = validSales(data.sales);
+      const sales = recordedSales.filter((sale) => inSalesScope(sale) && inRange(sale.created_at,filter.from,filter.to));
       const imports = data.previousBalances.filter((row) => inPreviousScope(row) && inRange(row.bazaar_date,filter.from,filter.to));
-      const outstanding = sales.filter((sale) => Number(sale.balance) > 0);
-      const importedOutstanding = imports.filter((row) => !row.voided_at && Number(row.balance) > 0);
+      const outstanding = recordedSales.filter((sale) => Number(sale.balance) > 0);
+      const importedOutstanding = data.previousBalances.filter((row) => !row.voided_at && Number(row.balance) > 0);
       const previousTotal = sumMoney([...outstanding.filter((sale) => !isCurrent(sale)),...importedOutstanding],'balance');
       const currentTotal = sumMoney(outstanding.filter(isCurrent),'balance');
+      const selectedTotal = eventId ? sumMoney([...outstanding,...importedOutstanding].filter((row) => row.event_id === eventId),'balance') : null;
       const customerCount = new Set([...outstanding,...importedOutstanding].map((row) => row.customer_id).filter(Boolean)).size;
       const payments = [...data.payments.filter((pay) => inSalesScope(bySale.get(pay.sale_id))),
         ...data.previousCollections.filter((pay) => inPreviousScope(byBalance.get(pay.balance_id)))]
@@ -80,7 +83,8 @@ export default function Payments() {
       const matchesTab = (row) => tab === 'outstanding' ? !row.voided_at && Number(row.balance) > 0 : row.status === tab;
       return <>{pending.data>0 && <p className="notice">{t('{count} pending payments',{count:pending.data})} <button className="text-button" onClick={() => setParams({tab:'submissions'})}>{t('View details')}</button></p>}
         <div className="stat-grid">
-        <StatCard label={t("Total outstanding balance")} value={money(sumMoney([...outstanding,...importedOutstanding],'balance'))} icon={Hourglass} tone="red" />
+        {selectedTotal != null && <StatCard label={t("Selected bazaar balance")} value={money(selectedTotal)} icon={Hourglass} tone="red" />}
+        <StatCard label={t("Total outstanding balance")} value={money(sumMoney([...outstanding,...importedOutstanding],'balance'))} icon={Hourglass} tone="red" detail={t("All bazaars")} />
         <StatCard label={t("Previous bazaar balances")} value={money(previousTotal)} icon={Hourglass} tone="red" />
         <StatCard label={t("Current bazaar balances")} value={money(currentTotal)} icon={Wallet} />
         <StatCard label={t("Customers with outstanding balances")} value={number(customerCount)} icon={Users} />
@@ -90,7 +94,10 @@ export default function Payments() {
         <div className="toolbar card-toolbar">
           <SearchField value={search} onChange={setSearch} placeholder={t("Customer or order number")} />
           <Select label={t("Balance source")} translateOptions options={sources} empty={t("All sources")} value={filter.source} onChange={(event) => setFilter({ ...filter, source:event.target.value })} />
-          <EventSelect events={events} value={filter.event} onChange={(event) => setFilter({ ...filter, event:event.target.value })} />
+          <BazaarSelect value={eventId} onChange={(id) => { setEventId(id); setDetail(null); setPrevious(null); }} modes={[[ '', 'All bazaars' ]]} />
+          {eventId !== '' && <button className="button secondary" onClick={() => {
+            setEventId(''); setSearch(''); setFilter({status:'',source:''}); setDetail(null); setPrevious(null); setParams({tab:'outstanding'});
+          }}>{t("Outstanding balances across all bazaars")}</button>}
           <Field label={t("Original bazaar date")}><input type="date" value={originalDate} onChange={(event) => setParams(event.target.value ? { tab,date:event.target.value } : { tab })} /></Field>
           <DateRange filters={filter} setFilters={setFilter} />
           {(tab === 'all' || tab === 'outstanding') && <Select label={t("Payment status")} translateOptions options={tab === 'outstanding' ? paymentLabels.filter(([value]) => ['partial','unpaid'].includes(value)) : paymentLabels}
@@ -123,6 +130,6 @@ export default function Payments() {
         {selected && (detail.payment ? <Dialog title={t("Payment receipt")} onClose={() => setDetail(null)}><Receipt sale={selected} payment={detail.payment} /><div className="form-actions"><button className="button primary" onClick={() => window.print()}>{t("Print receipt")}</button></div></Dialog> :
           <OrderDetails key={selected.id + detail.mode} sale={selected} payments={data.payments} customers={data.customers} recorders={data.recorders} initial={detail.mode} onClose={() => setDetail(null)} onSaved={query.reload} />)}
       </>;
-    }}</Load>}
+    }}</Load>}</Load>}
   </>;
 }

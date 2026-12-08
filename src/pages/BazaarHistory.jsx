@@ -44,7 +44,7 @@ function matchesBazaarDate(search, event) {
 export default function BazaarHistory() {
   useLanguage();
   const admin = useAuth().profile.role === 'admin';
-  const { events, active, eventsQuery } = useBazaar();
+  const { events, active, eventsQuery, selectCreatedEvent } = useBazaar();
   const notify = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -122,8 +122,8 @@ export default function BazaarHistory() {
       <Details entries={previousRecord.profit_deposits.map((deposit) => [deposit.payment_method,money(deposit.amount)])} />
     </div>}
   </FormDialog>}
-  {dialog?.mode === 'create' && <CreateBazaarDialog events={events} requestId={dialog.requestId} sourceEventId={dialog.sourceEventId} onClose={close} onSaved={() => {
-    notify('Bazaar created.'); close(); eventsQuery.reload();
+  {dialog?.mode === 'create' && <CreateBazaarDialog events={events} requestId={dialog.requestId} sourceEventId={dialog.sourceEventId} onClose={close} onSaved={(id) => {
+    selectCreatedEvent(id); notify('Bazaar created.'); close();
   }} />}
   {dialog?.mode === 'start' && selected && <FormDialog title={t("Start Bazaar")} onClose={close} submit={t("Start Bazaar")} onSubmit={async () => {
     await setEventStatus(selected.id,'active'); notify('Bazaar started.'); close(); eventsQuery.reload();

@@ -1,4 +1,6 @@
 export default {
+  "has ingredients": "May Ingredients",
+  "use up the remaining servings and loose pieces before changing the costing method.": "Ubusin muna ang natitirang servings at piraso bago palitan ang paraan ng costing.",
   "orders are only available for the active bazaar.": "Sa kasalukuyang aktibong bazaar lang puwedeng mag-record ng order.",
   "choose a bazaar to view its transactions.": "Pumili ng bazaar para makita ang mga transaksyon nito.",
   "choose a bazaar to view its reports.": "Pumili ng bazaar para makita ang mga report nito.",

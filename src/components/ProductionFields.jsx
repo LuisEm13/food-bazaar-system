@@ -10,10 +10,11 @@ import { money, number } from '../utils/formatCurrency';
 const newIngredient = () => ({ id:crypto.randomUUID(), name:'', cost:'' });
 const amountLimit = '999999999999.99';
 
-export default function ProductionFields({ drinks, previousBatch, initialPrice, recorded = false, readOnly = false, events = [], eventId, showEvent, requiresEvent, lockedEvent = false, bundles, existingStock = 0, existingValue, initialCost }) {
+export default function ProductionFields({ drinks, previousBatch, referenceBatch, initialPrice, recorded = false, readOnly = false, events = [], eventId, showEvent, requiresEvent, lockedEvent = false, bundles, existingStock = 0, existingValue, initialCost }) {
   useLanguage();
-  const [ingredients, setIngredients] = useState(() => previousBatch?.ingredients?.length
-    ? previousBatch.ingredients.map(({ name, cost }) => ({ ...newIngredient(), name, cost:recorded ? cost ?? '' : '', reference:cost }))
+  const savedIngredients = (previousBatch ?? referenceBatch)?.ingredients;
+  const [ingredients, setIngredients] = useState(() => savedIngredients?.length
+    ? savedIngredients.map(({ name, cost }) => ({ ...newIngredient(), name, cost:recorded && previousBatch ? cost ?? '' : '', reference:cost }))
     : [newIngredient()]);
   const [quantity, setQuantity] = useState(recorded ? previousBatch?.servings ?? '' : '');
   const [price, setPrice] = useState(initialPrice ?? '');
@@ -49,7 +50,7 @@ export default function ProductionFields({ drinks, previousBatch, initialPrice, 
       <div className="production-ingredient-row production-ingredient-head" aria-hidden="true"><span>{t("Ingredient name")}</span><span>{t("Cost (₱)")}</span></div>
       {ingredients.map((item, index) => <div className="production-ingredient-row" key={item.id}>
         <input className="purchase-number" aria-label={t('Ingredient {number} name',{ number:index + 1 })} name="ingredient_name" value={item.name} maxLength={120} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'name', event.target.value)} />
-        <input className="purchase-number" aria-label={t('Ingredient {number} cost',{ number:index + 1 })} name="ingredient_cost" type="number" min="0" max={amountLimit} step="0.01" value={item.cost} placeholder={!recorded && item.reference != null ? 'Ref. ' + money(item.reference) : undefined} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'cost', event.target.value)} />
+        <input className="purchase-number" aria-label={t('Ingredient {number} cost',{ number:index + 1 })} name="ingredient_cost" type="number" min="0" max={amountLimit} step="0.01" value={item.cost} placeholder={(!recorded || !previousBatch) && item.reference != null ? 'Ref. ' + money(item.reference) : undefined} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'cost', event.target.value)} />
         {!recorded && <button className="icon-button production-remove" type="button" aria-label={t('Remove ingredient {number}',{ number:index + 1 })} disabled={ingredients.length === 1} onClick={() => setIngredients((rows) => rows.filter((row) => row.id !== item.id))}><Trash2 size={17} /></button>}
       </div>)}
       {!recorded && <button className="button secondary production-add" type="button" disabled={ingredients.length >= 100} onClick={() => setIngredients((rows) => [...rows, newIngredient()])}><Plus size={17} />{t(" Add Ingredient")}</button>}

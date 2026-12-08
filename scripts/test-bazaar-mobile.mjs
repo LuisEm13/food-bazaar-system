@@ -35,7 +35,9 @@ const products = [
   { ...product('1',active,'French Fries',12), template_id:'template', category_id:'packs', serving_size:'5 pieces', image_path:'fries.png' },
   product('2',upcoming,'Upcoming Hotdog',5),product('3',complete,'Archived Cup',7),product('4',active,'Pending product'),
 ];
-const categories = [{ id:'drinks',name:'Drinks',kind:'product',active:true },{ id:'packs',name:'Packed snacks',kind:'product',active:true }];
+const categories = [
+  {id:'drinks',name:'Drinks'},{id:'packs',name:'Packed snacks'},{id:'dessert',name:'Dessert'},{id:'tusok',name:'Tusok-Tusok'},
+].map((item) => ({...item,kind:'product',active:true}));
 const templates = [{ id:'template',product_name:'Default Hotdog',price:25,is_default:true,archived:false,category_id:'packs',configuration:{ unit:'pieces',units_per_pack:50,units_per_serving:6,bundle_prices:[{quantity:2,price:40}] } }];
 const summary = { sales:0,unpaid:0,orders:0,items:0,purchases:0,collected:0,complete_cost:true,cost:0,operating:0,expenses:0,profit:0,gross:0 };
 const extraBudgets = [];
@@ -67,6 +69,7 @@ const resources = {
     profit_share_remaining:share.finalized_at ? 100 : 0,status:'Unpaid',
   })),
   bazaar_reimbursement_payments:[],
+  inventory_movements:[], inventory_purchase_batches:[],
   sales:[{ id:'fixture-sale',order_no:6,customer_id:'fixture-customer',customer_name:'Order fixture',event_id:active,created_at:financeEntry.created_at,
     total:80,amount_paid:0,balance:80,status:'unpaid',
     sale_items:orderProducts.map((product_name,index) => ({ id:'line-'+index,product_id:String(index+1),product_name,quantity:1 })) }],
@@ -137,6 +140,16 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       body = null;
     } else if (action === 'bazaar_inventory_values') {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
+    } else if (action === 'save_bazaar_produced_product' && input.p_values.category_id === 'tusok') {
+      const id = input.p_product ?? 'tusok-ingredient-product';
+      const ingredients = input.p_ingredients.map(({name,cost}) => ({name,cost:Number(cost)}));
+      products.push({...product(id,input.p_event,input.p_values.product_name,input.p_quantity),category_id:'tusok',
+        price:Number(input.p_values.price),serving_size:'1 serving',
+        configuration:{unit:'servings',ingredients:ingredients.map(({name,cost}) => ({name,reference_cost:cost}))}});
+      resources.inventory_movements.push({id:'tusok-movement',event_id:input.p_event,product_id:id});
+      resources.inventory_purchase_batches.push({id:input.p_id,movement_id:'tusok-movement',unit:'servings',ingredients,
+        servings:input.p_quantity,production_cost:Number(input.p_additional_cost)});
+      body = id;
     } else if (action === 'bazaar_product_share_summary') {
       if (sharingMigrationPending) return route.fulfill({status:404,headers,json:{code:'PGRST202',message:'Function missing from the schema cache'}});
       const share = [shareDraft,shareFinal].find((item) => item.event_id === input.p_event);
@@ -347,6 +360,74 @@ async function testKeyboard() {
   await aboveKeyboard(page.getByRole('list',{name:'Mga Nahanap na Customer'}));
   await noPageOverflow();
   await viewport(false);
+}
+
+async function testTusokForm() {
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const category = dialog.locator('select[name="category"]');
+  const checkbox = dialog.getByRole('checkbox',{name:'Has Ingredients',exact:true});
+  const packs = dialog.getByLabel('Number of Packs',{exact:true});
+  const ingredient = dialog.getByLabel('Ingredient 1 name',{exact:true});
+  await category.selectOption('dessert');
+  await visible(ingredient);
+  assert.equal(await checkbox.count(),0);
+  assert.equal(await dialog.getByLabel('Cup size').count(),0);
+  await category.selectOption('drinks');
+  await visible(dialog.getByLabel('Cup size'));
+  assert.equal(await checkbox.count(),0);
+
+  await category.selectOption('tusok');
+  await visible(packs);
+  assert.equal(await checkbox.isChecked(),false);
+  await assertCompactControl(checkbox);
+  await checkbox.check();
+  await visible(ingredient);
+  assert.equal(await dialog.getByLabel('Cup size').count(),0);
+  await checkbox.uncheck();
+  await visible(packs);
+  assert.equal(await ingredient.count(),0);
+  await dialog.getByLabel('Total Purchase Cost').fill('999');
+  await checkbox.check();
+  assert.equal(await packs.count(),0);
+  await dialog.getByLabel('Product Name',{exact:true}).fill('Kwek-kwek fixture');
+  const ingredients = [['Quail Eggs',200],['Flour',30],['Cooking Oil',50],['Sauce',20]];
+  for (const [index,[name,cost]] of ingredients.entries()) {
+    if (index) await dialog.getByRole('button',{name:'Add Ingredient',exact:true}).click();
+    await dialog.getByLabel('Ingredient '+(index+1)+' name',{exact:true}).fill(name);
+    await dialog.getByLabel('Ingredient '+(index+1)+' cost',{exact:true}).fill(String(cost));
+  }
+  await dialog.getByRole('button',{name:'Add Ingredient',exact:true}).click();
+  await dialog.getByRole('button',{name:'Remove ingredient 5',exact:true}).click();
+  await dialog.getByLabel('Total servings produced',{exact:true}).fill('50');
+  await dialog.getByLabel('Regular price (₱)',{exact:true}).fill('20');
+  for (const [label,total] of [
+    ['Total Production Cost','₱300.00'],['Cost per Serving','₱6.00'],['Profit per Serving','₱14.00'],
+    ['Potential Total Sales','₱1,000.00'],['Potential Gross Profit','₱700.00'],
+  ]) {
+    await visible(dialog.getByText(label,{exact:true}).locator('..').getByText(total,{exact:true}));
+  }
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  const production = calls.find(({action,input}) => action === 'save_bazaar_produced_product' && input.p_values.category_id === 'tusok').input;
+  assert.deepEqual(production.p_ingredients,ingredients.map(([name,cost]) => ({name,cost:String(cost)})));
+  assert.deepEqual([production.p_quantity,production.p_cup_size,production.p_additional_cost],[50,null,'0']);
+
+  await page.reload({waitUntil:'domcontentloaded'});
+  const row = page.getByRole('row').filter({hasText:'Kwek-kwek fixture'});
+  await row.getByRole('button',{name:'Edit',exact:true}).click();
+  assert.equal(await checkbox.isChecked(),true);
+  assert.equal(await ingredient.inputValue(),'Quail Eggs');
+  assert.equal(await dialog.getByLabel('Ingredient 1 cost',{exact:true}).inputValue(),'200');
+  await checkbox.uncheck();
+  await visible(packs);
+  await visible(dialog.getByText('Use up the remaining servings and loose pieces before changing the costing method.'));
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  assert.equal(await checkbox.isChecked(),true);
+  assert.equal(await ingredient.inputValue(),'Quail Eggs');
+  assert.equal(await dialog.getByLabel('Ingredient 1 cost',{exact:true}).inputValue(),'');
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
 }
 
 async function testBazaar() {
@@ -589,6 +670,7 @@ async function testBazaar() {
   const savedProduction = calls.find(({action}) => action === 'save_bazaar_produced_product').input;
   assert.equal(savedProduction.p_advance.profit_share_percentage,'50');
   assert.deepEqual(savedProduction.p_values.configuration.bundle_prices,[{quantity:3,price:90}]);
+  await testTusokForm();
   await page.getByRole('row',{name:/French Fries/}).getByRole('button',{name:'Edit',exact:true}).click();
   const updateTemplate = modal.getByRole('checkbox',{name:'Update Product Master Template'});
   await assertCompactControl(updateTemplate);
@@ -1086,6 +1168,12 @@ async function testLocalization() {
   await funding.selectOption('personal');
   await productDialog.getByLabel('Share ng Nag-abono sa Tubo (%)',{exact:true}).fill('50');
   await visible(productDialog.getByText(/Kabuuang Hatian sa Tubo.*Share ng Bazaar 50%/));
+  await productDialog.locator('select[name="category"]').selectOption('tusok');
+  const ingredients = productDialog.getByRole('checkbox',{name:'May Ingredients',exact:true});
+  assert.equal(await ingredients.isChecked(),false);
+  await ingredients.check();
+  await visible(productDialog.locator('input[name="production_quantity"]'));
+  assert.equal(await productDialog.locator('input[name="cup_size"]').count(),0);
   await productDialog.getByRole('button',{name:'Kanselahin',exact:true}).click();
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'I-delete ang Bazaar',exact:true}).first().click();

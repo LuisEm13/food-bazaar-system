@@ -431,6 +431,8 @@ form > .notice { margin-top: 11px; }
 .row-action-menu button { display: block; width: 100%; min-height: 38px; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: .84rem; }
 .row-action-menu button:is(:hover,:focus-visible) { background: var(--color-cream); }
 .row-action-menu .row-action-danger { color: var(--red-deep); font-weight: 700; }
+.row-action-label { display: flex; align-items: center; gap: 8px; }
+.row-action-label svg { flex: none; }
 .status.status-approved,.status.status-sent { background: #e1f4e4; color: #18552e; }
 .status.status-pending,.status.status-queued,.status.status-sending { background: #ffebba; color: #774400; }
 .status.status-rejected,.status.status-suspended,.status.status-failed { background: #fce3e3; color: var(--red-deep); }

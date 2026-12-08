@@ -40,11 +40,11 @@ export default function RowActions({ label, actions }) {
       <Ellipsis size={19} aria-hidden="true" />
     </button>
     <div id={id} ref={popover} className="row-action-menu" popover="auto" onToggle={(event) => setOpen(event.newState === 'open')}>
-      {actions.map((action) => (
-        <button type="button" key={action.label} className={action.danger ? 'row-action-danger' : undefined} onClick={() => {
+      {actions.map(({ label, icon:Icon, danger, onSelect }) => (
+        <button type="button" key={label} className={danger ? 'row-action-danger' : undefined} onClick={() => {
           popover.current.hidePopover();
-          action.onSelect();
-        }}>{t(action.label)}</button>
+          onSelect();
+        }}>{Icon ? <span className="row-action-label"><Icon size={16} aria-hidden="true" />{t(label)}</span> : t(label)}</button>
       ))}
     </div>
   </>;

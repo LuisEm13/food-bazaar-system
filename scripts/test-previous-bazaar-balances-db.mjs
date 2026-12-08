@@ -53,6 +53,8 @@ export async function testPreviousBazaarBalances(db, admin, staff) {
   const linked = await save({ name:'New previous balance customer',event:completed,date:'2020-10-01',remaining:50 });
   assert.deepEqual([(await read(linked)).event_id,(await read(linked)).original_amount],[completed,null]);
   assert.equal(await run("select count(*)::int as value from public.customers where name='New previous balance customer'"),1);
+  const importedOnlyCustomer = await run("select id as value from public.customers where name='New previous balance customer'");
+  await assert.rejects(query('select public.delete_bazaar_customer($1)',[importedOnlyCustomer]),/has linked records/);
   assert.deepEqual(await funds(),starting);
   assert.deepEqual(await operating(),initialOperating);
   assert.deepEqual(await integrity(),baseline);

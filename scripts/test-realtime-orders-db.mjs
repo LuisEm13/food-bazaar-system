@@ -96,11 +96,17 @@ try {
   assert.equal(await visible(second,'kkc-bazaar-admin'),0);
   const addCustomer = (client,name) => client.query('insert into public.customers(name) values($1) returning id',[name]);
   await first.query('begin');
-  await addCustomer(first,'Concurrent Customer');
+  const concurrentCustomer = (await addCustomer(first,'Concurrent Customer')).rows[0].id;
   const duplicate = assert.rejects(addCustomer(second,'  concurrent  CUSTOMER  '),{ code:'BZ002' });
   await first.query('commit');
   await duplicate;
   assert.equal((await owner.query("select count(*)::int as count from public.customers where lower(name)='concurrent customer'")).rows[0].count,1);
+  await assert.rejects(second.query('update public.customers set archived=true where id=$1',[concurrentCustomer]),{code:'42501'});
+  await assert.rejects(second.query('select public.delete_bazaar_customer($1)',[concurrentCustomer]),/Access denied/);
+  await first.query('update public.customers set archived=true where id=$1',[concurrentCustomer]);
+  assert.equal((await second.query('select id from public.customers where id=$1 and archived',[concurrentCustomer])).rowCount,1);
+  assert.equal((await second.query('update public.customers set archived=false where id=$1',[concurrentCustomer])).rowCount,0);
+  await first.query('update public.customers set archived=false where id=$1',[concurrentCustomer]);
   await as(second,pending);
   assert.equal(await visible(second,'kkc-bazaar'),0);
   await as(second,'','anon');

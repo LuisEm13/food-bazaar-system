@@ -10,12 +10,12 @@ const browser = await chromium.launch({ executablePath:process.env.KKC_CHROMIUM,
 const stamp = '2026-12-03T06:00:00.000Z';
 const event = { id:randomUUID(),event_date:'2026-12-03',status:'active',inventory_isolated:true,name:'Fixture bazaar',created_at:stamp };
 const product = { id:'1',event_id:event.id,product_name:'Squid Ball',stock:2,price:20,is_active:true,created_at:stamp };
-const customer = { id:randomUUID(),name:'Test buyer',created_at:stamp };
+const customer = { id:randomUUID(),name:'Test buyer',created_at:stamp,archived:false };
 const sales = [];
 let contributorShare = 30;
 let outstanding = 350;
 const peers = new Map();
-const headers = { 'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'*' };
+const headers = { 'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, PATCH, OPTIONS','access-control-allow-headers':'*' };
 const errors = [];
 
 function broadcast(topic, event) {
@@ -70,7 +70,15 @@ async function session(role) {
     if (key === 'user') return respond(user);
     if (key === 'system_settings') return respond({ id:true,organization:'KKC Food Bazaar' });
     if (key === 'bazaar_events') return respond([event]);
-    if (key === 'customers') return respond([customer]);
+    if (key === 'customers') {
+      if (request.method() === 'PATCH') {
+        assert.equal(role,'admin');
+        Object.assign(customer,request.postDataJSON());
+        broadcast('realtime:kkc-bazaar','customers');
+        return respond(customer);
+      }
+      return respond(customer.archived && url.searchParams.get('archived') === 'eq.false' ? [] : [customer]);
+    }
     if (key === 'products') return respond([product]);
     if (key === 'bazaar_product_costs') return respond([{id:product.id,cost_per_serving:12}]);
     if (key === 'bazaar_inventory_values') return respond([{id:product.id,stock_value:12*product.stock}]);
@@ -271,6 +279,27 @@ try {
   await bundleEstimate.filter({hasText:'-₱182.00'}).waitFor();
   assert.equal(await bundleEstimate.getAttribute('class'),'stat-value-negative');
 
+  const customerInput = viewer.page.getByRole('combobox',{name:'Customer name',exact:true});
+  const customerOption = viewer.page.getByRole('option',{name:'Test buyer',exact:true});
+  await customerInput.fill('Test');
+  await customerOption.waitFor();
+  await cashier.page.getByRole('link',{name:'Customers',exact:true}).click();
+  const customerActions = cashier.page.getByRole('button',{name:'Actions for Test buyer',exact:true});
+  await customerActions.click();
+  await cashier.page.getByRole('button',{name:'Archive',exact:true}).click();
+  const beforeArchiveReads = [cashier.reads.customers,viewer.reads.customers];
+  await cashier.page.getByRole('dialog',{name:'Archive customer?'}).getByRole('button',{name:'Archive',exact:true}).click();
+  await cashier.page.getByRole('button',{name:'Active Customers (0)',exact:true}).waitFor();
+  await customerOption.waitFor({state:'hidden'});
+  assert.deepEqual([cashier.reads.customers,viewer.reads.customers],[beforeArchiveReads[0]+2,beforeArchiveReads[1]+1]);
+  await cashier.page.getByRole('button',{name:'Archived (1)',exact:true}).click();
+  await customerActions.click();
+  await cashier.page.getByRole('button',{name:'Restore',exact:true}).click();
+  await cashier.page.getByRole('dialog',{name:'Restore customer'}).getByRole('button',{name:'Restore',exact:true}).click();
+  await cashier.page.getByRole('button',{name:'Archived (0)',exact:true}).waitFor();
+  await customerInput.fill('Tes');
+  await customerOption.waitFor();
+
   const manager = await session('admin');
   await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/')));
   await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));
@@ -310,7 +339,7 @@ try {
   await card(cashier.page,'Outstanding Customer Balance','₱0.00').waitFor();
   assert.equal(viewer.reads.bazaar_product_share_summary,undefined);
   assert.deepEqual(errors,[]);
-  console.log('Passed: multi-session stock, private Realtime, offline recovery, stale cart, mobile bundle receipts, live profit-sharing and receivables in Dashboard, Reports and completed Bazaar History.');
+  console.log('Passed: multi-session stock, customer archive and restore, private Realtime, offline recovery, stale cart, mobile receipts, live profit-sharing and receivables.');
 } finally {
   await browser.close();
 }

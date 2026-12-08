@@ -609,7 +609,8 @@ async function testBazaar() {
   await page.goto(app+'/payments?tab=unpaid');
   await checkProductLines();
   await page.goto(app+'/customers');
-  await page.getByRole('row').filter({ hasText:'Order fixture' }).getByRole('button',{ name:'View',exact:true }).click();
+  await page.getByRole('button',{name:'Actions for Order fixture',exact:true}).click();
+  await page.locator('.row-action-menu:popover-open').getByRole('button',{name:'View',exact:true}).click();
   await checkProductLines(page.getByRole('dialog'));
   await page.goto(app+'/bazaars');
   const upcomingCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 13, 2026',exact:true }) });
@@ -956,6 +957,18 @@ async function testLocalization() {
   await checkPages(managementPages,'fil');
   await page.goto(app+'/reports');
   await visible(page.getByText('Kita Bawas Utang',{exact:true}));
+  await page.goto(app+'/customers');
+  await visible(page.getByRole('button',{name:'Mga Aktibong Customer (1)',exact:true}));
+  await page.getByRole('button',{name:'Mga aksyon para kay Order fixture',exact:true}).click();
+  await page.locator('.row-action-menu:popover-open').getByRole('button',{name:'I-archive',exact:true}).click();
+  const archive = page.getByRole('dialog',{name:'I-archive ang customer?',exact:true});
+  await visible(archive.getByText('Mawawala ang customer sa active list, pero mananatili ang kanyang transactions, bayad, at purchase history. Maaari mo siyang ibalik anumang oras.',{exact:true}));
+  await archive.getByRole('button',{name:'Kanselahin',exact:true}).click();
+  await page.getByRole('button',{name:'Mga aksyon para kay Order fixture',exact:true}).click();
+  await page.locator('.row-action-menu:popover-open').getByRole('button',{name:'Alisin',exact:true}).click();
+  const remove = page.getByRole('dialog',{name:'Permanenteng alisin ang customer?',exact:true});
+  await visible(remove.getByText('Hindi maaaring i-remove ang customer dahil mayroon siyang na-record na transactions o bayad. Maaari mo siyang i-archive o i-edit.',{exact:true}));
+  await remove.getByRole('button',{name:'Kanselahin',exact:true}).click();
   await page.goto(app+'/products');
   await visible(page.getByText('Tantiyang Tubo sa Regular na Presyo',{exact:true}));
   await visible(page.getByText('Tantiyang Tubo Gamit ang Bundle',{exact:true}));

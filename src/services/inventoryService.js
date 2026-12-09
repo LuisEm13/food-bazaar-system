@@ -1,7 +1,8 @@
 import { rows, rpc, withImages } from './api';
 export const listMovements = (options) => rows('inventory_movements', 'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text','created_at',options);
 export const adjustStock = (values) => rpc('adjust_bazaar_stock_once', values);
-export const listPurchaseBatches = () => rows('inventory_purchase_batches');
+export const listPurchaseBatches = ({ funding = false } = {}) => rows('inventory_purchase_batches',
+  funding ? '*,expense:expenses(funding_source,method)' : '*');
 export const receivePurchase = (requestId, productId, batch) => rpc('receive_bazaar_purchase', {
   p_id:requestId, p_product:productId, p_batch:batch,
 });

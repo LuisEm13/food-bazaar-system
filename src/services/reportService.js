@@ -1,4 +1,5 @@
 import { rows, rpc, signedImage } from './api';
+import { openingCapitalForBazaar } from './fundsService';
 import { listCapital } from './capitalService';
 import { listExpenses } from './expenseService';
 import { listMovements } from './inventoryService';
@@ -86,10 +87,16 @@ export async function staffData() {
   const [orders, products] = await Promise.all([salesData(),reportProducts()]);
   return { ...orders, products, capital:[], expenses:[], movements:[], categories:[], reimbursements:[] };
 }
-export async function compareEvents(events, filters) {
+export async function compareEvents(events, { includeOpeningCapital = false, ...filters } = {}) {
   const summaries = [];
   for (let offset = 0; offset < events.length; offset += 6) {
-    summaries.push(...await Promise.all(events.slice(offset,offset + 6).map(async (event) => ({ ...event, ...await financialSummary({ ...filters, event:event.id }) }))));
+    summaries.push(...await Promise.all(events.slice(offset,offset + 6).map(async (event) => {
+      const [summary,capitalReceived] = await Promise.all([
+        financialSummary({ ...filters, event:event.id }),
+        includeOpeningCapital ? openingCapitalForBazaar(event.id) : null,
+      ]);
+      return { ...event,...summary,capitalReceived };
+    })));
   }
   return summaries;
 }

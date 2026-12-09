@@ -7,6 +7,9 @@ export const availableFunds = ({ from, to } = {}) => rpc('bazaar_available_funds
 export const eventBudget = (eventId, atCompletion = false) => rpc('bazaar_event_budget', {
   p_event:eventId,p_at_completion:atCompletion,
 });
+export async function openingCapitalForBazaar(eventId) {
+  return (await eventBudget(eventId,true))?.starting ?? null;
+}
 export const allocateBudget = (id, eventId, amount, method, reason) => rpc('allocate_bazaar_budget', {
   p_id:id, p_event:eventId, p_amount:amount, p_method:method, p_reason:reason,
 });

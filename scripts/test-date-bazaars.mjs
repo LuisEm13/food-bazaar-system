@@ -14,6 +14,8 @@ import { testGcashPayments } from './test-gcash-payments-db.mjs';
 import { testBundlePricing } from './test-bundle-pricing-db.mjs';
 import { testPieceServing } from './test-piece-serving-db.mjs';
 import { testTusokIngredients } from './test-tusok-ingredients-db.mjs';
+import { testQuickRestock } from './test-quick-restock-db.mjs';
+import { testCustomerDebtPayments } from './test-customer-debt-payments-db.mjs';
 
 const packagePath = process.env.KKC_PGLITE_MODULE;
 const { PGlite } = await import(packagePath ? pathToFileURL(packagePath).href : '@electric-sql/pglite');
@@ -428,6 +430,8 @@ try {
   await testBundlePricing(db,admin,unverified,activeBeforeBundles?.id);
   await testPieceServing(db,admin,unverified);
   await testTusokIngredients(db,admin,unverified);
+  await testQuickRestock(db,admin,unverified);
+  await testCustomerDebtPayments(db,admin);
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

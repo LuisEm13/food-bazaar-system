@@ -33,6 +33,7 @@ const fundsRpcs = new Set([
   'deposit_previous_bazaar_profit','delete_previous_bazaar','record_previous_bazaar_payment',
   'allocate_bazaar_budget','record_bazaar_funded_reimbursement',
   'review_gcash_payment',
+  'record_customer_debt_payment','reverse_customer_debt_payment',
 ]);
 
 export async function save(table, values, id) {

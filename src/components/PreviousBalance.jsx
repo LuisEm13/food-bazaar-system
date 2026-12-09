@@ -13,6 +13,7 @@ import CustomerName from './CustomerName';
 import DataTable from './DataTable';
 import { PaymentDetailsFields } from './PaymentDialog';
 import RowActions from './RowActions';
+import { LinkedCustomerPaymentReceipt } from './CustomerDebtPayment';
 import { Details, Field, FormDialog, Load, Select, Status } from './Ui';
 
 const maxMoney = 999999999999.99;
@@ -130,7 +131,7 @@ function PreviousPayment({ row, balances, name, onClose, onSave }) {
   </FormDialog>;
 }
 
-export function PreviousBalanceTable({ rows, customers, events, onAction, actionMenu }) {
+export function PreviousBalanceTable({ rows, customers, events, onAction, actionMenu, showPriorPayments = false }) {
   useLanguage();
   const admin = useAuth().profile.role === 'admin';
   const names = indexBy(customers);
@@ -140,6 +141,8 @@ export function PreviousBalanceTable({ rows, customers, events, onAction, action
     { key:'event', label:'Recorded bazaar', render:(row) => row.previous_bazaar_name || events.find((event) => event.id === row.event_id)?.name || 'Historical date' },
     { key:'created_at', label:'Entered at', render:(row) => dateTime(row.created_at) },
     { key:'opening_balance', label:'Opening receivable', render:(row) => money(row.opening_balance) },
+    ...(showPriorPayments ? [{ key:'previously_paid',label:'Previously paid',
+      render:(row) => row.original_amount == null ? t('Unknown') : money(row.previously_paid) }] : []),
     { key:'collected', label:'Collected since entry', render:(row) => money(row.collected) },
     { key:'balance', label:'Outstanding', render:(row) => row.voided_at ? '—' : money(row.balance) },
     { key:'status', label:'Status', render:(row) => <Status value={labelFor(row.status)} /> },
@@ -161,6 +164,7 @@ export function PreviousBalanceTable({ rows, customers, events, onAction, action
 
 export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
   useLanguage();
+  const [receipt,setReceipt] = useState(null);
   const admin = useAuth().profile.role === 'admin';
   const notify = useToast();
   const row = data.previousBalances.find((entry) => entry.id === action.id);
@@ -177,6 +181,7 @@ export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
     <Field label={t("Void reason")} full><textarea name="reason" maxLength={500} required /></Field>
   </FormDialog>;
   if (action.mode !== 'history') return null;
+  if (receipt) return <LinkedCustomerPaymentReceipt id={receipt} onClose={() => setReceipt(null)} onChanged={onChanged} />;
   return <Dialog title={t("Previous Balance Payment History")} onClose={onClose} wide>
     <Details entries={[
       ['Customer',name], ...(row.previous_bazaar_name ? [['Previous Bazaar',row.previous_bazaar_name]] : []),
@@ -191,7 +196,9 @@ export function PreviousBalanceDialog({ action, data, onClose, onChanged }) {
     <DataTable rows={data.previousCollections.filter((entry) => entry.balance_id === row.id)} empty={t("No payments recorded since entry")} columns={[
       { key:'paid_at', label:'Collected at', render:(entry) => dateTime(entry.paid_at) },
       { key:'amount', label:'Amount', render:(entry) => money(entry.amount) },
-      { key:'method', label:'Payment method' }, { key:'reference', label:'Reference' },
+      { key:'method', label:'Payment method' }, { key:'reference', label:'Reference',render:(entry) => entry.reference || entry.customer_payment_id },
+      { key:'receipt',label:'Receipt',render:(entry) => entry.customer_payment_id && <button className="text-button"
+        onClick={() => setReceipt(entry.customer_payment_id)}>{t('View receipt')}</button> },
     ]} />
   </Dialog>;
 }

@@ -8,7 +8,7 @@ import { useData } from '../hooks/useData';
 import { listPreviousBazaars } from '../services/bazaarService';
 import { compareEvents, financialOverview, financialSummary } from '../services/reportService';
 import { financialReportData } from '../services/previousBalanceService';
-import { availableFunds } from '../services/fundsService';
+import { availableFunds, openingCapitalForBazaar } from '../services/fundsService';
 import { useFundsRefresh } from '../hooks/useFundsRefresh';
 import { Breakdown, SeriesChart } from '../components/DeferredCharts';
 import { BazaarSelect, DateRange, Header, Load, Panel, Select, Tabs } from '../components/Ui';
@@ -185,7 +185,12 @@ export default function Reports() {
   const loadTotals = useCallback(async () => {
     if (!hasReportScope) return null;
     const options = { event:eventScope, collection:collectionScope };
-    const period = (comparing ? financialSummary : financialOverview)({ ...options, from,to });
+    const financials = (comparing ? financialSummary : financialOverview)({ ...options, from,to });
+    const period = eventScope
+      ? Promise.all([financials,openingCapitalForBazaar(eventScope)]).then(([summary,capitalReceived]) => ({
+          ...summary, capitalReceived,
+        }))
+      : financials;
     if (!eventScope && cashFlow) {
       const [summary,funds] = await Promise.all([period,availableFunds({ from,to })]);
       return { ...summary,funds };

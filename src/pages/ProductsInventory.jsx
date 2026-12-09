@@ -7,7 +7,7 @@ import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { batchReference, catalog, closingValues, inventoryValues, listTemplates, productCosts, saveProductPicture, sellingPrice, storeProduct, storeProducedProduct, transferInventory } from '../services/productService';
 import { previousLineup } from '../services/bazaarService';
-import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, receivePurchase, withPersonalAdvance } from '../services/inventoryService';
+import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, withPersonalAdvance } from '../services/inventoryService';
 import { listRecorders } from '../services/salesService';
 import { Dialog } from '../components/ConfirmDialog';
 import { BazaarSelect, DateRange, Details, EventSelect, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status, Tabs } from '../components/Ui';
@@ -16,6 +16,7 @@ import DataTable from '../components/DataTable';
 import StatCard from '../components/StatCard';
 import PurchaseFields from '../components/PurchaseFields';
 import ProductionFields from '../components/ProductionFields';
+import StockAdditionDialog from '../components/StockAdditionDialog';
 import ProductPerformance from '../components/ProductPerformance';
 import SellingPriceDialog from '../components/SellingPriceDialog';
 import { BundlePriceList } from '../components/BundlePrices';
@@ -24,7 +25,7 @@ import { inventoryEstimates } from '../utils/inventoryEstimates';
 import { maxServingStock, piecesPerServing, resizePieceServing, weightedServingCost } from '../utils/pieceServing';
 import { dateTime, inRange } from '../utils/formatDate';
 import { money, number } from '../utils/formatCurrency';
-import { groupBy, indexBy, matches, sum } from '../utils/calculations';
+import { existingLineupProduct, groupBy, indexBy, matches, sum } from '../utils/calculations';
 
 const kinds = [['addition','Add stock'],['correction','Stock addition (count correction)'],['deduction','Stock deduction'],['waste','Damaged / wasted'],['donation','Donation'],['carryover','Legacy carryover']];
 const historyKinds = [['opening','Initial stock'],['addition','Stock addition'],...kinds.slice(2),['sale','Items sold'],['restore','Void restoration'],['purchase_void','Purchase reversal'],['transfer_in','Transfer received'],['transfer_out','Transfer sent'],['serving_resize','Serving resize']];
@@ -90,7 +91,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
     const transferSources = admin && isolated && !closed;
     const [menu, costs, movements, recorders, batches, stockValues, historicalValues, templates, prior] = await Promise.all([
       catalog({event:transferSources ? undefined : inventoryEvent,signal,pictures:(product) => isolated ? product.event_id === selectedId : product.event_id == null}),
-      admin ? productCosts() : [], admin ? listMovements(scope) : [], admin ? listRecorders() : [], admin ? listPurchaseBatches() : [],
+      admin ? productCosts() : [], admin ? listMovements(scope) : [], admin ? listRecorders() : [], admin ? listPurchaseBatches({funding:true}) : [],
       admin ? inventoryValues() : [], admin && closed && isolated ? closingValues(selectedId) : [],
       admin && isolated ? listTemplates() : [], admin && isolated ? previousLineup(events,selectedDate) : null,
     ]);
@@ -104,6 +105,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
   }, [admin,closed,isolated,selectedId,events,selectedDate,tab]);
   const query = useData(loader,tab !== 'Event Inventory' || selectedId == null ? '' : admin ? 'catalog inventory templates finance' : 'catalog',{abortable:true});
   function saved(message) { notify(message); setDialog(null); query.reload(); }
+  function addStock(id) { setTab('Event Inventory'); setDialog({mode:'restock',id,requestId:crypto.randomUUID()}); }
   return <><Header title={t("Products & Inventory")} subtitle={t("Manage each bazaar lineup and its stock.")}>
     {admin && selectedId != null && !closed && tab === 'Event Inventory' && <button className="button primary" onClick={() => setDialog({ mode:'edit', requestId:crypto.randomUUID() })}><Plus size={17} />{t(" Add product")}</button>}
   </Header>
@@ -111,7 +113,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
       onChange={setSelectedId} modes={tab === 'Product Performance' ? [] : [[ 'shared','Shared inventory' ]]} /></div>
     {admin && <Tabs items={['Event Inventory','Product Master List','Product Performance']} value={tab} onChange={(value) => { setTab(value); setDialog(null); }} />}
     {tab === 'Product Performance' ? <Load query={eventsQuery}>{() => <ProductPerformance event={selectedEvent} />}</Load> :
-      tab === 'Product Master List' ? <ProductMasterList event={selectedEvent} notify={notify} onImported={query.reload} /> :
+      tab === 'Product Master List' ? <ProductMasterList event={selectedEvent} notify={notify} onImported={query.reload} onRestock={addStock} /> :
       selectedId == null ? <Load query={eventsQuery}>{() => <p className="muted">{t("Choose a bazaar to view its inventory.")}</p>}</Load> : <Load query={query}>{(data) => {
       const products = data.products.filter((product) => isolated ? product.event_id === selectedId : product.event_id == null).map((product) => ({
         ...product, stock:closed && isolated ? product.closing_stock ?? product.stock : product.stock,
@@ -129,6 +131,9 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
       const selected = productMap.get(dialog?.id);
       const sourceProduct = dialog?.source === 'previous' ? data.prior?.products.find((item) => item.id === dialog.sourceId)
         : dialog?.source === 'master' ? data.templates.find((item) => item.id === dialog.sourceId && !item.archived) : null;
+      const templateId = sourceProduct?.template_id || (dialog?.source === 'master' ? sourceProduct?.id : null);
+      const existing = dialog?.mode === 'edit' && !selected
+        ? existingLineupProduct(products,templateId,dialog.draftName ?? sourceProduct?.product_name) : null;
       const productCategory = categories.find((item) => item.id === (dialog?.categoryId ?? selected?.category_id ?? sourceProduct?.category_id))?.name.trim().toLowerCase();
       const tusok = productCategory === tusokCategory;
       const savedIngredients = isIngredientServing(selected ?? sourceProduct);
@@ -141,15 +146,12 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
       const drinks = drinkCategories.includes(productCategory);
       const purchaseReference = batchReference(selected ?? sourceProduct);
       const purchaseProduct = productMap.get(dialog?.productId ?? dialog?.id);
-      const ingredientRestock = categoryName(purchaseProduct?.category_id).trim().toLowerCase() === tusokCategory && isIngredientServing(purchaseProduct);
       const movementMap = indexBy(data.movements);
       const currentBatches = data.batches.filter((batch) => !batch.reversal_movement_id);
       const previousBatch = currentBatches.find((batch) => movementMap.get(batch.movement_id)?.product_id === purchaseProduct?.id);
-      const purchaseSize = piecesPerServing(purchaseProduct);
-      const restockReference = previousBatch && purchaseSize ? { ...previousBatch,unit:'pieces',units_per_serving:purchaseSize }
-        : previousBatch ?? batchReference(purchaseProduct);
       const selectedProduction = selected && currentBatches.find((batch) => batch.ingredients && (batch.unit === 'cups') === drinks && movementMap.get(batch.movement_id)?.product_id === selected.id);
-      const selectedPurchase = selected && currentBatches.find((batch) => !batch.ingredients && movementMap.get(batch.movement_id)?.product_id === selected.id);
+      const selectedPurchase = selected && currentBatches.find((batch) => !batch.ingredients && batch.prior_loose_pieces == null
+        && movementMap.get(batch.movement_id)?.product_id === selected.id);
       const selectedPieceSize = piecesPerServing(selected);
       const recordedProduction = productionForm && (tusok || (selectedPieceSize == null && !selectedPurchase));
       const recordedBatch = recordedProduction ? selectedProduction : selectedPurchase;
@@ -225,13 +227,8 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
           ] : []),
           { key:'action', label:'Actions', render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>{t("View")}</button>
             {canAdjustPrice && data.priceAdjustmentsAvailable && <button className="text-button" onClick={() => setDialog({ mode:'price', id:item.id })}>{t("Adjust Selling Price")}</button>}
-            {admin && !closed && <><button className="text-button" onClick={() => editProduct(item.id)}>{t("Edit")}</button><button className="text-button" onClick={() => {
-              const category = categoryName(item.category_id).trim().toLowerCase();
-              if (productionCategories.includes(category) || (category === tusokCategory && isIngredientServing(item))) {
-                setDialog({ mode:'edit', id:item.id, newProduction:true, requestId:crypto.randomUUID() });
-              }
-              else { setKind('addition'); setDialog({ mode:'stock', id:item.id, requestId:crypto.randomUUID() }); }
-            }}>{t("Add stock")}</button></>}
+            {admin && !closed && <><button className="text-button" onClick={() => editProduct(item.id)}>{t("Edit")}</button>
+              <button className="text-button" onClick={() => addStock(item.id)}>{t("Add stock")}</button></>}
           </div> },
         ]} />
         {admin && <div className="actions wrap"><button className="button secondary" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? t("Hide stock history") : t("View stock history")}</button>{!closed && <button className="button secondary" disabled={!stockEvents.length || !products.length} onClick={() => { setKind('correction'); setDialog({ mode:'stock', requestId:crypto.randomUUID() }); }}>{t("Adjust stock")}</button>}</div>}
@@ -250,7 +247,10 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
             { key:'purchase_cost',label:'Purchase cost',render:(row) => money(row.purchase_cost) },
             { key:'production_cost',label:'Additional costs',render:(row) => money(row.production_cost) },
             { key:'ingredients',label:'Ingredients',render:(row) => row.ingredients?.map((item) => `${item.name} (${money(item.cost)})`).join(', ') || '—' },
-            { key:'unit_cost',label:'Batch cost per serving',render:(row) => money((Number(row.purchase_cost) + Number(row.production_cost))/row.servings) },
+            { key:'unit_cost',label:'Batch cost per serving',render:(row) => {
+              const servings = row.prior_loose_pieces == null ? row.servings : (row.packs * row.units_per_pack) / row.units_per_serving;
+              return money((Number(row.purchase_cost) + Number(row.production_cost))/servings);
+            } },
             { key:'status',label:'Status',render:(row) => <Status value={row.reversal_movement_id ? 'Voided' : 'Recorded'} /> },
             { key:'action',label:'Actions',render:(row) => <button className="text-button" onClick={() => setDialog({ mode:'batch', batchId:row.id })}>{t("View batch")}</button> },
           ]} /></Panel>
@@ -264,7 +264,10 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
         </>}
         {dialog?.mode === 'batch' && selectedBatch && <Dialog title={t("Inventory Batch")} onClose={close}>
           <p className="muted">{dateTime(selectedBatch.created_at)}</p>
-          <div className="form-grid"><RecordedProductFields production={Boolean(selectedBatch.ingredients)} drinks={selectedBatch.unit === 'cups'} batch={selectedBatch} price={selectedBatch.selling_price} readOnly /></div>
+          {selectedBatch.prior_loose_pieces != null ? <Details entries={[
+            ['Units received',`${number(selectedBatch.packs * selectedBatch.units_per_pack)} ${t(selectedBatch.unit)}`],
+            ['Servings',number(selectedBatch.servings)],['Additional stock cost',money(Number(selectedBatch.purchase_cost)+Number(selectedBatch.production_cost))],
+          ]} /> : <div className="form-grid"><RecordedProductFields production={Boolean(selectedBatch.ingredients)} drinks={selectedBatch.unit === 'cups'} batch={selectedBatch} price={selectedBatch.selling_price} readOnly /></div>}
         </Dialog>}
         {dialog?.mode === 'picture' && selected && <FormDialog title={selected.image ? t("Change Product Picture") : t("Upload Product Picture")} submit={t("Save picture")} onClose={close} onSubmit={async (form) => {
           const file = form.get('image');
@@ -292,6 +295,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
         </Dialog>}
         {dialog?.mode === 'edit' && <FormDialog key={sourceProduct?.id ?? selected?.id ?? 'new'} title={selected ? dialog.newProduction ? t("Add Stock") : t("Edit Product") : t("Add Product")} formClassName="product-entry-form" onClose={close} onSubmit={async (form) => {
           if (dialog.source && !sourceProduct) throw new Error('Select a saved product first.');
+          if (existing) { addStock(existing.id); return; }
           if (blockedCostingChange) throw new Error(costingStockMessage);
           const configuration = editBundles ? { ...(selected ?? sourceProduct)?.configuration, bundle_prices:readBundlePrices(form) } : sourceProduct?.configuration;
           const requestedSize = Number(form.get('pieces_per_serving'));
@@ -306,7 +310,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
           const values = {
             product_name:String(form.get('product_name')).trim(), category_id:form.get('category') || null, description:selected?.description ?? '',
             price:form.get('price'), low_stock_threshold:form.get('threshold') ?? settings?.default_threshold ?? 5, is_active:!selected || form.get('active') === 'true',
-            event_id:isolated ? selectedId : null, template_id:sourceProduct?.template_id || (dialog.source === 'master' ? sourceProduct?.id : null),
+            event_id:isolated ? selectedId : null, template_id:templateId,
             configuration, confirm_bundle_below_cost:form.has('bundle_confirm_cost'), save_template:form.has('save_template'), update_template:form.has('update_template'),
             purchase_method:form.get('purchase_method') || 'Cash', purchase_date:form.get('purchase_date'),
           };
@@ -324,10 +328,12 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
         }}>
           <p className="muted full">{selectedEvent?.name ?? t("Shared inventory")}</p>
           {!selected && isolated && <>
-            <Select label={t("Product source")} value={dialog.source ?? ''} options={[[ '',t("Create New Product") ],['master',t("Select from Product Master List")],...(data.prior ? [['previous',t("Copy from Previous Bazaar")]] : [])]} onChange={(event) => setDialog({ ...dialog, source:event.target.value, sourceId:'', categoryId:undefined, hasIngredients:undefined })} />
-            {dialog.source && <Select label={t("Saved product")} required empty={t("Choose a product")} value={dialog.sourceId || ''} options={(dialog.source === 'master' ? data.templates.filter((item) => !item.archived) : data.prior?.products || []).map((item) => [item.id,item.product_name])} onChange={(event) => setDialog({ ...dialog, sourceId:event.target.value, categoryId:undefined, hasIngredients:undefined })} />}
+            <Select label={t("Product source")} value={dialog.source ?? ''} options={[[ '',t("Create New Product") ],['master',t("Select from Product Master List")],...(data.prior ? [['previous',t("Copy from Previous Bazaar")]] : [])]} onChange={(event) => setDialog({ ...dialog, source:event.target.value, sourceId:'', categoryId:undefined, hasIngredients:undefined, draftName:undefined })} />
+            {dialog.source && <Select label={t("Saved product")} required empty={t("Choose a product")} value={dialog.sourceId || ''} options={(dialog.source === 'master' ? data.templates.filter((item) => !item.archived) : data.prior?.products || []).map((item) => [item.id,item.product_name])} onChange={(event) => setDialog({ ...dialog, sourceId:event.target.value, categoryId:undefined, hasIngredients:undefined, draftName:undefined })} />}
           </>}
-          <Field label={t("Product Name")}><input className="product-entry-main" name="product_name" autoComplete="off" defaultValue={selected?.product_name ?? sourceProduct?.product_name} required maxLength={160} /></Field>
+          <Field label={t("Product Name")}><input className="product-entry-main" name="product_name" autoComplete="off" defaultValue={selected?.product_name ?? sourceProduct?.product_name} required maxLength={160}
+            onChange={!selected ? (event) => setDialog({ ...dialog, draftName:event.target.value }) : undefined} /></Field>
+          {existing ? <p className="notice full">{t('This product already exists in this bazaar.')} <button type="button" className="text-button" onClick={() => addStock(existing.id)}>{t('Add stock')}</button></p> : <>
           <Select className="product-entry-main" name="category" label={t("Category")} value={dialog.categoryId ?? selected?.category_id ?? sourceProduct?.category_id ?? ''} onChange={(event) => setDialog({ ...dialog, categoryId:event.target.value, hasIngredients:undefined })} empty={t("Uncategorized")} options={categories.filter((item) => item.active || item.id === selected?.category_id).map((item) => [item.id,item.name])} />
           {tusok && <label className="full configuration-choice">
             <input type="checkbox" checked={hasIngredients} onChange={(event) => setDialog({ ...dialog, hasIngredients:event.target.checked })} />
@@ -349,29 +355,22 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
           <Field label={t("Upload Product Picture (optional)")} full><input type="file" name="image" accept="image/png,image/jpeg,image/webp" /><small className="muted">{t("JPG, PNG, or WebP up to 5 MB.")}</small></Field>
           {!selected && !(sourceProduct?.template_id || dialog.source === 'master') && <label className="full configuration-choice"><input type="checkbox" name="save_template" />{t(" Save as reusable product template")}</label>}
           {selected?.template_id && <label className="full configuration-choice"><input type="checkbox" name="update_template" />{t(" Update Product Master Template")}</label>}
+          </>}
         </FormDialog>}
+        {dialog?.mode === 'restock' && selected && <StockAdditionDialog key={selected.id} product={selected} batch={previousBatch}
+          requestId={dialog.requestId} event={selectedEvent} events={stockEvents} onClose={close} onSaved={() => saved('Inventory purchase recorded.')}
+          onDetailed={productionForm ? () => setDialog({ mode:'edit', id:selected.id, newProduction:true, requestId:crypto.randomUUID() }) : undefined} />}
         {dialog?.mode === 'price' && selected && canAdjustPrice && data.priceAdjustmentsAvailable && <SellingPriceDialog key={selected.id} product={selected} bundlePricingAvailable={data.bundlePricingAvailable} onClose={close} onSaved={() => saved('Selling price updated.')} />}
         {dialog?.mode === 'archive' && selected && <FormDialog title={selected.is_active ? t("Archive product") : t("Restore product")} submit={t("Confirm")} onClose={close} onSubmit={async () => { await storeProduct({ ...valuesFor(selected), is_active:!selected.is_active }, selected); saved(selected.is_active ? 'Product archived.' : 'Product restored.'); }}><p className="full">{selected.product_name}{t(" will ")}{selected.is_active ? t("be hidden from the order menu. Stock and historical transactions will be retained.") : t("return to the order menu.")}</p></FormDialog>}
         {dialog?.mode === 'stock' && <FormDialog title={t("Adjust inventory")} onClose={close} onSubmit={async (form) => {
           if (kind === 'addition') {
-            const event = isolated ? selectedId : form.get('purchase_event') || null;
-            await withPersonalAdvance(form, (advance) => {
-              if (!ingredientRestock) return receivePurchase(dialog.requestId, form.get('product'), { ...purchaseFrom(form), event, advance });
-              return storeProducedProduct({
-                ...valuesFor(purchaseProduct), event_id:purchaseProduct.event_id, price:form.get('price'),
-                purchase_method:form.get('purchase_method') || 'Cash', purchase_date:form.get('purchase_date'),
-              }, dialog.requestId, event, form, purchaseProduct, advance);
-            });
-            saved('Inventory purchase recorded.');
+            addStock(form.get('product'));
             return;
           }
           await adjustStock({ p_request:dialog.requestId, p_product:form.get('product'), p_event:isolated ? selectedId : form.get('event'), p_kind:kind === 'correction' ? 'addition' : kind, p_quantity:Number(form.get('quantity')), p_reason:form.get('reason'), p_from_event:form.get('source') || null });
           saved('Inventory movement recorded.');
         }}><p className="muted full">{selectedEvent?.name ?? t("Shared inventory")}</p><Select label={t("Product")} name="product" required empty={t("Choose a product")} options={productOptions} value={purchaseProduct?.id || ''} onChange={(event) => setDialog({ ...dialog, productId:event.target.value })} /><Select label={t("Adjustment type")} translateOptions options={isolated ? kinds.filter(([key]) => key !== 'carryover') : kinds} value={kind} onChange={(event) => setKind(event.target.value)} />
-          {kind === 'addition' ? ingredientRestock
-            ? <ProductionFields key={purchaseProduct.id} previousBatch={restockReference} initialPrice={purchaseProduct.price}
-                events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated || !selectedEvent} showEvent requiresEvent />
-            : <PurchaseFields key={purchaseProduct?.id || 'empty'} events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated || !selectedEvent} initialPrice={purchaseProduct?.price} existingStock={purchaseProduct?.stock} previousBatch={restockReference} /> : <>
+          {kind !== 'addition' && <>
           {!isolated && <EventSelect events={stockEvents} empty={t("Choose bazaar")} name="event" defaultValue={selectedEvent?.id || ''} required />}
           <Field label={t("Quantity (servings)")}><input type="number" min="1" step="1" name="quantity" required /></Field>
           {kind === 'carryover' && <Select label={t("Source bazaar")} empty={t("Choose a completed bazaar")} name="source" required options={events.filter((event) => event.status === 'completed').map((event) => [event.id,event.name])} />}

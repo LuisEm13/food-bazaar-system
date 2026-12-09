@@ -21,6 +21,10 @@ export function matches(term, ...values) {
   return !prefix || values.some((value) => String(value ?? '').trimStart().toLowerCase().startsWith(prefix));
 }
 export const normalizedName = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+export function existingLineupProduct(products, templateId, name) {
+  return (templateId ? products.find((product) => product.template_id === templateId) : undefined)
+    ?? (name?.trim() ? products.find((product) => normalizedName(product.product_name) === normalizedName(name)) : undefined);
+}
 export const validSales = (sales) => sales.filter((sale) => !sale.voided_at);
 export const paymentLabels = [['paid','Paid'],['partial','Partially paid'],['unpaid','Unpaid'],['voided','Voided']];
 export const labelFor = (status) => paymentLabels.find(([id]) => status === id)?.[1] || status;

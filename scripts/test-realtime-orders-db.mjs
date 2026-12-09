@@ -131,7 +131,28 @@ try {
   await Promise.all([confirm(first),confirm(second)]);
   assert.deepEqual((await owner.query('select count(*)::int as count, sum(amount)::int as amount from public.payments where sale_id=$1',[unpaid])).rows,[{count:1,amount:70}]);
   assert.equal((await owner.query('select balance::int as balance from public.sales where id=$1',[unpaid])).rows[0].balance,0);
-  console.log('Passed: two concurrent PostgreSQL sessions, budget and order retries, GCash approval posted once, stock restoration, customer name uniqueness, hard deletion, and Realtime authorization.');
+  const consolidatedSale = (await owner.query(`insert into public.sales(customer_id,customer_name,event_id,recorded_by,request_id,total)
+    values($1,'GCash concurrency fixture',$2,$3,$4,100) returning id`,[paymentCustomer,budgetEvent,admin,randomUUID()])).rows[0].id;
+  const debtPlan = JSON.stringify([{kind:'order',id:consolidatedSale,date:'2027-02-20',balance:100,amount:100}]);
+  const record = (client,request) => client.query("select public.record_customer_debt_payment($1,$2,$3,100,'Cash',null,null,$4) as receipt",
+    [request,paymentCustomer,budgetEvent,debtPlan]);
+  await first.query('begin');
+  const request = randomUUID();
+  await record(first,request);
+  const loser = assert.rejects(record(second,randomUUID()),/balances changed/);
+  const paymentDeadline = Date.now()+5000;
+  let paymentBlocked = false;
+  while (!paymentBlocked && Date.now() < paymentDeadline) {
+    paymentBlocked = (await owner.query("select exists(select 1 from pg_stat_activity where pid<>$1 and wait_event_type='Lock' and query like '%select public.record_customer_debt_payment%') as blocked",[backend])).rows[0].blocked;
+    if (!paymentBlocked) await delay(25);
+  }
+  assert.ok(paymentBlocked,'Second debt payment should wait for the shared ledger');
+  await first.query('commit');
+  await loser;
+  assert.equal((await record(first,request)).rows[0].receipt.id,request);
+  assert.deepEqual((await owner.query('select count(*)::int as count,sum(amount)::int as amount from public.payments where sale_id=$1',
+    [consolidatedSale])).rows,[{count:1,amount:100}]);
+  console.log('Passed: concurrent PostgreSQL sessions, orders and GCash approval, consolidated debt payment posted once, retries, stock restoration, customer uniqueness, and Realtime authorization.');
 } finally {
   await Promise.allSettled([first,second,owner].map((client) => client.end()));
 }

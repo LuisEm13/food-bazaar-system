@@ -27,6 +27,10 @@ const summary = { id:randomUUID(), name:'November 29', event_date:'2022-11-01', 
 const sale = { id:randomUUID(), order_no:15, customer_id:customer.id, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
   total:50, amount_paid:15, balance:35, status:'partial', sale_items:[] };
 const payment = { id:randomUUID(), sale_id:sale.id, event_id:event.id, paid_at:stamp, amount:15, method:'Cash' };
+const bazaarEvents = [event];
+const sales = [sale];
+const orderPayments = [payment];
+const debtReceipts = [];
 const opening = { id:randomUUID(), event_id:event.id, effective_date:event.event_date, cash:1000, gcash:0 };
 const capital = [
   { id:randomUUID(), event_id:event.id, record_date:event.event_date, contributor:'Opening Balance', kind:'initial', amount:1000, method:'Cash', opening_funds_id:opening.id },
@@ -76,11 +80,36 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     if (index>=0) customers.splice(index,1);
     return respond(null);
   }
-  if (key === 'bazaar_events') return respond([event]);
+  if (key === 'bazaar_events') return respond(bazaarEvents);
   if (key === 'previous_bazaar_summaries') return respond([summary]);
-  if (key === 'sales') return respond([sale]);
-  if (key === 'payments') return respond([payment]);
+  if (key === 'sales') return respond(sales);
+  if (key === 'payments') return respond(orderPayments);
+  if (key === 'bazaar_customer_payment_receipts') return respond(debtReceipts);
+  if (key === 'record_customer_debt_payment') {
+    const input = request.postDataJSON();
+    calls.push({key,data:input});
+    const receipt = {id:input.p_request,customer_name:customer.name, recorded_by_name:profile.display_name, paid_at:new Date().toISOString(),
+      method:input.p_method,amount:Number(input.p_amount),reference:input.p_reference,remaining:85,allocations:[]};
+    for (const entry of input.p_expected) {
+      const row = (entry.kind === 'order' ? sales : balances).find((row) => row.id === entry.id);
+      const pay = {id:randomUUID(),customer_payment_id:receipt.id,paid_at:receipt.paid_at,event_id:row.event_id,
+        amount:entry.amount,method:receipt.method};
+      row.balance -= entry.amount;
+      row.status = row.balance ? 'partial' : 'paid';
+      receipt.allocations.push({...entry,order_no:row.order_no ?? null});
+      if (entry.kind === 'order') {
+        row.amount_paid += entry.amount;
+        orderPayments.push({...pay,sale_id:row.id});
+      } else {
+        row.collected += entry.amount;
+        collections.push({...pay,balance_id:row.id,bazaar_date:row.bazaar_date,customer_id:row.customer_id});
+      }
+    }
+    debtReceipts.push(receipt);
+    return respond(receipt);
+  }
   if (key === 'bazaar_opening_funds') return respond([opening]);
+  if (key === 'bazaar_event_budget') return respond({fixed:false,starting:opening.cash+opening.gcash});
   if (key === 'capital_contributions') return respond(capital);
   if (key === 'expenses') return respond(expenses);
   if (key === 'bazaar_reimbursement_payments') return respond([reimbursement]);
@@ -136,7 +165,9 @@ async function openActions(row) {
 
 try {
   await page.goto(app + '/payments');
-  const orderMenu = await openActions(page.getByRole('row').filter({ hasText:'KKC-00015' }));
+  const expandTransactions = () => page.getByRole('button',{name:'View transactions',exact:true}).click();
+  await expandTransactions();
+  const orderMenu = await openActions(page.getByRole('row').filter({ hasText:'KKC-00015' }).last());
   await orderMenu.getByRole('button',{ name:'Record payment',exact:true }).waitFor();
   await page.keyboard.press('Escape');
   await orderMenu.waitFor({ state:'hidden' });
@@ -159,10 +190,11 @@ try {
   const created = calls[0].data;
   assert.deepEqual([created.p_customer,created.p_previous,created.p_opening],[customer.id,summary.id,80]);
   assert.ok(!('p_date' in created) && !('p_event' in created));
-  await page.getByRole('cell',{ name:'₱80.00',exact:true }).first().waitFor();
   await page.getByLabel('Balance source').selectOption('imported');
+  await expandTransactions();
+  await page.getByRole('cell',{ name:'₱80.00',exact:true }).first().waitFor();
   assert.equal(await page.getByText('Recorded Bazaar Orders',{ exact:true }).count(),0);
-  const imported = page.getByRole('row').filter({ hasText:'Nov 1, 2022' });
+  const imported = page.getByRole('row').filter({ hasText:'Nov 1, 2022' }).last();
   const importedMenu = await openActions(imported);
   await importedMenu.getByRole('button',{ name:'Void',exact:true }).waitFor();
   await importedMenu.getByRole('button',{ name:'Record Payment',exact:true }).click();
@@ -272,6 +304,7 @@ try {
   await page.goto(app + '/bazaars');
   await page.getByRole('heading',{ name:'Previous Bazaars',exact:true }).waitFor();
   await page.getByRole('heading',{ name:'Nov 1, 2022',exact:true }).waitFor();
+  await page.locator('.event-card').getByText('Capital',{exact:true}).locator('..').getByText('₱1,000.00',{exact:true}).waitFor();
   assert.equal(await page.getByRole('heading',{ name:'Imported Previous Balances' }).count(),0);
   await page.getByRole('button',{ name:'View Bazaar Details',exact:true }).click();
   const bazaarDetails = page.getByRole('dialog');
@@ -300,6 +333,61 @@ try {
   await page.getByLabel('Bazaar date').selectOption(event.id);
   await page.getByRole('cell',{ name:'Bazaar-funded expense outflows',exact:true }).waitFor();
   assert.equal(await reimbursementRow.count(),0);
+
+  const newer = {...event,id:randomUUID(),event_date:'2022-11-08',status:'completed'};
+  const otherOrder = {...sale,id:randomUUID(),event_id:newer.id,order_no:22,total:100,amount_paid:0,balance:100,status:'unpaid'};
+  const importedDebt = {...previous,id:randomUUID(),bazaar_date:'2020-01-01',opening_balance:50,collected:0,balance:50,status:'unpaid'};
+  bazaarEvents.unshift(newer);
+  sales.push(otherOrder);
+  balances.splice(0,balances.length,importedDebt);
+  collections.splice(0,collections.length);
+  customer.archived = true;
+  await page.goto(app+'/payments?event='+event.id,{waitUntil:'domcontentloaded'});
+  const debtRow = page.getByRole('row').filter({has:page.getByRole('cell',{name:customer.name,exact:true})});
+  await debtRow.getByRole('cell',{name:'₱35.00',exact:true}).waitFor();
+  assert.equal(await debtRow.count(),1);
+  await debtRow.getByRole('button',{name:'Record payment',exact:true}).click();
+  const consolidated = page.getByRole('dialog',{name:'Record customer payment',exact:true});
+  const paymentScope = consolidated.locator('select[name="payment_scope"]');
+  const paymentAmount = consolidated.getByLabel('Payment amount (₱)',{exact:true});
+  const payAll = consolidated.getByRole('button',{name:'Pay All',exact:true});
+  const scopeName = consolidated.getByText('Bazaar — November 1, 2022',{exact:true});
+  await scopeName.waitFor();
+  const [scopeBox, nameBox, amountBox, buttonBox] = await Promise.all(
+    [paymentScope,scopeName,paymentAmount,payAll].map((control) => control.boundingBox()));
+  assert.ok(Math.abs(amountBox.y - buttonBox.y) <= 1 && Math.abs(amountBox.height - buttonBox.height) <= 1);
+  assert.ok(buttonBox.x >= amountBox.x + amountBox.width);
+  if (width > 410) {
+    assert.ok(Math.abs(scopeBox.y + scopeBox.height / 2 - (nameBox.y + nameBox.height / 2)) <= 1);
+    assert.ok(nameBox.x >= scopeBox.x + scopeBox.width);
+  } else {
+    assert.ok(nameBox.y >= scopeBox.y + scopeBox.height && amountBox.y >= nameBox.y + nameBox.height);
+  }
+  await payAll.click();
+  assert.equal(await paymentAmount.inputValue(),'35.00');
+  await paymentScope.selectOption('all');
+  await scopeName.waitFor({state:'hidden'});
+  await payAll.click();
+  assert.equal(await paymentAmount.inputValue(),'185.00');
+  await paymentAmount.fill('100');
+  const allocations = consolidated.locator('tbody tr');
+  assert.deepEqual(await allocations.evaluateAll((rows) => rows.map((row) => row.cells[0].textContent)),
+    ['Imported previous balance','KKC-00015','KKC-00022']);
+  await consolidated.getByRole('button',{name:'Confirm Payment',exact:true}).click();
+  const combinedReceipt = page.getByRole('dialog',{name:'Consolidated payment receipt',exact:true});
+  await combinedReceipt.getByText(profile.display_name,{exact:true}).waitFor();
+  await combinedReceipt.getByText('Remaining balance after payment',{exact:true}).locator('..').getByText('₱85.00',{exact:true}).waitFor();
+  const groupedCall = calls.find(({key}) => key === 'record_customer_debt_payment').data;
+  assert.equal(groupedCall.p_event,null);
+  assert.deepEqual(groupedCall.p_expected.map(({id,amount}) => [id,amount]),[[importedDebt.id,50],[sale.id,35],[otherOrder.id,15]]);
+  await combinedReceipt.getByRole('button',{name:'Close dialog'}).click();
+  await page.getByRole('button',{name:'All Payments',exact:true}).click();
+  await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption('');
+  const groupedRow = page.getByRole('row').filter({has:page.getByRole('cell',{name:'Consolidated payment',exact:true})});
+  await groupedRow.getByRole('cell',{name:'₱100.00',exact:true}).waitFor();
+  assert.equal(await groupedRow.count(),1);
+  await groupedRow.getByRole('button',{name:'View receipt',exact:true}).click();
+  await combinedReceipt.getByRole('cell',{name:'KKC-00022',exact:true}).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   assert.deepEqual(errors,[]);
   console.log('Passed: floating Payments actions, receipt, balance entry, allocation, history, Customers, and reports at width ' + width + '.');

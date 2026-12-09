@@ -82,6 +82,15 @@ async function session(role) {
     if (key === 'products') return respond([product]);
     if (key === 'bazaar_product_costs') return respond([{id:product.id,cost_per_serving:12}]);
     if (key === 'bazaar_inventory_values') return respond([{id:product.id,stock_value:12*product.stock}]);
+    if (key === 'receive_bazaar_purchase') {
+      assert.equal(role,'admin');
+      const { p_product,p_batch } = request.postDataJSON();
+      assert.deepEqual([p_product,p_batch.event,p_batch.restock.type,p_batch.purchase_cost],[product.id,event.id,'pieces',12]);
+      product.stock += p_batch.restock.quantity / 5;
+      broadcast('realtime:kkc-bazaar','catalog');
+      broadcast('realtime:kkc-bazaar-admin','inventory');
+      return respond(product.id);
+    }
     if (key === 'bazaar_financial_summary') {
       assert.equal(role,'admin');
       return respond({ sales:1000,profit:763,gross:800,unpaid:outstanding,orders:2,items:2,complete_cost:true });
@@ -278,6 +287,15 @@ try {
   await regularEstimate.filter({hasText:'₱338.00'}).waitFor();
   await bundleEstimate.filter({hasText:'-₱182.00'}).waitFor();
   assert.equal(await bundleEstimate.getAttribute('class'),'stat-value-negative');
+  const timeOrigin = await viewer.page.evaluate(() => performance.timeOrigin);
+  await cashier.page.getByRole('row').filter({hasText:'Squid Ball'}).getByRole('button',{name:'Add stock',exact:true}).click();
+  const restock = cashier.page.getByRole('dialog',{name:'Add stock',exact:true});
+  await restock.getByLabel('Pieces to add',{exact:true}).fill('5');
+  await restock.getByRole('checkbox',{name:'This is the actual cost I paid.'}).check();
+  await restock.getByRole('button',{name:'Record stock',exact:true}).click();
+  await viewer.page.getByText('5 pieces · 27 available',{exact:true}).waitFor();
+  assert.equal(await viewer.page.evaluate(() => performance.timeOrigin),timeOrigin);
+  await regularEstimate.filter({hasText:'₱351.00'}).waitFor();
 
   const customerInput = viewer.page.getByRole('combobox',{name:'Customer name',exact:true});
   const customerOption = viewer.page.getByRole('option',{name:'Test buyer',exact:true});

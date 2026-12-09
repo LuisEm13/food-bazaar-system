@@ -50,8 +50,8 @@ export default function BazaarHistory() {
   const [status, setStatus] = useState('');
   const [dialog, setDialog] = useState(null);
   const close = () => setDialog(null);
-  const loadSummaries = useCallback(() => admin ? compareEvents(events) : Promise.resolve([]),[admin,events]);
-  const totals = useData(loadSummaries,admin ? 'orders finance inventory' : '');
+  const loadSummaries = useCallback(() => admin ? compareEvents(events,{includeOpeningCapital:true}) : Promise.resolve([]),[admin,events]);
+  const totals = useData(loadSummaries,admin ? 'orders finance inventory openings' : '');
   const loadPrevious = useCallback(() => admin ? listPreviousBazaars({ includeDeposits:true }) : Promise.resolve([]),[admin]);
   const previous = useData(loadPrevious,admin ? 'history finance' : '');
   const previousRecord = previous.data?.find((item) => item.id === dialog?.id);
@@ -74,7 +74,7 @@ export default function BazaarHistory() {
         <div className="event-card-head"><span className="stat-icon gold"><CalendarDays size={21} /></span><Status value={event.status} /></div>
         <h2>{event.name}</h2>
         {summary && <Details entries={[
-          ['Capital',money(summary.capital)],['Sales',money(summary.sales)],['Collections',money(summary.collected)],['Expenses',money(summary.expenses)],
+          ['Capital',money(summary.capitalReceived ?? summary.capital)],['Sales',money(summary.sales)],['Collections',money(summary.collected)],['Expenses',money(summary.expenses)],
           ['Net profit',summary.profit == null ? 'Unavailable' : money(summary.profit)],['Unpaid balance',money(summary.unpaid)],['Orders',number(summary.orders)],['Items sold',number(summary.items)],
           ['Outstanding Abono',money(summary.outstanding_reimbursements ?? 0)],
         ]} />}

@@ -17,9 +17,10 @@ export function AdvanceDetails({ record, purchase = false, productAdvance = fals
   </>;
 }
 
-export default function PurchaseFunding({ total, events, eventId, showEvent = false, requiresEvent = false, lockedEvent = false }) {
+export default function PurchaseFunding({ total, events, eventId, showEvent = false, requiresEvent = false, lockedEvent = false,
+  initialFunding = 'bazaar', initialMethod = 'Cash', initialBazaarFunding }) {
   useLanguage();
-  const [funding,setFunding] = useState('bazaar');
+  const [funding,setFunding] = useState(initialFunding);
   const [percentage,setPercentage] = useState('0');
   const [selectedEvent,setSelectedEvent] = useState(null);
   const personal = funding === 'personal';
@@ -31,7 +32,9 @@ export default function PurchaseFunding({ total, events, eventId, showEvent = fa
     ]} onChange={(event) => setFunding(event.target.value)} />
     {lockedEvent ? <input type="hidden" name="purchase_event" value={eventId || ''} /> : (personal || showEvent) && <Select label={t("Bazaar date")} name="purchase_event" empty={t("Choose bazaar")} options={events.map((event) => [event.id,event.name])} value={selectedEvent ?? eventId ?? ''} onChange={(event) => { setSelectedEvent(event.target.value); setPercentage('0'); }} required={personal || requiresEvent} />}
     {!personal && <>
-      <Select label={t("Purchase payment method")} name="purchase_method" translateOptions options={methods} defaultValue="Cash" required />
+      {initialBazaarFunding && <Select label={t("Bazaar funds used")} name="bazaar_funding" translateOptions
+        options={[[ 'capital','Capital / Puhunan' ],[ 'sales','Collected sales' ]]} defaultValue={initialBazaarFunding} />}
+      <Select label={t("Purchase payment method")} name="purchase_method" translateOptions options={methods} defaultValue={initialMethod} required />
       <Field label={t("Purchase date")}><input type="date" name="purchase_date" defaultValue={day()} max={day()} required /></Field>
     </>}
     {personal && <>

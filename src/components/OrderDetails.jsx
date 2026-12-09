@@ -5,6 +5,7 @@ import { Dialog } from './ConfirmDialog';
 import { Details, FormDialog, Field, Select, Status } from './Ui';
 import DataTable from './DataTable';
 import Receipt from './Receipt';
+import { LinkedCustomerPaymentReceipt } from './CustomerDebtPayment';
 import { BundleBreakdown } from './BundlePrices';
 import PaymentDialog from './PaymentDialog';
 import { useAuth } from '../hooks/useAuth';
@@ -28,6 +29,7 @@ export function OrderDetails({ sale, payments, customers, recorders, onClose, on
   const back = () => initial === 'view' ? setView('view') : onClose();
   const changed = () => { onSaved(); onClose(); };
   if (view === 'pay' || view === 'refund') return <PaymentDialog sale={sale} refund={view === 'refund'} onClose={back} onSaved={changed} />;
+  if (view === 'receipt' && payment?.customer_payment_id) return <LinkedCustomerPaymentReceipt id={payment.customer_payment_id} onClose={back} onChanged={onSaved} />;
   if (view === 'receipt') return <Dialog title={payment ? t("Payment receipt") : t("Order receipt")} onClose={back}><Receipt sale={sale} payment={payment} /><div className="form-actions"><button className="button primary" onClick={() => window.print()}><Printer size={17} />{t(" Print receipt")}</button></div></Dialog>;
   if (view === 'void') return <FormDialog title={t("Void ") + orderId} onClose={back} submit={t("Confirm void")} onSubmit={async (form) => {
     await voidOrder(sale.id, form.get('reason')); notify('Order voided and inventory restored.'); changed();
@@ -49,7 +51,7 @@ export function OrderDetails({ sale, payments, customers, recorders, onClose, on
       { key: 'subtotal', label: 'Subtotal', render: (item) => money(item.subtotal) },
     ]} />
     <h3 className="section-label">{t("Payment history")}</h3><DataTable rows={pay} empty={t("No payments recorded")} columns={[
-      { key: 'paid_at', label: 'Date', render: (item) => dateTime(item.paid_at) }, { key: 'method', label: 'Method' }, { key: 'amount', label: 'Amount', render: (item) => money(item.amount) }, { key: 'reference', label: 'Reference' }, { key: 'print', label: 'Receipt', render: (item) => <button className="text-button" onClick={() => { setPayment(item); setView('receipt'); }}>{t("View receipt")}</button> }
+      { key: 'paid_at', label: 'Date', render: (item) => dateTime(item.paid_at) }, { key: 'method', label: 'Method' }, { key: 'amount', label: 'Amount', render: (item) => money(item.amount) }, { key: 'reference', label: 'Reference',render:(item) => item.reference || item.customer_payment_id }, { key: 'print', label: 'Receipt', render: (item) => <button className="text-button" onClick={() => { setPayment(item); setView('receipt'); }}>{t("View receipt")}</button> }
     ]} />
     <div className="form-actions wrap"><button className="button secondary" onClick={() => { setPayment(null); setView('receipt'); }}><Printer size={17} />{t(" Receipt")}</button>{!sale.voided_at && <>
       {admin && <><button className="button secondary" onClick={() => setView('edit')}>{t("Edit details")}</button>{Number(sale.amount_paid) > 0 && <button className="button secondary" onClick={() => setView('refund')}>{t("Record refund")}</button>}<button className="button danger" onClick={() => setView('void')}>{t("Void order")}</button></>}

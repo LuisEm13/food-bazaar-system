@@ -15,7 +15,7 @@ export default function ReportMetrics({ summary, sales, expenseCapital = summary
       ['Orders',number(summary.orders),Wallet],
       ['Items sold',number(summary.items),Banknote],
     ] : [
-      ['Capital received',balanceValue(summary.capital),Wallet],
+      ['Capital received',balanceValue(summary.capitalReceived ?? summary.capital),Wallet],
       ['Cash order payments',money(summary.cash_collections),Banknote],
       ['GCash order payments',money(summary.gcash_collections),CreditCard],
     ]),

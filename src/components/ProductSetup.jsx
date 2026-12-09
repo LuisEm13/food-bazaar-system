@@ -3,10 +3,10 @@ import { useCallback, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { createEvent, previousLineup } from '../services/bazaarService';
 import { importProducts, listCategories, listTemplates, saveTemplate, templateValues } from '../services/productService';
-import { signedImage } from '../services/api';
+import { rows, signedImage } from '../services/api';
 import { useData } from '../hooks/useData';
 import { day } from '../utils/formatDate';
-import { matches } from '../utils/calculations';
+import { existingLineupProduct, matches } from '../utils/calculations';
 import { money } from '../utils/formatCurrency';
 import { readBundlePrices, reusableBundles } from '../utils/bundlePricing';
 import { Field, FormDialog, Load, Panel, SearchField, Select, Status } from './Ui';
@@ -134,10 +134,11 @@ export function ImportProductsDialog({ event, events, fromPrevious, onClose, onS
   }}><ProductSetup date={event.event_date} source={source} onSource={setSource} events={events} importOnly /></FormDialog>;
 }
 
-async function gallery() {
-  const [templates,categories] = await Promise.all([listTemplates(),listCategories()]);
+async function gallery(eventId) {
+  const [templates,categories,products] = await Promise.all([listTemplates(),listCategories(),
+    eventId ? rows('products','id:id::text,product_name,template_id','created_at',{filter:(query) => query.eq('event_id',eventId)}) : []]);
   const images = await Promise.all(templates.map((item) => signedImage('bazaar-product-images',item.image_path).catch(() => null)));
-  return { templates:templates.map((item,index) => ({ ...item, image:images[index] })), categories:categories.filter((item) => item.kind === 'product') };
+  return { templates:templates.map((item,index) => ({ ...item, image:images[index] })), categories:categories.filter((item) => item.kind === 'product'),products };
 }
 
 function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
@@ -166,29 +167,36 @@ function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
   </FormDialog>;
 }
 
-export function ProductMasterList({ event, notify, onImported }) {
+export function ProductMasterList({ event, notify, onImported, onRestock }) {
   useLanguage();
-  const query = useData(gallery,'templates catalog');
+  const usableEvent = event?.inventory_isolated && ['active','upcoming'].includes(event.status);
+  const eventId = usableEvent ? event.id : null;
+  const load = useCallback(() => gallery(eventId),[eventId]);
+  const query = useData(load,'templates catalog');
   const [dialog,setDialog] = useState(null);
   const [search,setSearch] = useState('');
   const [archived,setArchived] = useState(false);
-  const usableEvent = event?.inventory_isolated && ['active','upcoming'].includes(event.status);
   const close = () => setDialog(null);
   const saved = (message) => { close(); query.reload(); notify(message); };
   return <Panel title={t("Product Master List")} action={<button className="button primary" onClick={() => setDialog({ mode:'edit' })}><Plus size={17} />{t(" Add product template")}</button>}>
     <div className="toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search templates")} /><label className="configuration-choice template-archive-toggle"><input type="checkbox" checked={archived} onChange={(action) => setArchived(action.target.checked)} />{t(" Show archived templates")}</label></div>
-    <Load query={query}>{({ templates,categories }) => <>
+    <Load query={query}>{({ templates,categories,products }) => <>
       <DataTable rows={templates.filter((item) => matches(search,item.product_name) && (archived || !item.archived))} empty={t("No reusable products yet")} columns={[
         { key:'product_name', label:'Product', render:(item) => <div className="table-product">{item.image && <img src={item.image} alt="" loading="lazy" />}<strong>{item.product_name}</strong></div> },
         { key:'price', label:'Default price', render:(item) => <>{money(item.price)}<BundlePriceList bundles={reusableBundles(item)} /></> },
         { key:'status', label:'Status', render:(item) => <Status value={item.archived ? 'Archived' : item.is_default ? 'Default' : 'Active'} /> },
-        { key:'actions', label:'Actions', render:(item) => <div className="table-actions">
+        { key:'actions', label:'Actions', render:(item) => {
+          const existing = existingLineupProduct(products,item.id,item.product_name);
+          return <div className="table-actions">
           <button className="text-button" onClick={() => setDialog({ mode:'edit', item })}>{t("Edit")}</button>
           <button className="text-button" onClick={() => setDialog({ mode:'duplicate', item })}>{t("Duplicate")}</button>
-          {!item.archived && usableEvent && <button className="text-button" onClick={() => setDialog({ mode:'import', item })}>{t("Add to selected bazaar")}</button>}
+          {!item.archived && usableEvent && (existing
+            ? <button className="text-button" onClick={() => onRestock(existing.id)}>{t("Add stock")}</button>
+            : <button className="text-button" onClick={() => setDialog({ mode:'import', item })}>{t("Add to selected bazaar")}</button>)}
           {!item.archived && <button className="text-button" onClick={() => setDialog({ mode:'default', item })}>{item.is_default ? t("Remove from defaults") : t("Set as default")}</button>}
           <button className="text-button" onClick={() => setDialog({ mode:'archive', item })}>{item.archived ? t("Restore") : t("Archive")}</button>
-        </div> },
+        </div>;
+        } },
       ]} />
       {(dialog?.mode === 'edit' || dialog?.mode === 'duplicate') && <TemplateEditor record={dialog.item} categories={categories} duplicate={dialog.mode === 'duplicate'} onClose={close} onSaved={() => saved('Template saved.')} />}
       {dialog?.mode === 'import' && <FormDialog title={t("Add to selected bazaar")} onClose={close} onSubmit={async () => {

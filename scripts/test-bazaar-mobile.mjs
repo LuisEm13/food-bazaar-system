@@ -140,6 +140,15 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       body = null;
     } else if (action === 'bazaar_inventory_values') {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
+    } else if (action === 'receive_bazaar_purchase' && input.p_batch.restock) {
+      const item = products.find((product) => product.id === input.p_product && product.event_id === input.p_batch.event);
+      assert.ok(item);
+      const { quantity,type,pieces_per_pack,pieces_per_serving } = input.p_batch.restock;
+      const size = pieces_per_serving ?? 1;
+      const next = item.stock * size + (item.loose_pieces ?? 0) + quantity * (type === 'pack' ? pieces_per_pack : 1);
+      item.stock = Math.floor(next / size);
+      item.loose_pieces = next % size;
+      body = item.id;
     } else if (action === 'save_bazaar_produced_product' && input.p_values.category_id === 'tusok') {
       const id = input.p_product ?? 'tusok-ingredient-product';
       const ingredients = input.p_ingredients.map(({name,cost}) => ({name,cost:Number(cost)}));
@@ -148,7 +157,8 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
         configuration:{unit:'servings',ingredients:ingredients.map(({name,cost}) => ({name,reference_cost:cost}))}});
       resources.inventory_movements.push({id:'tusok-movement',event_id:input.p_event,product_id:id});
       resources.inventory_purchase_batches.push({id:input.p_id,movement_id:'tusok-movement',unit:'servings',ingredients,
-        servings:input.p_quantity,production_cost:Number(input.p_additional_cost)});
+        packs:1,units_per_pack:input.p_quantity,units_per_serving:1,servings:input.p_quantity,
+        purchase_cost:ingredients.reduce((total,item) => total+item.cost,0),production_cost:Number(input.p_additional_cost)});
       body = id;
     } else if (action === 'bazaar_product_share_summary') {
       if (sharingMigrationPending) return route.fulfill({status:404,headers,json:{code:'PGRST202',message:'Function missing from the schema cache'}});
@@ -424,10 +434,66 @@ async function testTusokForm() {
   await visible(dialog.getByText('Use up the remaining servings and loose pieces before changing the costing method.'));
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  await visible(dialog.getByLabel('Servings to add',{exact:true}));
+  assert.equal(await ingredient.count(),0);
+  await dialog.getByLabel('Servings to add',{exact:true}).fill('10');
+  await visible(dialog.getByText('₱60.00',{exact:true}));
+  await dialog.getByRole('checkbox',{name:'This is the actual cost I paid.'}).check();
+  await dialog.getByRole('button',{name:'Record stock',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  const restock = calls.find(({action,input}) => action === 'receive_bazaar_purchase' && input.p_product === 'tusok-ingredient-product').input;
+  assert.deepEqual([restock.p_batch.restock.type,restock.p_batch.production_cost,restock.p_batch.purchase_cost],['servings',60,0]);
+  await visible(row.getByRole('cell',{name:'60',exact:true}));
+  await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  await dialog.getByText('Record a detailed production batch',{exact:true}).click();
   assert.equal(await checkbox.isChecked(),true);
   assert.equal(await ingredient.inputValue(),'Quail Eggs');
   assert.equal(await dialog.getByLabel('Ingredient 1 cost',{exact:true}).inputValue(),'');
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+}
+
+async function testQuickStockForm() {
+  const item = {...product('quick-hotdog',active,'Restock Hotdog',40),serving_size:'1 piece',
+    configuration:{unit:'pieces',units_per_pack:20,units_per_serving:1}};
+  products.push(item);
+  resources.inventory_movements.push({id:'quick-hotdog-movement',event_id:active,product_id:item.id});
+  resources.inventory_purchase_batches.push({id:'quick-hotdog-batch',movement_id:'quick-hotdog-movement',unit:'pieces',
+    packs:2,units_per_pack:20,units_per_serving:1,purchase_cost:200,production_cost:0,servings:40,
+    expense:{method:'Cash',funding_source:'sales'}});
+  await page.reload({waitUntil:'domcontentloaded'});
+  const row = page.getByRole('row').filter({hasText:'Restock Hotdog'});
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Product Name',{exact:true}).fill(' restock   hotdog ');
+  await visible(dialog.getByText('This product already exists in this bazaar.',{exact:false}));
+  await dialog.getByRole('button',{name:'Add stock',exact:true}).click();
+  await dialog.getByLabel('Packs to add',{exact:true}).fill('2');
+  await visible(dialog.getByText('80 Pieces',{exact:true}));
+  await visible(dialog.getByText('₱200.00',{exact:true}));
+  await dialog.getByRole('button',{name:'Record stock',exact:true}).click();
+  await visible(dialog.getByText('Confirm the suggested cost or enter the actual cost.',{exact:true}));
+  assert.equal(calls.filter(({action,input}) => action === 'receive_bazaar_purchase' && input.p_product === item.id).length,0);
+  await dialog.getByRole('checkbox',{name:'This is the actual cost I paid.'}).check();
+  await dialog.getByRole('button',{name:'Record stock',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await visible(row.getByRole('cell',{name:'80',exact:true}));
+  await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  await dialog.locator('select[name="stock_quantity_type"]').selectOption('pieces');
+  await dialog.getByLabel('Pieces to add',{exact:true}).fill('10');
+  await visible(dialog.getByText('90 Pieces',{exact:true}));
+  await visible(dialog.getByText('₱50.00',{exact:true}));
+  await dialog.getByText('Cost and funding options',{exact:true}).click();
+  await dialog.getByLabel('Actual additional cost (₱)',{exact:true}).fill('55');
+  const funding = dialog.locator('select[name="bazaar_funding"]');
+  assert.equal(await funding.inputValue(),'sales');
+  await funding.selectOption('capital');
+  await dialog.getByRole('button',{name:'Record stock',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await visible(row.getByRole('cell',{name:'90',exact:true}));
+  const purchases = calls.filter(({action,input}) => action === 'receive_bazaar_purchase' && input.p_product === item.id).map(({input}) => input.p_batch);
+  assert.deepEqual(purchases.map((batch) => [batch.event,batch.restock.type,batch.purchase_cost,batch.funding_source]),
+    [[active,'pack',200,'sales'],[active,'pieces',55,'capital']]);
+  assert.equal(products.filter((product) => product.id === item.id).length,1);
 }
 
 async function testBazaar() {
@@ -671,6 +737,7 @@ async function testBazaar() {
   assert.equal(savedProduction.p_advance.profit_share_percentage,'50');
   assert.deepEqual(savedProduction.p_values.configuration.bundle_prices,[{quantity:3,price:90}]);
   await testTusokForm();
+  await testQuickStockForm();
   await page.getByRole('row',{name:/French Fries/}).getByRole('button',{name:'Edit',exact:true}).click();
   const updateTemplate = modal.getByRole('checkbox',{name:'Update Product Master Template'});
   await assertCompactControl(updateTemplate);
@@ -772,6 +839,7 @@ async function testBazaar() {
   await visible(upcomingOverview.getByText('Expense/Capital',{exact:true}).locator('..').getByText('₱967.00',{exact:true}));
   await upcomingOverview.getByRole('button',{name:'Close dialog'}).click();
   const eventCard = page.locator('.event-card').filter({ has:page.getByRole('heading',{ name:'Bazaar — December 6, 2026',exact:true }) });
+  await visible(eventCard.getByText('Capital',{exact:true}).locator('..').getByText('₱1,600.00',{exact:true}));
   await eventCard.getByRole('button',{ name:'View Bazaar Details',exact:true }).click();
   await visible(page.getByRole('dialog').getByText('Net profit',{exact:true}).locator('..').getByText('₱0.00',{exact:true}));
   await page.getByRole('dialog').getByRole('button',{ name:'Transactions',exact:true }).click();
@@ -791,7 +859,7 @@ async function testBazaar() {
   await page.goto(app+'/reports?tab=payments');
   const reportCards = page.locator('.report-print article.stat');
   const cardValue = (label,value) => reportCards.filter({has:page.getByText(label,{exact:true})}).getByText(value,{exact:true});
-  await visible(cardValue('Capital received','₱500.00'));
+  await visible(cardValue('Capital received','₱1,600.00'));
   await visible(cardValue('Cash order payments','₱50.00'));
   await visible(cardValue('GCash order payments','₱30.00'));
   for (const label of ['Available funds','Available cash','Available GCash']) {
@@ -799,11 +867,13 @@ async function testBazaar() {
   }
   await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption('');
   await visible(cardValue('Cash order payments','₱70.00'));
+  await visible(cardValue('Capital received','₱500.00'));
   assert.equal(calls.filter(({action}) => action === 'bazaar_available_funds').length,priorFundsRequests);
   delete resources.payments;
   delete summary.capital;
 
   await page.goto(app+'/reports?event='+upcoming);
+  await visible(cardValue('Capital received','₱1,600.00'));
   await visible(cardValue('Expense/Capital','₱967.00'));
   await visible(cardValue('Net profit','-₱302.00'));
   await page.getByRole('button',{name:'Profit and Loss Report',exact:true}).click();

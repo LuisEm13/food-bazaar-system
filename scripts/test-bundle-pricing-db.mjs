@@ -50,6 +50,19 @@ export async function testBundlePricing(db,admin,pending,nextActive) {
   await rows("insert into auth.users(id,email,email_confirmed_at) values($1,'bundle-staff@example.test',now())",[staff]);
   await rows("update public.profiles set active=true,approval_status='approved',role='staff' where id=$1",[staff]);
   await as(admin);
+  const templateConfiguration = {unit:'pieces',units_per_pack:20,units_per_serving:5,reference_purchase_cost:108};
+  const directTemplate = await one(`insert into public.bazaar_product_templates(product_name,price,configuration)
+    values('Direct template fixture',25,$1) returning id,configuration`,[encoded({...templateConfiguration,bundle_prices:pair,stock:50})]);
+  assert.deepEqual(directTemplate.configuration,{...templateConfiguration,bundle_prices:pair});
+  const updateTemplate = (configuration) => rows(`update public.bazaar_product_templates
+    set configuration=$2 where id=$1 returning configuration`,[directTemplate.id,encoded(configuration)]);
+  assert.deepEqual(await updateTemplate({...templateConfiguration,reference_purchase_cost:110}),[
+    {configuration:{...templateConfiguration,reference_purchase_cost:110,bundle_prices:pair}},
+  ]);
+  await assert.rejects(updateTemplate({...templateConfiguration,bundle_prices:[...pair,...pair]}),/unique/);
+  assert.deepEqual(await updateTemplate({...templateConfiguration,bundle_prices:[]}),[
+    {configuration:{...templateConfiguration,bundle_prices:[]}},
+  ]);
   if (nextActive) await close(nextActive);
   await create(event,'2027-03-22');
   await assert.rejects(save('Invalid quantity bundle',[{quantity:1,price:40}]),/whole/);
@@ -110,6 +123,9 @@ export async function testBundlePricing(db,admin,pending,nextActive) {
   assert.deepEqual(await rows('select pricing_snapshot from public.sale_items where sale_id=$1',[first]),[]);
   await assert.rejects(order(hotdog,2,{regular:20,bundles:temporary}),/Access denied/);
   await as(staff);
+  assert.deepEqual(await updateTemplate(templateConfiguration),[]);
+  await assert.rejects(rows("insert into public.bazaar_product_templates(product_name,price,configuration) values ('Staff template fixture',25,$1)",
+    [encoded(templateConfiguration)]),{code:'42501'});
   await assert.rejects(adjust(hotdog,20,temporary,pair,20),/Access denied/);
   await assert.rejects(rows("update public.sale_items set pricing_snapshot='{}' where sale_id=$1",[first]),/permission denied/);
   await assert.rejects(save('Bundle staff attempt',pair),/Access denied/);
@@ -131,5 +147,5 @@ export async function testBundlePricing(db,admin,pending,nextActive) {
   assert.ok(statement.events[0].items.some(({pricing_snapshot:snapshot}) => snapshot?.subtotal===65 && snapshot.savings===10));
   assert.deepEqual([statement.total,statement.paid,statement.balance],[400,75,325]);
   await db.exec('reset role');
-  console.log('Passed: bundle calculation parity, existing and bundled checkout, valid/invalid pack and ingredient rules, snapshots, shared stock, overselling, payments, reporting, template copying, and RLS.');
+  console.log('Passed: bundle calculation parity, existing and bundled checkout, valid/invalid pack and ingredient rules, snapshots, shared stock, overselling, payments, reporting, template copying, direct admin template saves, and RLS.');
 }

@@ -38,11 +38,12 @@ export async function dashboardData({event,inventoryEvent,from,to,admin,signal})
   ]);
   return {sales,payments,expenses,capital,products,movements:[]};
 }
-export async function productPerformance(event) {
+export async function productPerformance(event, { includeImages = true } = {}) {
   const data = await rpc('bazaar_product_performance',{p_event:event}).catch((problem) => {
     if (problem.cause?.code === 'PGRST202') throw new Error('Product Performance will be available after the database update.',{cause:problem});
     throw problem;
   });
+  if (!includeImages) return data;
   const products = await Promise.all(data.rows.map(async (row) => ({
     ...row, image:await signedImage('bazaar-product-images',row.image_path).catch(() => null),
   })));

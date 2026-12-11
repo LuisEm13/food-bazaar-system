@@ -10,6 +10,7 @@ import { receiptsData } from '../services/previousBalanceService';
 import { deleteCustomer, saveCustomer } from '../services/customerService';
 import { Details, Field, FormDialog, Header, Load, SearchField, Select, Tabs } from '../components/Ui';
 import DataTable from '../components/DataTable';
+import CustomerSelectionTable from '../components/CustomerSelectionTable';
 import { Dialog } from '../components/ConfirmDialog';
 import { OrderDetails } from '../components/OrderDetails';
 import SalesTable from '../components/SalesTable';
@@ -97,7 +98,8 @@ export default function Customers() {
       <div className="toolbar card-toolbar"><SearchField value={search} onChange={setSearch} placeholder={t("Search customer name")} />
         <Select label={t("Show customers")} value={balanceFilter} onChange={(event) => setBalanceFilter(event.target.value)}
           options={[[ 'all',t('All customers') ],['unpaid',t('Outstanding balance')]]} /></div>
-      <DataTable rows={visible} empty={t("No matching customers")} columns={[
+      <CustomerSelectionTable key={JSON.stringify([scope,search,balanceFilter])} rows={visible} empty={t("No matching customers")}
+        admin={admin} archived={scope === 'archived'} removeLabel={removeLabel} restoreLabel={restoreLabel} onSaved={saved} columns={[
         { key:'name', label:'Customer', render:(item) => <strong>{item.name}</strong> }, { key:'count', label:'Orders' },
         { key:'total', label:'Purchases', render:(item) => money(item.total) }, { key:'paid', label:'Payments', render:(item) => money(item.paid) },
         { key:'balance', label:'Outstanding', render:(item) => <strong className={item.balance > 0 ? 'red-text' : ''}>{money(item.balance)}</strong> },

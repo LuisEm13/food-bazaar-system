@@ -11,6 +11,7 @@ const stamp = '2026-12-03T06:00:00.000Z';
 const event = { id:randomUUID(),event_date:'2026-12-03',status:'active',inventory_isolated:true,name:'Fixture bazaar',created_at:stamp };
 const product = { id:'1',event_id:event.id,product_name:'Squid Ball',stock:2,price:20,is_active:true,created_at:stamp };
 const customer = { id:randomUUID(),name:'Test buyer',created_at:stamp,archived:false };
+const customers = [customer];
 const sales = [];
 let contributorShare = 30;
 let outstanding = 350;
@@ -77,7 +78,18 @@ async function session(role) {
         broadcast('realtime:kkc-bazaar','customers');
         return respond(customer);
       }
-      return respond(customer.archived && url.searchParams.get('archived') === 'eq.false' ? [] : [customer]);
+      return respond(customers.filter((row) => url.searchParams.get('archived') !== 'eq.false' || !row.archived));
+    }
+    if (key === 'manage_bazaar_customers') {
+      assert.equal(role,'admin');
+      const { p_ids,p_action,p_archived } = request.postDataJSON();
+      const targets = customers.filter(({id,archived}) => p_ids.includes(id) && archived === p_archived);
+      assert.equal(targets.length,2);
+      for (const target of targets) {
+        target.archived = p_action === 'archive';
+        broadcast('realtime:kkc-bazaar','customers');
+      }
+      return respond(targets.length);
     }
     if (key === 'products') return respond([product]);
     if (key === 'bazaar_product_costs') return respond([{id:product.id,cost_per_serving:12}]);
@@ -97,11 +109,16 @@ async function session(role) {
     }
     if (key === 'bazaar_reimbursement_payables') {
       assert.equal(role,'admin');
-      return respond([{id:'fixture-share',event_id:event.id,product_id:product.id}]);
+      return respond([{id:'fixture-share',event_id:event.id,product_id:product.id,name:product.product_name,contributor:'Fixture contributor',
+        product_name:product.product_name,share_percentage:50,original_advance:200,advanced:200,remaining:200,total_payable:200,
+        reimbursed:0,record_date:'2026-12-03',status:'Unpaid'}]);
     }
     if (key === 'bazaar_product_share_summary') {
       assert.equal(role,'admin');
-      return respond({rows:[{contributor_share:contributorShare}],product_gross:100,direct_costs_and_losses:0,
+      return respond({rows:[{expense_id:'fixture-share',event_id:event.id,product_id:product.id,product_name:product.product_name,
+        contributor:'Fixture contributor',percentage:50,contributor_share:contributorShare,retained_profit:contributorShare,
+        distributable_profit:contributorShare*2,actual_sales:250,cogs:250-contributorShare*2,gross_profit:contributorShare*2}],
+        product_gross:100,direct_costs_and_losses:0,
         contributor_shares:contributorShare,product_earnings:100,general_expenses:0,outstanding_advance:200,
         outstanding_share:0,outstanding_total:200});
     }
@@ -318,6 +335,28 @@ try {
   await customerInput.fill('Tes');
   await customerOption.waitFor();
 
+  customers.push({id:randomUUID(),name:'Test second buyer',created_at:stamp,archived:false});
+  broadcast('realtime:kkc-bazaar','customers');
+  const otherOption = viewer.page.getByRole('option',{name:'Test second buyer',exact:true});
+  await otherOption.waitFor();
+  await cashier.page.getByRole('button',{name:'Active Customers (2)',exact:true}).click();
+  const selectPage = cashier.page.getByRole('checkbox',{name:'Select all customers on this page',exact:true});
+  await selectPage.check();
+  const toolbar = cashier.page.locator('.customer-selection-toolbar');
+  await toolbar.getByRole('button',{name:'Archive',exact:true}).click();
+  const beforeBulkReads = [cashier.reads.customers,viewer.reads.customers];
+  await cashier.page.getByRole('dialog',{name:'Archive 2 selected customers?',exact:true}).getByRole('button',{name:'Archive',exact:true}).click();
+  await cashier.page.getByRole('button',{name:'Active Customers (0)',exact:true}).waitFor();
+  await Promise.all([customerOption,otherOption].map((option) => option.waitFor({state:'hidden'})));
+  assert.deepEqual([cashier.reads.customers,viewer.reads.customers],[beforeBulkReads[0]+1,beforeBulkReads[1]+1]);
+  await cashier.page.getByRole('button',{name:'Archived (2)',exact:true}).click();
+  await selectPage.check();
+  await toolbar.getByRole('button',{name:'Restore',exact:true}).click();
+  await cashier.page.getByRole('dialog',{name:'Restore 2 selected customers?',exact:true}).getByRole('button',{name:'Restore',exact:true}).click();
+  await cashier.page.getByRole('button',{name:'Archived (0)',exact:true}).waitFor();
+  await customerInput.fill('Test');
+  await Promise.all([customerOption,otherOption].map((option) => option.waitFor()));
+
   const manager = await session('admin');
   await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/')));
   await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));
@@ -355,9 +394,24 @@ try {
   broadcast('realtime:kkc-bazaar','orders');
   await adjusted(cashier.page,'₱713.00').waitFor();
   await card(cashier.page,'Outstanding Customer Balance','₱0.00').waitFor();
+  event.status = 'active';
+  await Promise.all([cashier.page,manager.page].map((page) => page.goto(app+'/finance?tab=reimbursements&event='+event.id)));
+  await Promise.all([cashier.page,manager.page].map((page) => status(page,'Live')));
+  const contribution = 'Total Contributor Profit Share';
+  await Promise.all([cashier.page,manager.page].map((page) => card(page,contribution,'₱50.00').waitFor()));
+  await manager.page.getByRole('button',{name:'Profit share breakdown',exact:true}).click();
+  const expandedShare = manager.page.getByRole('region',{name:'Profit share breakdown',exact:true});
+  await expandedShare.getByText('Contributor share · 50%',{exact:true}).waitFor();
+  const shareReads = [cashier.reads.bazaar_product_share_summary,manager.reads.bazaar_product_share_summary];
+  contributorShare = 60;
+  broadcast('realtime:kkc-bazaar','orders');
+  await Promise.all([cashier.page,manager.page].map((page) => card(page,contribution,'₱60.00').waitFor()));
+  await expandedShare.getByText('₱120.00',{exact:true}).waitFor();
+  await card(manager.page,'Outstanding Reimbursement Balance','₱200.00').waitFor();
+  assert.deepEqual([cashier.reads.bazaar_product_share_summary,manager.reads.bazaar_product_share_summary],shareReads.map((count) => count+1));
   assert.equal(viewer.reads.bazaar_product_share_summary,undefined);
   assert.deepEqual(errors,[]);
-  console.log('Passed: multi-session stock, customer archive and restore, private Realtime, offline recovery, stale cart, mobile receipts, live profit-sharing and receivables.');
+  console.log('Passed: multi-session stock, individual and bulk customer archive and restore, private Realtime, offline recovery, stale cart, mobile receipts, and live profit-sharing breakdowns and receivables.');
 } finally {
   await browser.close();
 }

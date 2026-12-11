@@ -22,6 +22,8 @@ const customer = { id:randomUUID(), name:'Alex Fixture', contact:'09171234567', 
 const unusedCustomer = { id:randomUUID(),name:'Incorrect Name Fixture',archived:false,created_at:stamp };
 const protectedCustomer = { id:randomUUID(),name:'Pending payment fixture',archived:false,created_at:stamp };
 const customers = [customer,unusedCustomer,protectedCustomer];
+const protectedIds = new Set([customer.id,protectedCustomer.id]);
+let protectOnRemove;
 const event = { id:randomUUID(), name:'Bazaar · Nov 1, 2022', event_date:'2022-11-01', status:'completed', created_at:stamp };
 const summary = { id:randomUUID(), name:'November 29', event_date:'2022-11-01', recording_method:'profit_only', net_profit:4000 };
 const sale = { id:randomUUID(), order_no:15, customer_id:customer.id, customer_name:'Order fixture', event_id:event.id, created_at:stamp,
@@ -79,6 +81,20 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     const index = customers.findIndex((item) => item.id===data.p_customer);
     if (index>=0) customers.splice(index,1);
     return respond(null);
+  }
+  if (key === 'manage_bazaar_customers') {
+    const data = request.postDataJSON();
+    calls.push({key,data});
+    const targets = customers.filter(({id,archived}) => data.p_ids.includes(id) && archived === data.p_archived);
+    if (data.p_action === 'preview_remove') return respond(targets.map(({id,name}) => ({id,name,protected:protectedIds.has(id)})));
+    if (data.p_action === 'remove') {
+      if (protectOnRemove) { protectedIds.add(protectOnRemove); protectOnRemove = null; }
+      if (targets.some(({id}) => protectedIds.has(id))) return route.fulfill({status:400,headers,json:{
+        code:'BZ003',message:'Some customers now have financial records. Review the updated list before removing anyone.',
+      }});
+      for (const target of targets) customers.splice(customers.indexOf(target),1);
+    } else for (const target of targets) target.archived = data.p_action === 'archive';
+    return respond(targets.length);
   }
   if (key === 'bazaar_events') return respond(bazaarEvents);
   if (key === 'previous_bazaar_summaries') return respond([summary]);
@@ -388,9 +404,105 @@ try {
   assert.equal(await groupedRow.count(),1);
   await groupedRow.getByRole('button',{name:'View receipt',exact:true}).click();
   await combinedReceipt.getByRole('cell',{name:'KKC-00022',exact:true}).waitFor();
+
+  const fixtures = Array.from({length:17},(_,index) => ({id:randomUUID(),name:`Bulk fixture ${index+1}`,archived:false,created_at:stamp}));
+  customers.unshift(...fixtures);
+  customer.archived = false;
+  await page.goto(app+'/customers',{waitUntil:'domcontentloaded'});
+  const selectAll = page.getByRole('checkbox',{name:'Select all customers on this page',exact:true});
+  const check = (name) => page.getByRole('checkbox',{name:'Select '+name,exact:true});
+  const count = (total) => page.getByText('Selected customers: '+total,{exact:true});
+  const toolbar = page.locator('.customer-selection-toolbar');
+  await check(fixtures[0].name).check();
+  await count(1).waitFor();
+  assert.ok(await selectAll.evaluate((input) => input.indeterminate));
+  await check(fixtures[1].name).check();
+  await count(2).waitFor();
+  assert.ok(await toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth+1));
+  await check(fixtures[1].name).uncheck();
+  await count(1).waitFor();
+  await selectAll.check();
+  await count(15).waitFor();
+  assert.equal(await check(fixtures[15].name).count(),0);
+  await page.getByRole('button',{name:'Next page',exact:true}).click();
+  await check(fixtures[15].name).waitFor();
+  assert.equal(await toolbar.count(),0);
+  await selectAll.check();
+  await count(customers.length-15).waitFor();
+  await toolbar.getByRole('button',{name:'Clear Selection',exact:true}).click();
+  assert.equal(await toolbar.count(),0);
+  await check(fixtures[15].name).check();
+  const searchCustomers = page.getByRole('searchbox',{name:'Search customer name',exact:true});
+  await searchCustomers.fill('Bulk fixture');
+  assert.equal(await toolbar.count(),0);
+  await check(fixtures[0].name).check();
+  const balanceFilter = page.getByRole('combobox',{name:'Show customers',exact:true});
+  await balanceFilter.selectOption('unpaid');
+  assert.equal(await toolbar.count(),0);
+  await balanceFilter.selectOption('all');
+  await searchCustomers.clear();
+  await check(fixtures[0].name).check();
+  await page.getByRole('button',{name:/^Archived \(/}).click();
+  assert.equal(await toolbar.count(),0);
+  await page.getByRole('button',{name:/^Active Customers \(/}).click();
+  await check(fixtures[0].name).check();
+  await check(fixtures[1].name).check();
+  await toolbar.getByRole('button',{name:'Archive',exact:true}).click();
+  const archiveBulk = page.getByRole('dialog',{name:'Archive 2 selected customers?',exact:true});
+  await archiveBulk.getByRole('button',{name:'Archive',exact:true}).click();
+  await page.getByText('Customers archived: 2.',{exact:true}).waitFor();
+  await check(fixtures[0].name).waitFor({state:'hidden'});
+  await page.getByRole('button',{name:/^Archived \(/}).click();
+  await selectAll.check();
+  await count(2).waitFor();
+  await toolbar.getByRole('button',{name:'Restore',exact:true}).click();
+  const restoreBulk = page.getByRole('dialog',{name:'Restore 2 selected customers?',exact:true});
+  await restoreBulk.getByRole('button',{name:'Restore',exact:true}).click();
+  await page.getByText('Customers restored: 2.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Active Customers \(/}).click();
+  await check(fixtures[0].name).waitFor();
+
+  await page.getByRole('button',{name:'Next page',exact:true}).click();
+  await check(protectedCustomer.name).check();
+  await check(fixtures[15].name).check();
+  await check(fixtures[16].name).check();
+  await toolbar.getByRole('button',{name:'Remove',exact:true}).click();
+  const review = page.getByRole('dialog',{name:'Permanently remove 2 selected customers?',exact:true});
+  await review.getByText('Eligible for removal (2)',{exact:true}).waitFor();
+  await review.getByText('Protected customers (1)',{exact:true}).waitFor();
+  await review.getByText(protectedCustomer.name,{exact:true}).waitFor();
+  await review.getByRole('button',{name:'Archive protected customers',exact:true}).waitFor();
+  protectOnRemove = fixtures[16].id;
+  await review.getByRole('button',{name:'Remove',exact:true}).click();
+  const updatedReview = page.getByRole('dialog',{name:'Permanently remove 1 selected customer?',exact:true});
+  await updatedReview.getByText('Protected customers (2)',{exact:true}).waitFor();
+  assert.equal(await updatedReview.getByText(fixtures[16].name,{exact:true}).count(),1);
+  await updatedReview.getByRole('button',{name:'Remove',exact:true}).click();
+  await page.getByText('Customers permanently removed: 1.',{exact:true}).waitFor();
+  await check(fixtures[15].name).waitFor({state:'hidden'});
+  assert.deepEqual(calls.filter(({key,data}) => key==='manage_bazaar_customers' && data.p_action==='remove').map(({data}) => data.p_ids),
+    [[fixtures[15].id,fixtures[16].id],[fixtures[15].id]]);
+  await check(protectedCustomer.name).check();
+  await toolbar.getByRole('button',{name:'Remove',exact:true}).click();
+  const protectedReview = page.getByRole('dialog',{name:'Review customer removal',exact:true});
+  await protectedReview.getByText('Protected customers (1)',{exact:true}).waitFor();
+  assert.equal(await protectedReview.getByRole('button',{name:'Remove',exact:true}).count(),0);
+  await protectedReview.getByRole('button',{name:'Archive protected customers',exact:true}).click();
+  await page.getByRole('dialog',{name:'Archive 1 selected customer?',exact:true}).getByRole('button',{name:'Archive',exact:true}).click();
+  await page.getByText('Customers archived: 1.',{exact:true}).waitFor();
+  await check(protectedCustomer.name).waitFor({state:'hidden'});
+  await page.evaluate(() => {
+    localStorage.setItem('kkc-language','fil');
+    window.dispatchEvent(new StorageEvent('storage',{key:'kkc-language'}));
+  });
+  await page.getByRole('checkbox',{name:'Piliin lahat ng customer sa pahinang ito',exact:true}).check();
+  await page.getByText(/^Napiling Customer: /).waitFor();
+  await toolbar.getByRole('button',{name:'Alisin ang Selection',exact:true}).click();
+  assert.equal(await toolbar.count(),0);
+
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   assert.deepEqual(errors,[]);
-  console.log('Passed: floating Payments actions, receipt, balance entry, allocation, history, Customers, and reports at width ' + width + '.');
+  console.log('Passed: Payments, Customers, bulk selection, page and filter resets, archive, restore, protected removal, and localization at width ' + width + '.');
 } finally {
   await browser.close();
 }

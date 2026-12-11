@@ -28,6 +28,7 @@ const errors = [];
 const calls = [];
 let pricingMigrationPending = false;
 let sharingMigrationPending = false;
+let showReimbursementLoss = false;
 const dateRow = (id,date,status) => ({ id,event_date:date,status,name:'Fixture bazaar',inventory_isolated:true });
 const events = [dateRow(upcoming,'2026-12-13','upcoming'),dateRow(active,'2026-12-06','active'),dateRow(complete,'2026-11-29','completed')];
 const product = (id,event_id,product_name,stock = 0) => ({ id,event_id,product_name,price:30,stock,description:'',is_active:true,low_stock_threshold:5,configuration:{} });
@@ -47,7 +48,8 @@ const shareFixture = (event_id,expense_id,product_id,product_name,finalized_at =
   total_payable:finalized_at ? 300 : 200,reimbursed:0,remaining:finalized_at ? 300 : 200,
 });
 const shareDraft = shareFixture(active,'fixture-active-advance','1','French Fries');
-const shareFinal = shareFixture(complete,'fixture-review-advance','3','Archived Cup','2026-11-29T10:00:00Z');
+const shareFinal = {...shareFixture(complete,'fixture-review-advance','3','Archived Cup','2026-11-29T10:00:00Z'),
+  percentage:40,actual_sales:450,cogs:150,gross_profit:300,distributable_profit:250,retained_profit:150};
 const branding = { logo_path:'logo.png',banner_path:'banner.png',menu_path:'menu.png' };
 const previousBazaar = { id:'previous-summary',name:'Imported test bazaar',event_date:'2026-11-29',net_profit:4000,reported_profit:4000,recording_method:'profit_only',profit_deposits:[] };
 const financeEntry = { event_id:active,record_date:'2026-11-30',created_at:'2026-11-30T02:00:00Z',method:'Cash' };
@@ -65,7 +67,7 @@ const resources = {
   customers:[{ id:'fixture-customer',name:'Order fixture',created_at:financeEntry.created_at }],
   bazaar_reimbursement_payables:[shareDraft,shareFinal].map((share) => ({
     ...share,id:share.expense_id,name:share.product_name,advanced:200,advance_remaining:200,record_date:'2026-11-29',
-    recorded_at:financeEntry.created_at,share_percentage:50,profit_share:share.finalized_at ? 100 : 0,
+    recorded_at:financeEntry.created_at,share_percentage:share.percentage,profit_share:share.finalized_at ? 100 : 0,
     profit_share_remaining:share.finalized_at ? 100 : 0,status:'Unpaid',
   })),
   bazaar_reimbursement_payments:[],
@@ -167,7 +169,15 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
         general_expenses:20,outstanding_advance:200,outstanding_share:share.finalized_at ? 100 : 0,outstanding_total:share.remaining } : { rows:[] };
     } else if (['record_bazaar_contributor_payment','record_bazaar_funded_reimbursement'].includes(action)) {
       const amount = Number(input.p_amount);
-      resources.bazaar_reimbursement_payments.push({ id:input.p_id,expense_id:input.p_expense,amount,profit_share_amount:amount,
+      const payable = resources.bazaar_reimbursement_payables.find(({id}) => id === input.p_expense);
+      const shareAmount = input.p_allocation === 'share' ? amount : 0;
+      if (payable?.finalized_at) {
+        payable.reimbursed += amount;
+        payable.remaining -= amount;
+        payable.profit_share_remaining -= shareAmount;
+        payable.status = 'Partially Paid';
+      }
+      resources.bazaar_reimbursement_payments.push({ id:input.p_id,expense_id:input.p_expense,amount,profit_share_amount:shareAmount,
         method:input.p_method,payment_date:input.p_date,recorded_by:userId,funding_source:input.p_source || 'general' });
       body = null;
     } else if (action === 'bazaar_product_performance') {
@@ -175,7 +185,8 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       assert.equal(input.p_event,complete);
       body = { rows:[{ id:'3',product_name:'Archived Cup',prepared:10,units_sold:3,remaining:7,remaining_value:70,
         purchase_cost:100,sales_revenue:70,cogs:30,gross_profit:40,margin:57.14,profit_after_direct:40,
-        waste_units:0,donated_units:0,deducted_units:0,carried_in_value:0,carried_out_value:0,direct_expenses:0,purchase_corrections:0 }],
+        waste_units:0,donated_units:0,deducted_units:0,carried_in_value:0,carried_out_value:0,direct_expenses:0,purchase_corrections:0 },
+      ...(showReimbursementLoss ? [{id:'loss-fixture-product',product_name:'Loss fixture',sales_revenue:30,cogs:40,gross_profit:-10,profit_after_direct:-20}] : [])],
         incomplete_orders:0,shared_inventory:false };
     } else if (action === 'complete_date_bazaar') {
       body = null;
@@ -936,14 +947,60 @@ async function testBazaar() {
   await page.getByRole('combobox',{ name:'Transaction type',exact:true }).selectOption('capital');
   await expenseEntry.waitFor({ state:'hidden' });
   await visible(capitalEntry);
+  showReimbursementLoss = true;
+  resources.bazaar_reimbursement_payables.push(...[75,25].map((advanced,index) => ({
+    id:`loss-fixture-advance-${index}`,name:'Loss fixture',product_id:'loss-fixture-product',product_name:'Loss fixture',
+    event_id:complete,contributor:'Member A',status:'Unpaid',record_date:'2026-11-29',
+    advanced,remaining:advanced,total_payable:advanced,reimbursed:0,profit_share:0,
+  })));
   await financeTabs.getByRole('button',{ name:'Reimbursements / Abono',exact:true }).click();
   await visible(page.getByText('Outstanding Reimbursement Balance',{ exact:true }));
+  const reimbursementCard = (label) => page.locator('article.stat').filter({has:page.getByText(label,{exact:true})});
+  const contributorProfit = reimbursementCard('Total Contributor Profit Share');
+  const retainedProfit = reimbursementCard('Total Bazaar Retained Profit from Personally Funded Products');
+  await visible(contributorProfit.getByText('₱100.00',{exact:true}));
+  await visible(contributorProfit.getByText(/December 6, 2026.*Includes estimates/));
+  const estimatedRow = page.getByRole('row',{name:/French Fries/});
+  await visible(estimatedRow.getByRole('cell',{name:/₱100.00 \(50%\).*Estimated/}));
+  await estimatedRow.getByRole('button',{name:'Profit share breakdown',exact:true}).click();
+  const expandedProfit = page.getByRole('region',{name:'Profit share breakdown',exact:true});
+  const detail = (parent,label) => parent.getByText(label,{exact:true}).locator('..').locator('dd');
+  assert.equal(await detail(expandedProfit,'Total contributor payable').textContent(),'₱200.00');
+  assert.equal(await detail(expandedProfit,'Finalized profit share (50%)').textContent(),'₱0.00');
   await page.getByRole('combobox',{name:'Bazaar date',exact:true}).selectOption('');
-  await visible(page.getByText('Member A · Remaining payable ₱500.00',{exact:true}));
+  await visible(page.getByText('Member A · Remaining payable ₱600.00',{exact:true}));
   const payableRow = page.getByRole('row',{name:/Archived Cup/});
-  await visible(payableRow.getByRole('cell',{name:'₱100.00',exact:true}));
-  await payableRow.getByRole('button',{name:'Reimburse',exact:true}).click();
+  await visible(payableRow.getByRole('cell',{name:'₱100.00 (40%)',exact:true}));
+  await visible(contributorProfit.getByText('₱200.00',{exact:true}));
+  await visible(retainedProfit.getByText('₱230.00',{exact:true}));
+  await page.getByRole('row',{name:/Loss fixture/}).first().getByRole('button',{name:'Profit share breakdown',exact:true}).click();
+  await visible(expandedProfit.getByText('No profit-share agreement is recorded for this product.',{exact:true}));
+  await visible(detail(expandedProfit,'Total distributable product profit').getByText('-₱20.00',{exact:true}));
+  const shareRequests = () => calls.filter(({action}) => action === 'bazaar_product_share_summary').length;
+  const requestsBeforeOpening = shareRequests();
+  await payableRow.getByRole('button',{name:'View details and payments',exact:true}).click();
   const reimbursement = page.getByRole('dialog');
+  const finalizedProfit = reimbursement.getByRole('region',{name:'Profit share breakdown',exact:true});
+  await visible(finalizedProfit.getByText('Finalized',{exact:true}));
+  assert.equal(await detail(finalizedProfit,'Actual product sales').textContent(),'₱450.00');
+  assert.equal(await detail(finalizedProfit,'Direct costs and inventory losses').textContent(),'₱50.00');
+  assert.equal(await detail(finalizedProfit,'Total distributable product profit').textContent(),'₱250.00');
+  assert.equal(await detail(finalizedProfit,'Finalized profit share (40%)').textContent(),'+ ₱100.00');
+  await visible(finalizedProfit.getByText('Bazaar share · 60%',{exact:true}));
+  await visible(finalizedProfit.getByText('Contributor share · 40%',{exact:true}));
+  assert.equal(shareRequests(),requestsBeforeOpening);
+  await page.evaluate(() => {
+    localStorage.setItem('kkc-language','fil');
+    window.dispatchEvent(new StorageEvent('storage',{key:'kkc-language'}));
+  });
+  await visible(reimbursement.getByText('Kabuuang Tubong Paghahatian',{exact:true}));
+  await visible(reimbursement.getByRole('heading',{name:'Detalye ng Hatian sa Tubo',exact:true}));
+  await page.evaluate(() => {
+    localStorage.setItem('kkc-language','en');
+    window.dispatchEvent(new StorageEvent('storage',{key:'kkc-language'}));
+  });
+  await reimbursement.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await payableRow.getByRole('button',{name:'Reimburse',exact:true}).click();
   await reimbursement.getByLabel('Payment allocation').selectOption('share');
   await reimbursement.locator('[name="amount"]').fill('65');
   await reimbursement.getByLabel('Payment method').selectOption('GCash');
@@ -951,6 +1008,8 @@ async function testBazaar() {
   await reimbursement.getByLabel('Payment method').selectOption('Cash');
   await reimbursement.getByRole('button',{name:'Record payment',exact:true}).click();
   await visible(reimbursement.getByRole('cell',{name:'₱65.00',exact:true}).first());
+  await visible(detail(finalizedProfit,'Already paid').getByText('₱65.00',{exact:true}));
+  await visible(detail(finalizedProfit,'Remaining payable').getByText('₱235.00',{exact:true}));
   const payout = calls.find(({action}) => action === 'record_bazaar_contributor_payment').input;
   assert.deepEqual([payout.p_expense,payout.p_method,payout.p_amount,payout.p_allocation],['fixture-review-advance','Cash','65','share']);
   await reimbursement.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -965,6 +1024,7 @@ async function testBazaar() {
   const budgetPayout = calls.find(({action}) => action === 'record_bazaar_funded_reimbursement').input;
   assert.deepEqual([budgetPayout.p_source,budgetPayout.p_allocation,budgetPayout.p_amount],['budget','advance','25']);
   await reimbursement.getByRole('button',{name:'Close dialog',exact:true}).click();
+  showReimbursementLoss = false;
   await financeTabs.getByRole('button',{ name:'Capital/Expenses',exact:true }).click();
   await visible(capitalEntry);
   await visible(expenseEntry);

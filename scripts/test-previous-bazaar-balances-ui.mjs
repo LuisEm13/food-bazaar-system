@@ -272,6 +272,7 @@ try {
   await addCustomer.getByRole('button',{ name:'Save',exact:true }).click();
   await addCustomer.getByRole('alert').getByText(duplicateName,{ exact:true }).waitFor();
   await addCustomer.getByRole('button',{ name:'Cancel' }).click();
+  await addCustomer.getByRole('button',{ name:'Discard Draft',exact:true }).click();
   const removeAction = (menu) => menu.getByRole('button',{ name:'Remove',exact:true });
   const linkedMenu = await openActions(customerRow);
   assert.ok((await removeAction(linkedMenu).getAttribute('class')).includes('row-action-danger'));

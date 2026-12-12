@@ -3,6 +3,7 @@ import { translate as t, useLanguage } from '../localization/language';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
+import { useDraftKey, useDraftRequest, useDraftState } from '../hooks/useDraft';
 import { useToast } from '../hooks/useToast';
 import { getCustomerPaymentReceipt, recordCustomerPayment, reverseCustomerPayment } from '../services/paymentService';
 import { amount, cents, orderNumber, sumMoney } from '../utils/calculations';
@@ -28,15 +29,18 @@ export function CustomerDebtPayment({ customer, debts, selectedEvent, startWithA
   const admin = useAuth().profile.role === 'admin';
   const notify = useToast();
   const amountId = useId();
-  const [request] = useState(() => crypto.randomUUID());
-  const [initialTime] = useState(() => localTime());
-  const [paidAt,setPaidAt] = useState(initialTime);
-  const [scope,setScope] = useState(startWithAll || !selectedEvent ? 'all' : 'selected');
-  const [payment,setPayment] = useState('');
+  const key = useDraftKey('customer-payment',customer.id,selectedEvent?.id ?? 'all');
+  const request = useDraftRequest(key);
+  const [enteredTime,setPaidAt] = useDraftState('paid-at',null,{key});
+  const paidAt = enteredTime ?? localTime();
+  const [scope,setScope] = useDraftState('scope',startWithAll || !selectedEvent ? 'all' : 'selected',{key});
+  const [partial,setPartial] = useDraftState('partial','',{key});
+  const [payAll,setPayAll] = useDraftState('pay-all',false,{key});
   const eligible = debts.filter((debt) => (scope === 'all' || debt.event_id === selectedEvent?.id)
     && (admin || debt.kind === 'order')
     && (debt.kind === 'order' ? localTime(debt.created_at) <= paidAt : debt.date <= paidAt.slice(0,10)));
   const total = sumMoney(eligible,'balance');
+  const payment = payAll ? total.toFixed(2) : partial;
   const preview = debtAllocation(eligible,payment);
   const allocated = preview.filter((row) => row.amount > 0);
   const remaining = amount(cents(total)-cents(sumMoney(allocated,'amount')));
@@ -46,9 +50,9 @@ export function CustomerDebtPayment({ customer, debts, selectedEvent, startWithA
     const expected = allocated.map(({kind,id,date,balance,amount:applied}) => ({kind,id,date,balance:Number(balance),amount:applied}));
     try {
       const receipt = await recordCustomerPayment({
-        p_request:request,p_customer:customer.id,p_event:scope === 'selected' ? selectedEvent.id : null,
+        p_request:request(),p_customer:customer.id,p_event:scope === 'selected' ? selectedEvent.id : null,
         p_amount:payment,p_method:form.get('method'),p_reference:String(form.get('reference')).trim(),
-        p_paid_at:paidAt === initialTime ? null : fromLocal(paidAt),p_expected:expected,
+        p_paid_at:enteredTime == null ? null : fromLocal(paidAt),p_expected:expected,
       });
       notify('Payment recorded.');
       onSaved(receipt);
@@ -57,25 +61,26 @@ export function CustomerDebtPayment({ customer, debts, selectedEvent, startWithA
       throw problem;
     }
   }
-  return <FormDialog title={t('Record customer payment')} onClose={onClose} onSubmit={submit} submit={t('Confirm Payment')} wide>
+  return <FormDialog draftKey={key} title={t('Record customer payment')} onClose={onClose} onSubmit={submit} submit={t('Confirm Payment')} wide>
     <div className="full"><Details entries={[
       ['Customer',customer.name],['Total outstanding balance',money(total)],['Outstanding transactions',eligible.length],
     ]} /></div>
     {!admin && debts.some((debt) => debt.kind === 'previous') && <p className="muted full">{t('An administrator can collect imported previous balances.')}</p>}
     <div className="form-grid full customer-payment-fields">
-      {selectedEvent && <Select label={t('Payment scope')} name="payment_scope" value={scope}
+      {selectedEvent && <Select label={t('Payment scope')} data-draft-managed name="payment_scope" value={scope}
         options={[[ 'selected',t('Selected bazaar only') ],['all',t('All debts across all bazaars')]]}
-        onChange={(event) => { setScope(event.target.value); setPayment(''); }} />}
+        onChange={(event) => { setScope(event.target.value); setPartial(''); setPayAll(false); }} />}
       {scope === 'selected' && <p className="muted customer-payment-bazaar">{selectedEvent.name}</p>}
       <div className="field customer-payment-amount-field">
         <label htmlFor={amountId}>{t('Payment amount (₱)')}</label>
         <div className="customer-payment-amount">
           <input id={amountId} type="number" inputMode="decimal" min="0.01" max={total} step="0.01"
-            value={payment} onChange={(event) => setPayment(event.target.value)} required />
-          <button type="button" className="button secondary" disabled={!total} onClick={() => setPayment(total.toFixed(2))}>{t('Pay All')}</button>
+            value={payment} onChange={(event) => { setPartial(event.target.value); setPayAll(false); }} required />
+          <button type="button" className="button secondary" disabled={!total} onClick={() => setPayAll(true)}>{t('Pay All')}</button>
         </div>
       </div>
     </div>
+    {!payAll && Number(partial)>total && <p className="notice error full">{t('Enter a payment within the outstanding balance and review the allocation.')}</p>}
     <PaymentDetailsFields>
       <Field label={t('Date and time (Manila)')}><input type="datetime-local" max={localTime()} value={paidAt}
         onChange={(event) => setPaidAt(event.target.value)} required /></Field>

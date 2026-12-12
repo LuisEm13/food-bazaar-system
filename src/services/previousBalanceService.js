@@ -1,6 +1,7 @@
 import { rows, rpc } from './api';
 import { reportData } from './reportService';
-import { salesData } from './salesService';
+import { listRecorders, listSales, salesData } from './salesService';
+import { listPaymentsForCustomer } from './paymentService';
 
 async function withPreviousBalances(load, { event, collection, signal } = {}) {
   const [data, previousBalances, previousCollections] = await Promise.all([
@@ -12,6 +13,15 @@ async function withPreviousBalances(load, { event, collection, signal } = {}) {
 }
 
 export const receiptsData = () => withPreviousBalances(salesData);
+export async function customerHistory(customer, signal) {
+  const options = { signal,filter:(query) => query.eq('customer_id',customer) };
+  const [sales,payments,recorders,previousBalances,previousCollections] = await Promise.all([
+    listSales(options),listPaymentsForCustomer(customer,signal),listRecorders(),
+    rows('bazaar_previous_receivables','*','bazaar_date',options),
+    rows('bazaar_previous_collections','*','paid_at',options),
+  ]);
+  return { sales,payments,recorders,previousBalances,previousCollections };
+}
 export const financialReportData = (scope) => withPreviousBalances(reportData,scope);
 export const savePreviousBalance = (values) => rpc('save_previous_history_balance', values);
 export const recordPreviousPayment = (values) => rpc('record_previous_bazaar_payment', values);

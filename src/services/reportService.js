@@ -53,21 +53,32 @@ export const financialSummary = ({ event, from, to, collection } = {}) => rpc('b
 
 const shareTotal = (sharing) => sharing.rows.length ? sharing.contributor_shares ?? null : 0;
 
+async function sumEventShares(events, finalized = 0) {
+  const shares = [];
+  for (let offset = 0; offset < events.length; offset += 6) {
+    shares.push(...await Promise.all(events.slice(offset,offset+6).map(async (id) => shareTotal(await profitShareSummary(id)))));
+  }
+  return { contributorShares:shares.some((share) => share == null) ? null : sumMoney([finalized,...shares],(share) => share) };
+}
+
 async function financialProfitShares({ event, from, to }) {
   if (event && !from && !to) {
     const sharing = await profitShareSummary(event);
     return { sharing, contributorShares:shareTotal(sharing) };
+  }
+  if (!from && !to && !event) {
+    const totals = await rpc('bazaar_profit_share_totals').catch((error) => {
+      if (error.cause?.code === 'PGRST202') return null;
+      throw error;
+    });
+    if (Array.isArray(totals?.pending_events)) return sumEventShares(totals.pending_events,totals.finalized_total);
   }
   const agreements = await rows('bazaar_reimbursement_payables','id,event_id,product_id','record_date',{
     filter:(query) => event ? query.gt('share_percentage',0).eq('event_id',event) : query.gt('share_percentage',0),
   });
   if (from || to) return { contributorShares:0, sharedProductIds:new Set(agreements.map((row) => String(row.product_id))) };
   const events = [...new Set(agreements.map((row) => row.event_id).filter(Boolean))];
-  const shares = [];
-  for (let offset = 0; offset < events.length; offset += 6) {
-    shares.push(...await Promise.all(events.slice(offset,offset+6).map(async (id) => shareTotal(await profitShareSummary(id)))));
-  }
-  return { contributorShares:shares.some((share) => share == null) ? null : sumMoney(shares,(share) => share) };
+  return sumEventShares(events);
 }
 
 export async function financialOverview(options) {
@@ -84,8 +95,8 @@ export async function reportData({ event, collection, signal } = {}) {
   ]);
   return { ...orders, capital, expenses, movements, products, categories, reimbursements };
 }
-export async function staffData() {
-  const [orders, products] = await Promise.all([salesData(),reportProducts()]);
+export async function staffData(scope) {
+  const [orders, products] = await Promise.all([salesData(scope),reportProducts()]);
   return { ...orders, products, capital:[], expenses:[], movements:[], categories:[], reimbursements:[] };
 }
 export async function compareEvents(events, { includeOpeningCapital = false, ...filters } = {}) {

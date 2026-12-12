@@ -3,6 +3,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Plus, Minus, Printer, ShoppingBag, Trash2, Utensils } from 'lucide-react';
 import { useBazaar } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
+import { clearDraft, hasDraft, readDraft, useDraftKey, useDraftState, writeDraft } from '../hooks/useDraft';
+import { useDraftFields } from '../hooks/useDraftFields';
 import { useToast } from '../hooks/useToast';
 import { catalog, sellingPrice } from '../services/productService';
 import { listOrderCustomers } from '../services/customerService';
@@ -24,7 +26,7 @@ const productQuote = (product) => ({ ...productPricing(product), servingSize:pro
 export default function NewOrder() {
   useLanguage();
   const { active, selected, eventsQuery, settings } = useBazaar();
-  const canOrder = Boolean(active && selected?.id === active.id && !eventsQuery.error);
+  const canOrder = Boolean(active && selected?.id === active.id);
   const activeId = canOrder ? active.id : null;
   const isolated = canOrder && active.inventory_isolated;
   const loadMenu = useCallback((signal) => activeId
@@ -34,11 +36,11 @@ export default function NewOrder() {
   const customers = useData(loadCustomers,'customers',{abortable:true});
   return <><Header title={t("New Order")} subtitle={t("Choose servings, review your cart, and record the payment.")} />
     <div className="toolbar card-toolbar"><BazaarSelect /></div>
-    <Load query={eventsQuery} hideStale>{() => <><ActiveNotice event={active} />
+    <Load query={eventsQuery}>{() => <><ActiveNotice event={active} />
       {canOrder ? <>
         <Load query={menu}>{() => null}</Load><Load query={customers}>{() => null}</Load>
         <OrderDesk key={activeId} active={active} settings={settings} data={menu.data ?? emptyMenu} customers={customers.data ?? emptyCustomers}
-          reload={menu.reload} dataReady={Boolean(menu.data && customers.data && !menu.error && !customers.error)} />
+          reload={menu.reload} dataReady={Boolean(menu.data && customers.data && !eventsQuery.error && !menu.error && !customers.error)} />
       </> : selected && <EmptyState title={t("Orders are only available for the active bazaar.")} />}
     </>}</Load>
   </>;
@@ -49,16 +51,19 @@ function OrderDesk({ active, settings, data, customers, reload, dataReady }) {
   const { eventsQuery } = useBazaar();
   const notify = useToast();
   const lock = useRef(false);
-  const [request, setRequest] = useState(() => crypto.randomUUID());
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [cart, setCart] = useState({});
+  const key = useDraftKey('order','',active.id);
+  const [restored,setRestored] = useState(() => hasDraft(key));
+  const [request, setRequest] = useState(() => readDraft(key,'$request') ?? crypto.randomUUID());
+  const fields = useDraftFields(key,[],request);
+  const [search, setSearch] = useDraftState('$search','',{key});
+  const [category, setCategory] = useDraftState('$category','',{key});
+  const [cart, setCart] = useDraftState('cart',{},{key});
   const [rejectedCatalog, setRejectedCatalog] = useState(null);
-  const [customerName, setCustomerName] = useState('');
-  const [customerId, setCustomerId] = useState(null);
-  const [paymentMode, setPaymentMode] = useState('paid');
-  const [method, setMethod] = useState('Cash');
-  const [paidInput, setPaidInput] = useState(null);
+  const [customerName, setCustomerName] = useDraftState('customer-name','',{key});
+  const [customerId, setCustomerId] = useDraftState('customer-id',null,{key});
+  const [paymentMode, setPaymentMode] = useDraftState('payment-mode','paid',{key});
+  const [method, setMethod] = useDraftState('method','Cash',{key});
+  const [paidInput, setPaidInput] = useDraftState('paid-input',null,{key});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null);
@@ -117,6 +122,8 @@ function OrderDesk({ active, settings, data, customers, reload, dataReady }) {
   }
   function reset() {
     clearCart(); setPaidInput(null); setPaymentMode('paid'); setMethod('Cash'); setRequest(crypto.randomUUID()); setReceipt(null); setSubmittedId(null); setCustomerName(''); setCustomerId(null); setError(''); reload();
+    setRestored(false);
+    clearDraft(key);
   }
   async function checkout(event) {
     event.preventDefault();
@@ -129,8 +136,13 @@ function OrderDesk({ active, settings, data, customers, reload, dataReady }) {
       return;
     }
     const existingCustomer = customerId ?? exact[0]?.id ?? null;
+    if (!submittedId && customerId && !customers.some((customer) => customer.id === customerId)) {
+      setError('Choose the correct customer from the suggestions.');
+      return;
+    }
     lock.current = true; setBusy(true); setError('');
     try {
+      if (!submittedId) writeDraft(key,'$request',request);
       const id = submittedId || await createOrder({
         p_request: request, p_items: lines.map(({ id, quantity, pricing, breakdown }) => ({
           id, quantity, unit_price:pricing.regular,
@@ -142,6 +154,8 @@ function OrderDesk({ active, settings, data, customers, reload, dataReady }) {
         p_notes: form.get('notes'), p_method: method, p_payment: amount(applied), p_tendered: amount(tendered), p_reference: form.get('reference'),
       });
       setSubmittedId(id);
+      clearDraft(key);
+      setRestored(false);
       setReceipt(await getSale(id));
       notify('Order saved.');
     } catch (problem) {
@@ -156,7 +170,10 @@ function OrderDesk({ active, settings, data, customers, reload, dataReady }) {
       {visible.length ? <div className="product-cards">{visible.map((product) => <article className="product-card" key={product.id}><div className="product-image">{product.image ? <img src={product.image} loading="lazy" decoding="async" alt="" /> : <Utensils size={35} />}</div><div className="product-body"><small>{categoryIndex.get(product.category_id)?.name || t("Uncategorized")}</small><h3>{product.product_name}</h3><p>{product.serving_size || t('Serving')} · {t('{count} available',{count:product.stock})}</p><div><span><strong>{money(sellingPrice(product))}</strong><BundlePriceList bundles={bundlePrices(product)} /></span><button type="button" className="icon-button add-product" aria-label={t("Add ") + product.product_name} disabled={frozen || product.stock <= Number(cart[product.id]?.input || 0)} onClick={() => quantity(product.id, 1)}><Plus size={20} /></button></div></div></article>)}</div> : dataReady && <EmptyState title={t("No products match this view")} />}
     </section>
     <Panel className="cart-panel" title={t("Order cart")} action={<button type="button" className="text-button" onClick={clearCart} disabled={!lines.length || frozen}>{t("Clear cart")}</button>}>
-      <form key={request} onSubmit={checkout} autoComplete="off">
+      <form key={request} {...fields} onSubmit={checkout} autoComplete="off">
+        {restored && <div className="notice" role="status">{t('Your unsaved draft has been restored.')}
+          <button type="button" className="text-button" onClick={() => setRestored(false)}>{t('Continue Editing')}</button>
+          <button type="button" className="text-button" onClick={reset}>{t('Discard Draft')}</button></div>}
         <fieldset disabled={frozen} className="pos-fieldset">
         {lines.length ? <ul className="cart-lines">{lines.map(({ id, input, quantity: qty, product, pricing, changedSize, breakdown, previousTotal, subtotal, invalid }) => {
           const name = product?.product_name || 'Unavailable product';

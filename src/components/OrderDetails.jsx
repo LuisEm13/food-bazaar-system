@@ -34,7 +34,8 @@ export function OrderDetails({ sale, payments, customers, recorders, onClose, on
   if (view === 'void') return <FormDialog title={t("Void ") + orderId} onClose={back} submit={t("Confirm void")} onSubmit={async (form) => {
     await voidOrder(sale.id, form.get('reason')); notify('Order voided and inventory restored.'); changed();
   }}><p className="notice danger-note full"><XCircle size={18} />{t(" Inventory will be restored. Confirm you have returned ")}{money(sale.amount_paid)}{t(" in collected payments to the customer through the original payment methods.")}</p><Field label={t("Reason")} full><textarea required name="reason" maxLength={500} /></Field></FormDialog>;
-  if (view === 'edit') return <FormDialog title={t("Edit ") + orderId} onClose={back} onSubmit={async (form) => {
+  if (view === 'edit') return <FormDialog draft="edit-order" record={sale.id} eventId={sale.event_id} revision={sale.updated_at}
+    title={t("Edit ") + orderId} onClose={back} onSubmit={async (form) => {
     await editOrder({ p_sale: sale.id, p_customer: form.get('customer') || null, p_notes: form.get('notes') });
     notify('Order details updated.'); changed();
   }}><Select name="customer" label="Customer" defaultValue={sale.customer_id || ''} empty="Walk-in" options={customers.filter((customer) => !customer.archived || customer.id === sale.customer_id).map((customer) => [customer.id, customer.name])} /><Field label={t("Order notes")} full><textarea name="notes" defaultValue={sale.notes} maxLength={500} /></Field></FormDialog>;

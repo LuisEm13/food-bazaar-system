@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { BazaarContext } from './useBazaar';
 import { useAuth } from './useAuth';
@@ -15,13 +15,22 @@ export default function BazaarProvider({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
   const key = 'kkc-selected-bazaar:' + user.id;
-  const [eventLoader, setEventLoader] = useState(() => listEvents);
+  const previousEvents = useRef([]);
+  const [eventRevision,setEventRevision] = useState(0);
+  const eventLoader = useCallback(async (signal) => {
+    const events = await listEvents(signal);
+    if (signal.aborted) return events;
+    if (JSON.stringify(events) !== JSON.stringify(previousEvents.current)) previousEvents.current = events;
+    return previousEvents.current;
+  // Creating an event cancels any read that started before the write.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[eventRevision]);
   const [selectedId, setSelectedId] = useState(() => {
     try { return localStorage.getItem(key); }
     catch { return null; }
   });
   const [handledLink, setHandledLink] = useState(null);
-  const eventsQuery = useData(eventLoader,'events',{ abortable:true });
+  const eventsQuery = useData(eventLoader,'events',{ abortable:true,scope:user.id });
   const settingsQuery = useData(getSettings);
   const events = eventsQuery.data ?? emptyEvents;
   const selectableEvents = events.filter((event) => ['active','upcoming','completed'].includes(event.status));
@@ -38,15 +47,15 @@ export default function BazaarProvider({ children }) {
 
   if (eventsQuery.data && !eventsQuery.error) {
     if (linkId && handledLink !== location.key) setHandledLink(location.key);
-    if (selectedId !== validatedId) setSelectedId(validatedId);
+    if (selectedId !== validatedId && !eventsQuery.refreshing) setSelectedId(validatedId);
   }
   useEffect(() => {
-    if (!eventsQuery.data || eventsQuery.error) return;
+    if (!eventsQuery.data || eventsQuery.error || eventsQuery.refreshing) return;
     try {
       if (validatedId) localStorage.setItem(key, validatedId);
       else localStorage.removeItem(key);
     } catch { /* The selection still works in memory. */ }
-  }, [key, validatedId, eventsQuery.data, eventsQuery.error]);
+  }, [key, validatedId, eventsQuery.data, eventsQuery.error, eventsQuery.refreshing]);
 
   function selectEvent(id) {
     if (!selectableEvents.some((event) => event.id === id)) return;
@@ -63,7 +72,7 @@ export default function BazaarProvider({ children }) {
     try { localStorage.setItem(key,id); }
     catch { /* The selection still works in memory. */ }
     // Start a fresh read after the creation RPC, even if an older list request is still running.
-    setEventLoader(() => (signal) => listEvents(signal));
+    setEventRevision((revision) => revision+1);
   }
 
   return <BazaarContext.Provider value={{ eventsQuery, settingsQuery, events, selectableEvents, settings:settingsQuery.data,

@@ -1,5 +1,5 @@
+import { useDraftKey, useDraftState } from '../hooks/useDraft';
 import { translate as t, useLanguage } from '../localization/language';
-import { useState } from 'react';
 import { Dialog } from './ConfirmDialog';
 import { Details, Field, FormDialog } from './Ui';
 import { cents, amount } from '../utils/calculations';
@@ -16,11 +16,12 @@ const fields = [
 
 export function PreviousBazaarForm({ record, onClose, onSave }) {
   useLanguage();
-  const [method, setMethod] = useState(record?.recording_method || 'profit_only');
-  const [values, setValues] = useState(() => ({
+  const key = useDraftKey('previous-bazaar',record?.id,'general');
+  const [method, setMethod] = useDraftState('method',record?.recording_method || 'profit_only',{key});
+  const [values, setValues] = useDraftState('values',() => ({
     reported_profit:record?.reported_profit ?? '',
     ...Object.fromEntries(fields.map(([name]) => [name,record?.[name] ?? ''])),
-  }));
+  }),{key});
   const latestDate = (record?.profit_deposits ?? []).reduce((latest, deposit) =>
     deposit.movement_date < latest ? deposit.movement_date : latest,day());
   const complete = method === 'complete';
@@ -44,7 +45,7 @@ export function PreviousBazaarForm({ record, onClose, onSave }) {
     });
   }
 
-  return <FormDialog title={record ? t("Edit Previous Bazaar") : t("Import Previous Bazaar")} submit={record ? t("Save changes") : t("Save previous bazaar")} formClassName="previous-bazaar-form" onClose={onClose} onSubmit={submit}>
+  return <FormDialog draftKey={key} revision={record?.updated_at} title={record ? t("Edit Previous Bazaar") : t("Import Previous Bazaar")} submit={record ? t("Save changes") : t("Save previous bazaar")} formClassName="previous-bazaar-form" onClose={onClose} onSubmit={submit}>
     <p className="full previous-bazaar-intro">{t("Record financial results from previous bazaar events.")}</p>
     <Field label="Bazaar date" full><input name="event_date" type="date" defaultValue={record?.event_date ?? latestDate} max={latestDate} required /></Field>
     <fieldset className="full previous-bazaar-method">

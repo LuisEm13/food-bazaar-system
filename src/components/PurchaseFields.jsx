@@ -1,5 +1,6 @@
 import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
+import { useDraftState } from '../hooks/useDraft';
 import { Field, Select } from './Ui';
 import PurchaseFunding from './AdvanceFields';
 import { BundlePricingFields } from './BundlePricing';
@@ -13,12 +14,13 @@ const maxQuantity = maxServingStock;
 export default function PurchaseFields({ events = [], eventId, initialPrice, initialCost, initialServing, previousBatch, mode = 'receive', readOnly = false, existingStock = 0, lockedEvent = false, bundles, servingProduct }) {
   useLanguage();
   const recorded = mode === 'recorded';
-  const [unit, setUnit] = useState(previousBatch?.unit || 'pieces');
+  const [unit, setUnit] = useDraftState('purchase-unit',previousBatch?.unit || 'pieces');
   const [priorSize] = useState(() => piecesPerServing(servingProduct));
-  const [pieceInput,setPieceInput] = useState(priorSize ?? '');
-  const [inputs, setInputs] = useState({ packs:recorded ? previousBatch?.packs ?? '' : '', units_per_pack:previousBatch?.units_per_pack ?? '', units_per_serving:previousBatch?.units_per_serving ?? '', purchase_cost:recorded ? previousBatch?.purchase_cost ?? '' : '', production_cost:recorded ? previousBatch?.production_cost ?? '' : '', price:initialPrice ?? '' });
+  const [pieceInput,setPieceInput] = useDraftState('serving-size',priorSize ?? '');
+  const [inputs, setInputs] = useDraftState('purchase-inputs',{ packs:recorded ? previousBatch?.packs ?? '' : '', units_per_pack:previousBatch?.units_per_pack ?? '', units_per_serving:previousBatch?.units_per_serving ?? '', purchase_cost:recorded ? previousBatch?.purchase_cost ?? '' : '', production_cost:recorded ? previousBatch?.production_cost ?? '' : '', price:initialPrice ?? '' });
   const valueFor = (key) => ({
     name:key,
+    'data-draft-managed':true,
     value:inputs[key],
     readOnly:key === 'price' ? readOnly : recorded,
     onChange:(event) => setInputs((current) => ({ ...current, [key]:event.target.value })),
@@ -62,7 +64,7 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
       <Field label={t(unitLabel + ' per Pack')}><input className="purchase-number" {...valueFor('units_per_pack')} type="number" min="1" max={maxQuantity} step="1" required /></Field>
       <Field label={t("Total Purchase Cost (₱)")}><input className="purchase-number" {...valueFor('purchase_cost')} type="number" min="0" max="999999999999.99" step="0.01" required /></Field>
       {canResize ? <Field label={t('Pieces per serving')}>
-        <input className="purchase-number" name="pieces_per_serving" type="number" min="1" max={maxQuantity} step="1" required={priorSize != null}
+        <input className="purchase-number" data-draft-managed name="pieces_per_serving" type="number" min="1" max={maxQuantity} step="1" required={priorSize != null}
           value={pieceInput} onChange={(event) => setPieceInput(event.target.value)} />
         <input type="hidden" name="previous_piece_serving" value={priorSize ?? ''} />
       </Field> : <Field label={t(unitLabel + ' per Serving')}><input className="purchase-number" {...valueFor('units_per_serving')} type="number" min="1" max={maxQuantity} step="1" required /></Field>}
@@ -92,7 +94,7 @@ export default function PurchaseFields({ events = [], eventId, initialPrice, ini
         {existingStock > 0 && <p className="muted">{t("The batch cost is averaged with the cost of stock on hand for future sales.")}</p>}
       </section>
       {mode === 'receive' && <>
-        <Select label={t("Product unit")} name="purchase_unit" value={unit} translateOptions options={units} onChange={(event) => setUnit(event.target.value)} />
+        <Select label={t("Product unit")} data-draft-managed name="purchase_unit" value={unit} translateOptions options={units} onChange={(event) => setUnit(event.target.value)} />
         <Field label={t("Additional production costs (optional)")}><input {...valueFor('production_cost')} type="number" min="0" max="999999999999.99" step="0.01" /></Field>
       </>}
       {!recorded && <PurchaseFunding total={validCost ? total : null} events={events} eventId={eventId} showEvent={mode === 'receive'} requiresEvent={mode === 'receive'} lockedEvent={lockedEvent} />}

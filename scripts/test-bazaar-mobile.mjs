@@ -11,6 +11,7 @@ const height = Number(process.env.KKC_UI_HEIGHT || 844);
 const touch = process.env.KKC_UI_TOUCH === 'true' || width < 600;
 const keyboardTest = process.env.KKC_KEYBOARD_TEST;
 const languageTest = process.env.KKC_LANGUAGE_TEST === 'true';
+const draftTest = process.env.KKC_DRAFT_TEST;
 const context = await browser.newContext({ viewport:{ width,height }, isMobile:touch, hasTouch:touch, deviceScaleFactor:1 });
 if (!languageTest) await context.addInitScript(() => localStorage.setItem('kkc-language','en'));
 if (keyboardTest === 'layout') {
@@ -29,6 +30,8 @@ const calls = [];
 let pricingMigrationPending = false;
 let sharingMigrationPending = false;
 let showReimbursementLoss = false;
+let rejectDraftSave = false;
+const draftRequests = [];
 const dateRow = (id,date,status) => ({ id,event_date:date,status,name:'Fixture bazaar',inventory_isolated:true });
 const events = [dateRow(upcoming,'2026-12-13','upcoming'),dateRow(active,'2026-12-06','active'),dateRow(complete,'2026-11-29','completed')];
 const product = (id,event_id,product_name,stock = 0) => ({ id,event_id,product_name,price:30,stock,description:'',is_active:true,low_stock_threshold:5,configuration:{} });
@@ -87,6 +90,7 @@ page.on('pageerror',(error) => errors.push(error.message));
 await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   const request = route.request();
   const path = new URL(request.url()).pathname;
+  if (draftTest && request.method() !== 'OPTIONS') draftRequests.push(path);
   const headers = {
     'access-control-allow-origin':'*',
     'access-control-allow-methods':'GET,POST,PATCH,OPTIONS',
@@ -112,7 +116,12 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
     const action = path.split('/').at(-1);
     const input = request.postDataJSON();
     calls.push({action,input});
-    if (action === 'create_date_bazaar') {
+    if (rejectDraftSave && action === 'save_bazaar_produced_product') {
+      return route.fulfill({status:400,headers,json:{code:'P0001',message:'Fixture write rejected'}});
+    }
+    if (draftTest && action === 'bazaar_customer_directory') {
+      body = {rows:resources.customers.map((customer) => ({ ...customer, archived:false, count:0,total:0,paid:0,balance:0 }))};
+    } else if (action === 'create_date_bazaar') {
       events.unshift(dateRow(input.p_id,input.p_date,'upcoming'));
       products.push(...input.p_products.map(({product_name,...values},index) => ({
         ...product('created-' + index,input.p_id,product_name),...values,
@@ -255,6 +264,148 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
 
 async function visible(locator) {
   await locator.waitFor({state:'visible',timeout:10000});
+}
+
+async function testDraftRecovery() {
+  const started = performance.now();
+  await page.goto(app+'/products?event='+active);
+  await visible(page.getByText('French Fries',{exact:true}));
+  const entryMs = Math.round(performance.now()-started);
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  const draft = page.getByRole('dialog');
+  await draft.locator('[name="product_name"]').fill('Draft Graham Bar');
+  await draft.locator('[name="category"]').selectOption('dessert');
+  await draft.locator('[name="ingredient_name"]').first().fill('Cream');
+  await draft.locator('[name="ingredient_cost"]').first().fill('120');
+  await draft.getByRole('button',{name:'Add Ingredient',exact:true}).click();
+  await draft.locator('[name="ingredient_name"]').nth(1).fill('Graham');
+  await draft.locator('[name="ingredient_cost"]').nth(1).fill('30');
+  await draft.locator('[name="production_quantity"]').fill('12');
+  await draft.locator('[name="price"]').fill('35');
+  await page.evaluate(() => { window.fixtureDraftForm = document.querySelector('dialog form'); });
+  const other = await context.newPage();
+  await other.bringToFront();
+  if (process.env.KKC_DRAFT_IDLE_MS) await other.waitForTimeout(Number(process.env.KKC_DRAFT_IDLE_MS));
+  await page.bringToFront();
+  const beforeRefresh = draftRequests.length;
+  const reread = page.waitForResponse((response) => response.url().includes('/rest/v1/bazaar_events'));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await reread;
+  await page.waitForTimeout(500);
+  const mounted = await page.evaluate(() => window.fixtureDraftForm === document.querySelector('dialog form'));
+  const resets = await draft.count() === 0 || await draft.locator('[name="product_name"]').inputValue() !== 'Draft Graham Bar' ? 1 : 0;
+  console.log(JSON.stringify({phase:draftTest,entryMs,reconnectRequests:draftRequests.length-beforeRefresh,formRemounts:mounted ? 0 : 1,resets}));
+  await other.close();
+  const nav = page.locator('#app-sidebar');
+  async function roundTrip() {
+    const navigationStarted = performance.now();
+    await nav.getByRole('link',{name:'Dashboard',exact:true}).click();
+    await page.waitForURL(app+'/');
+    await nav.getByRole('link',{name:'Products & Inventory',exact:true}).click();
+    await visible(page.getByText('French Fries',{exact:true}));
+    console.log(JSON.stringify({phase:draftTest,routeRoundTripMs:Math.round(performance.now()-navigationStarted)}));
+  }
+  if (draftTest === 'baseline') {
+    if (await draft.count()) await draft.getByRole('button',{name:'Cancel',exact:true}).click();
+    await roundTrip();
+    return;
+  }
+  assert.ok(mounted);
+  assert.equal(resets,0);
+  assert.equal(await draft.locator('[name="ingredient_name"]').nth(1).inputValue(),'Graham');
+  await page.evaluate(async () => {
+    const { supabase } = await import('/src/lib/supabase.js');
+    const { error } = await supabase.auth.refreshSession();
+    if (error) throw error;
+  });
+  assert.ok(await page.evaluate(() => window.fixtureDraftForm === document.querySelector('dialog form')));
+  await context.setOffline(true);
+  await context.setOffline(false);
+  assert.equal(await draft.locator('[name="price"]').inputValue(),'35');
+  rejectDraftSave = true;
+  await draft.getByRole('button',{name:'Save',exact:true}).click();
+  await visible(draft.getByText('Fixture write rejected',{exact:true}));
+  assert.equal(await draft.locator('[name="price"]').inputValue(),'35');
+  rejectDraftSave = false;
+  await draft.getByRole('button',{name:'Cancel',exact:true}).click();
+  await draft.getByRole('button',{name:'Keep Draft',exact:true}).click();
+  await roundTrip();
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  await visible(draft.getByText('Your unsaved draft has been restored.',{exact:true}));
+  assert.equal(await draft.locator('[name="ingredient_cost"]').nth(1).inputValue(),'30');
+  assert.equal(await draft.locator('[name="price"]').inputValue(),'35');
+  assert.equal(await draft.locator('[name="production_quantity"]').inputValue(),'12');
+  await draft.getByRole('button',{name:'Cancel',exact:true}).click();
+  await draft.getByRole('button',{name:'Keep Draft',exact:true}).click();
+  const bazaar = page.locator('.card-toolbar select').first();
+  await bazaar.selectOption(upcoming);
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  assert.equal(await draft.locator('[name="product_name"]').inputValue(),'');
+  await draft.locator('[name="product_name"]').fill('Draft for later bazaar');
+  await draft.getByRole('button',{name:'Cancel',exact:true}).click();
+  await draft.getByRole('button',{name:'Keep Draft',exact:true}).click();
+  await bazaar.selectOption(active);
+  await page.reload();
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  await visible(draft.getByText('Your unsaved draft has been restored.',{exact:true}));
+  assert.equal(await draft.locator('[name="product_name"]').inputValue(),'Draft Graham Bar');
+  assert.equal(await draft.locator('[name="ingredient_cost"]').first().inputValue(),'');
+  await draft.getByRole('button',{name:'Discard Draft',exact:true}).click();
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  assert.equal(await draft.locator('[name="product_name"]').inputValue(),'');
+  await draft.locator('[name="product_name"]').fill('Saved draft product');
+  await draft.locator('[name="category"]').selectOption('dessert');
+  await draft.locator('[name="ingredient_name"]').first().fill('Cream');
+  await draft.locator('[name="ingredient_cost"]').first().fill('100');
+  await draft.locator('[name="production_quantity"]').fill('12');
+  await draft.locator('[name="price"]').fill('35');
+  await draft.getByRole('button',{name:'Save',exact:true}).click();
+  await draft.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  assert.equal(await draft.locator('[name="product_name"]').inputValue(),'');
+  await draft.getByRole('button',{name:'Cancel',exact:true}).click();
+
+  await nav.getByRole('link',{name:'New Order',exact:true}).click();
+  await page.getByRole('button',{name:'Add French Fries',exact:true}).click();
+  await page.getByRole('combobox',{name:'Customer name',exact:true}).fill('Draft order customer');
+  await page.locator('[name="notes"]').fill('Draft order note');
+  await nav.getByRole('link',{name:'Dashboard',exact:true}).click();
+  await nav.getByRole('link',{name:'New Order',exact:true}).click();
+  await visible(page.locator('.cart-lines').getByText('French Fries',{exact:true}));
+  assert.equal(await page.getByRole('combobox',{name:'Customer name',exact:true}).inputValue(),'Draft order customer');
+  assert.equal(await page.locator('[name="notes"]').inputValue(),'Draft order note');
+  await page.getByRole('button',{name:'Discard Draft',exact:true}).click();
+  assert.equal(await page.locator('.cart-lines li').count(),0);
+
+  const beforeDirectory = draftRequests.length;
+  await nav.getByRole('link',{name:'Customers',exact:true}).click();
+  await visible(page.getByRole('heading',{name:'Customers',exact:true}));
+  await visible(page.getByText('Order fixture',{exact:true}).first());
+  assert.ok(draftRequests.slice(beforeDirectory).includes('/rest/v1/rpc/bazaar_customer_directory'));
+  assert.ok(!draftRequests.slice(beforeDirectory).includes('/rest/v1/sale_items'));
+  assert.ok(!draftRequests.slice(beforeDirectory).includes('/rest/v1/sales'));
+  const scopedHistory = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/rest/v1/sales' && url.searchParams.has('customer_id');
+  });
+  await page.getByRole('button',{name:'Actions for Order fixture',exact:true}).click();
+  await page.locator('.row-action-menu:popover-open').getByRole('button',{name:'View',exact:true}).click();
+  await scopedHistory;
+  await visible(draft.getByRole('heading',{name:'Order history',exact:true}));
+  await draft.getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.evaluate(async () => {
+    const { supabase } = await import('/src/lib/supabase.js');
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+  });
+  await page.waitForURL('**/login');
+  assert.equal(await page.evaluate(() => Object.keys(sessionStorage).some((key) => key.startsWith('kkc-draft:v1:'))),false);
+}
+
+async function cancelDialog(dialog) {
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  const discard = dialog.getByRole('button',{name:'Discard Draft',exact:true});
+  if (await discard.count()) await discard.click();
 }
 
 async function openProductActions(row) {
@@ -466,7 +617,7 @@ async function testTusokForm() {
   await checkbox.uncheck();
   await visible(packs);
   await visible(dialog.getByText('Use up the remaining servings and loose pieces before changing the costing method.'));
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(dialog);
   await productAction(row,'Add stock');
   await visible(dialog.getByLabel('Servings to add',{exact:true}));
   assert.equal(await ingredient.count(),0);
@@ -483,7 +634,7 @@ async function testTusokForm() {
   assert.equal(await checkbox.isChecked(),true);
   assert.equal(await ingredient.inputValue(),'Quail Eggs');
   assert.equal(await dialog.getByLabel('Ingredient 1 cost',{exact:true}).inputValue(),'');
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(dialog);
 }
 
 async function testQuickStockForm() {
@@ -566,13 +717,13 @@ async function testQuickStockForm() {
   await productAction(row,'Delete');
   await dialog.getByRole('button',{name:'Delete',exact:true}).click();
   await visible(dialog.getByRole('alert').filter({hasText:'This product has stock or linked records.'}));
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(dialog);
   await visible(row.getByRole('cell',{name:'90',exact:true}));
 
   const unusedRow = page.getByRole('row').filter({hasText:disposable.product_name});
   await productAction(unusedRow,'Delete');
   await visible(dialog.getByRole('heading',{name:'Delete product?',exact:true}));
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(dialog);
   assert.ok(products.includes(disposable));
   await productAction(unusedRow,'Delete');
   await dialog.getByRole('button',{name:'Delete',exact:true}).click();
@@ -702,7 +853,7 @@ async function testBazaar() {
   await page.goto(app+'/finance',{waitUntil:'domcontentloaded'});
   await page.getByRole('button',{name:'Add Expense',exact:true}).click();
   assert.equal(await modal.getByLabel('Bazaar date').inputValue(),created.p_id);
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   await page.getByRole('button',{name:'Reimbursements / Abono',exact:true}).click();
   await selectedEventIs(created.p_id);
   resources.sales.push({ ...resources.sales[0],id:'older-order',event_id:complete,
@@ -1111,7 +1262,7 @@ async function testBazaar() {
   await page.getByRole('button',{name:'Add Expense',exact:true}).click();
   modal = page.getByRole('dialog');
   await visible(modal.getByLabel('Date',{exact:true}));
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   assert.equal(await page.getByRole('button',{name:'Overall Opening Balance',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Open Balance',exact:true}).count(),0);
   await page.getByRole('button',{name:'Add Funds',exact:true}).click();
@@ -1130,7 +1281,7 @@ async function testBazaar() {
   await noPageOverflow();
   await page.goto(app+'/finance?tab=capital&new=1');
   await visible(modal.getByRole('heading',{name:'Add Funds',exact:true}));
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   await page.goto(app+'/bazaars');
   await page.getByRole('button',{name:'Complete Bazaar',exact:true}).click();
   modal = page.getByRole('dialog');
@@ -1159,7 +1310,7 @@ async function testBazaar() {
   const testBazaar = page.locator('article').filter({ has:page.getByRole('heading',{name:'Bazaar — December 20, 2026',exact:true}) });
   await testBazaar.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
   await visible(modal.getByText(/permanently removes/));
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   assert.ok(!calls.some(({ action }) => action === 'delete_test_bazaar'));
   await testBazaar.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
   await modal.getByRole('button',{name:'Delete Bazaar',exact:true}).click();
@@ -1172,7 +1323,7 @@ async function testBazaar() {
   await importedBazaar.getByRole('button',{name:'Edit',exact:true}).click();
   assert.equal(await modal.locator('[name="event_date"]').inputValue(),'2026-11-29');
   assert.equal(await modal.locator('[name="name"]').count(),0);
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   await page.getByRole('button',{name:'Add Previous Bazaar',exact:true}).click();
   await modal.locator('[name="event_date"]').fill('2026-11-22');
   await modal.locator('[name="reported_profit"]').fill('200');
@@ -1237,7 +1388,7 @@ async function testBazaar() {
   await visible(page.getByRole('img',{name:'Current logo'}));
   await visible(page.getByText('Preview unavailable',{exact:true}));
   await page.getByRole('button',{name:'Remove logo'}).click();
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   assert.equal(resources.system_settings[0].logo_path,branding.logo_path);
   for (const [label,column] of [['logo','logo_path'],['original bazaar banner','banner_path'],['original menu poster','menu_path']]) {
     const remove = page.getByRole('button',{name:'Remove ' + label,exact:true});
@@ -1250,7 +1401,7 @@ async function testBazaar() {
   assert.equal(resources.system_settings[0].organization,'KKC Food Bazaar');
   await page.getByRole('button',{name:'Edit settings'}).click();
   assert.equal(await modal.locator('input[type=file]').count(),3);
-  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(modal);
   await noPageOverflow();
   await page.addInitScript(() => {
     Object.defineProperty(Element.prototype,'requestFullscreen',{
@@ -1273,7 +1424,7 @@ async function testBazaar() {
   const confirmation = page.getByRole('dialog',{name:'Logout',exact:true});
   await logout.click();
   await visible(confirmation.getByText('Are you sure you want to logout?',{exact:true}));
-  await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await cancelDialog(confirmation);
   await confirmation.waitFor({state:'hidden'});
   assert.equal(page.url(),app+'/settings');
   assert.equal(calls.filter(({action}) => action === 'sign_out').length,0);
@@ -1424,6 +1575,8 @@ try {
     if (keyboardTest) {
       await testKeyboard();
       console.log(`Passed keyboard layout at ${width}×${height} (${touch ? keyboardTest : 'desktop'}).`);
+    } else if (draftTest) {
+      await testDraftRecovery();
     } else {
       await testBazaar();
       console.log('Passed at ' + width + '×' + height + ': fullscreen, product lists, ordering, inventory, finance, Bazaar History, and settings.');

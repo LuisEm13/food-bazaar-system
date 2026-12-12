@@ -41,6 +41,7 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
   let data = [];
   if (resource === 'profiles') data = [{id:userId,display_name:'Fixture admin',role:'admin',active:true,approval_status:'approved'}];
   if (resource === 'system_settings') data = [{id:true,system_name:'KKC Food Bazaar'}];
+  if (resource === 'bazaar_events') data = [{id:'10000000-0000-4000-8000-000000000001', name:'Fixture bazaar',event_date:'2026-12-13',status:'active',inventory_isolated:true}];
   if (resource === 'sales' && salesMode === 'malformed') data = [{id:'broken-fixture',sale_items:null}];
   if (resource === 'sales' && salesMode === 'unavailable') {
     return route.fulfill({status:400,headers,json:{message:'Fixture data request failed'}});

@@ -1,3 +1,4 @@
+import { useDraftKey, useDraftRequest, useDraftState } from '../hooks/useDraft';
 import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
@@ -10,7 +11,7 @@ import { listCapital, saveCapital, voidCapital } from '../services/capitalServic
 import { listPreviousBazaars } from '../services/bazaarService';
 import { correctPurchaseCost, listExpenses, saveExpense, voidExpense, voidPurchaseExpense } from '../services/expenseService';
 import { allocateBudget, depositNetProfit, profitDepositStatus } from '../services/fundsService';
-import { listMovements, listPurchaseBatches } from '../services/inventoryService';
+import { listMovementProducts, listPurchaseBatches } from '../services/inventoryService';
 import { listCategories } from '../services/productService';
 import { reportProducts } from '../services/reportService';
 import { listRecorders } from '../services/salesService';
@@ -35,7 +36,7 @@ const fundingLabels = { ...Object.fromEntries(fundingSources), personal:'Persona
 
 async function loadLedgers() {
   const [capital, expenses, users, categories, batches, previous, movements, products] = await Promise.all([
-    listCapital(), listExpenses(), listRecorders(), listCategories(), listPurchaseBatches(), listPreviousBazaars(),listMovements(),
+    listCapital(), listExpenses(), listRecorders(), listCategories(), listPurchaseBatches(), listPreviousBazaars(),listMovementProducts(),
     reportProducts(),
   ]);
   const linked = new Map(batches.filter((batch) => batch.expense_id).map((batch) => [batch.expense_id,batch]));
@@ -57,19 +58,20 @@ async function loadLedgers() {
 
 function EntryForm({ record, ledger, events, previous, active, categories, onClose, onSave }) {
   useLanguage();
+  const key = useDraftKey(ledger,record?.id,record?.event_id);
   const expense = ledger === 'expenses';
-  const [kind,setKind] = useState(record?.kind || 'initial');
-  const [funding,setFunding] = useState(record?.funding_source === 'personal' ? 'personal' : 'bazaar');
+  const [kind,setKind] = useDraftState('entry-kind',record?.kind || 'initial',{key});
+  const [funding,setFunding] = useDraftState('entry-funding',record?.funding_source === 'personal' ? 'personal' : 'bazaar',{key});
   const personal = expense && funding === 'personal';
-  const [source,setSource] = useState(record?.source_previous_id ? 'previous:' + record.source_previous_id : record?.source_event_id || '');
+  const [source,setSource] = useDraftState('entry-source',record?.source_previous_id ? 'previous:' + record.source_previous_id : record?.source_event_id || '',{key});
   const transfer = !expense && kind === 'transfer';
   const label = expense ? 'Expense name' : transfer ? 'Transfer label' : kind === 'return' ? 'Returned to' : 'Contributor';
-  return <FormDialog title={(record ? t("Edit ") : t("Add ")) + (expense ? t("Expense") : t("Capital"))} onClose={onClose} onSubmit={onSave}>
-    {!expense && <Select label={t("Transaction type")} name="kind" translateOptions options={capitalTypes} value={kind} onChange={(event) => setKind(event.target.value)} />}
+  return <FormDialog draftKey={key} revision={record?.updated_at} title={(record ? t("Edit ") : t("Add ")) + (expense ? t("Expense") : t("Capital"))} onClose={onClose} onSubmit={onSave}>
+    {!expense && <Select label={t("Transaction type")} data-draft-managed name="kind" translateOptions options={capitalTypes} value={kind} onChange={(event) => setKind(event.target.value)} />}
     <Field label={label}><input name="name" defaultValue={record?.title} maxLength={160} required /></Field>
     {expense && <>
       <Select label={t("Expense category")} name="category" required empty={t("Choose category")} defaultValue={record?.category_id || ''} options={categories.filter((item) => item.id === record?.category_id || (item.active && item.name.trim().toLowerCase() !== 'inventory purchases')).map((item) => [item.id,item.name])} />
-      <Select label={t("Funding source")} name="funding" options={[[ 'bazaar',t("Bazaar Funds") ],['personal',t("Personal Advance / Abono")]]} value={funding} onChange={(event) => setFunding(event.target.value)} />
+      <Select label={t("Funding source")} data-draft-managed name="funding" options={[[ 'bazaar',t("Bazaar Funds") ],['personal',t("Personal Advance / Abono")]]} value={funding} onChange={(event) => setFunding(event.target.value)} />
       {!personal && <Select label={t("Bazaar funds used")} name="bazaar_funding" translateOptions options={fundingSources} defaultValue={record?.funding_source === 'sales' ? 'sales' : 'capital'} />}
     </>}
     <Field label={personal ? t("Total amount advanced (₱)") : t("Amount (₱)")}><input name="amount" type="number" min="0.01" max="999999999999.99" step="0.01" defaultValue={record?.amount} required /></Field>
@@ -97,9 +99,10 @@ function EntryForm({ record, ledger, events, previous, active, categories, onClo
 
 function AddFundsForm({ event, onClose, onSave }) {
   useLanguage();
-  const [requestId] = useState(() => crypto.randomUUID());
-  return <FormDialog title={t("Add Funds")} submit={t("Add funds")} onClose={onClose} onSubmit={async (form) => {
-    await allocateBudget(requestId,event.id,form.get('amount'),form.get('method'),form.get('reason'));
+  const key = useDraftKey('add-funds','',event.id);
+  const requestId = useDraftRequest(key);
+  return <FormDialog draftKey={key} title={t("Add Funds")} submit={t("Add funds")} onClose={onClose} onSubmit={async (form) => {
+    await allocateBudget(requestId(),event.id,form.get('amount'),form.get('method'),form.get('reason'));
     onSave();
   }}>
     <p className="muted full">{event.name} · {t('Allocate extra budget from general funds.')}</p>
@@ -275,7 +278,7 @@ export default function FinanceLedger() {
         </div>
         <DataTable rows={visible} rowKey={(row) => row.ledger + row.id} columns={columns} empty={t("No matching financial records")} /></>}
         {current?.mode === 'edit' && <EntryForm key={selected?.id || (current.ledger + ':' + (entryBazaar?.id ?? 'general'))} record={selected} ledger={current.ledger} events={events} previous={data.previous} active={entryBazaar} categories={data.categories} onClose={close} onSave={saveEntry} />}
-        {current?.mode === 'funding' && selected?.batch && <FormDialog title={t("Edit Inventory Funding")} onClose={close} onSubmit={async (form) => {
+        {current?.mode === 'funding' && selected?.batch && <FormDialog draft="inventory-funding" record={selected.id} revision={selected.updated_at} title={t("Edit Inventory Funding")} onClose={close} onSubmit={async (form) => {
           await save('expenses',{ funding_source:form.get('funding') },selected.id);
           saved('Funding source updated.');
         }}><Select label={t("Funding source")} name="funding" translateOptions options={fundingSources} defaultValue={selected.funding_source || ''} empty={t("Choose funding source")} required /></FormDialog>}
@@ -296,7 +299,7 @@ export default function FinanceLedger() {
             {!closed(selected) && !selected.hasAdjustments && !(selected.batch && selected.funding_source === 'personal') && <button className="button secondary" onClick={() => setDialog({ ...current, mode:selected.batch ? 'funding' : 'edit' })}>{selected.batch ? t("Edit funding") : t("Edit")}</button>}
           </div>}
         </Dialog>}
-        {current?.mode === 'correct-cost' && selected?.batch && <FormDialog title={t("Correct Purchase Cost")} submit={t("Record correction")} onClose={close} onSubmit={async (form) => {
+        {current?.mode === 'correct-cost' && selected?.batch && <FormDialog draft="purchase-cost" record={selected.id} title={t("Correct Purchase Cost")} submit={t("Record correction")} onClose={close} onSubmit={async (form) => {
           const adjustment = await correctPurchaseCost(current.requestId,selected.id,form.get('total'),form.get('date'),form.get('reason'));
           saved(adjustment ? 'Purchase cost correction recorded.' : 'The purchase cost is already correct.');
         }}>

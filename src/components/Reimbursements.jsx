@@ -1,3 +1,4 @@
+import { useDraftKey, useDraftRequest, useDraftState } from '../hooks/useDraft';
 import { translate as t, translateError, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { Coins, HandCoins, Landmark, PieChart, Users, Wallet } from 'lucide-react';
@@ -55,11 +56,12 @@ async function loadProductProfits(agreementEvents, performanceEvents) {
 
 function PayForm({ payable, event, onClose, onSaved }) {
   useLanguage();
-  const [requestId] = useState(() => crypto.randomUUID());
-  const [allocation,setAllocation] = useState('combined');
-  const [method,setMethod] = useState('Cash');
-  const [source,setSource] = useState('general');
-  const [entered,setEntered] = useState(null);
+  const key = useDraftKey('reimbursement',payable.id,payable.event_id);
+  const requestId = useDraftRequest(key);
+  const [allocation,setAllocation] = useDraftState('allocation','combined',{key});
+  const [method,setMethod] = useDraftState('method','Cash',{key});
+  const [source,setSource] = useDraftState('source','general',{key});
+  const [entered,setEntered] = useDraftState('entered',null,{key});
   const sharing = payable.share_percentage != null;
   const open = ['upcoming','active'].includes(event?.status);
   const loadBudget = useCallback(() => open ? eventBudget(payable.event_id) : null,[open,payable.event_id]);
@@ -69,9 +71,9 @@ function PayForm({ payable, event, onClose, onSaved }) {
   const maximum = allocation === 'share' ? payable.profit_share_remaining : allocation === 'advance' ? payable.advance_remaining : payable.remaining;
   const currentAmount = entered ?? maximum;
   const balance = funds.data?.[method.toLowerCase()];
-  return <FormDialog title={t("Record Reimbursement")} submit={t("Record payment")} onClose={onClose} onSubmit={async (form) => {
+  return <FormDialog draftKey={key} title={t("Record Reimbursement")} submit={t("Record payment")} onClose={onClose} onSubmit={async (form) => {
     await recordReimbursement({
-      p_id:requestId, p_expense:payable.id, p_amount:form.get('amount'), p_method:form.get('method'),
+      p_id:requestId(), p_expense:payable.id, p_amount:form.get('amount'), p_method:form.get('method'),
       p_date:form.get('date'), p_reference:form.get('reference'), p_notes:form.get('notes'),
       p_allocation:sharing ? allocation : undefined,p_source:source,
     });

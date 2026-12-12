@@ -215,12 +215,18 @@ try {
   assert.equal(viewer.joins.length,beforeNavigation,'Route changes should keep the existing channel');
 
   await viewer.page.getByRole('link',{name:'New Order',exact:true}).first().click();
+  assert.equal(await viewer.page.getByRole('combobox',{name:'Customer name',exact:true}).inputValue(),'Second buyer');
+  await viewer.page.getByRole('button',{name:'Clear cart',exact:true}).click();
   await viewer.page.getByRole('button',{name:'Add Squid Ball'}).click();
   await viewer.page.getByRole('combobox',{name:'Customer name',exact:true}).fill('Price test buyer');
   await viewer.page.getByRole('button',{name:'Unpaid',exact:true}).click();
   await cashier.page.getByRole('button',{name:'Start another order',exact:true}).click();
   await cashier.page.getByRole('link',{name:'Products & Inventory',exact:true}).click();
-  await cashier.page.getByRole('button',{name:'Adjust Selling Price',exact:true}).click();
+  const inventoryAction = async (name) => {
+    await cashier.page.getByRole('button',{name:'Actions for Squid Ball',exact:true}).click();
+    await cashier.page.locator('.row-action-menu:popover-open').getByRole('button',{name,exact:true}).click();
+  };
+  await inventoryAction('Adjust Selling Price');
   const priceDialog = cashier.page.getByRole('dialog',{name:'Adjust Selling Price',exact:true});
   await priceDialog.getByLabel('New Selling Price').fill('10');
   await priceDialog.getByText('The new selling price is below the current cost.').waitFor();
@@ -257,7 +263,7 @@ try {
   await viewer.page.getByRole('combobox',{name:'Customer name'}).fill('Bundle buyer');
   await viewer.page.getByRole('button',{name:'Unpaid',exact:true}).click();
   assert.equal(await viewer.page.locator('.cart-total strong').textContent(),'₱75.00');
-  await cashier.page.getByRole('button',{name:'Adjust Selling Price',exact:true}).click();
+  await inventoryAction('Adjust Selling Price');
   await priceDialog.getByRole('checkbox',{name:'Enable bundle pricing'}).check();
   await priceDialog.getByLabel('Quantity per bundle').fill('2');
   await priceDialog.getByLabel('Bundle price (₱)').fill('40');
@@ -305,7 +311,7 @@ try {
   await bundleEstimate.filter({hasText:'-₱182.00'}).waitFor();
   assert.equal(await bundleEstimate.getAttribute('class'),'stat-value-negative');
   const timeOrigin = await viewer.page.evaluate(() => performance.timeOrigin);
-  await cashier.page.getByRole('row').filter({hasText:'Squid Ball'}).getByRole('button',{name:'Add stock',exact:true}).click();
+  await inventoryAction('Add stock');
   const restock = cashier.page.getByRole('dialog',{name:'Add stock',exact:true});
   await restock.getByLabel('Pieces to add',{exact:true}).fill('5');
   await restock.getByRole('checkbox',{name:'This is the actual cost I paid.'}).check();

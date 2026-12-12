@@ -1,3 +1,4 @@
+import { useDraftKey, useDraftRequest, useDraftState } from '../hooks/useDraft';
 import { translate as t, useLanguage } from '../localization/language';
 import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
@@ -34,16 +35,18 @@ function paymentPreview(targets, paidAmount) {
 
 function BalanceForm({ row, customers, onClose, onSave }) {
   useLanguage();
+  const draftKey = useDraftKey('previous-balance',row?.id);
   const previous = useData(listPreviousBazaars);
   const [id] = useState(() => row?.id ?? crypto.randomUUID());
-  const [customer, setCustomer] = useState(() => customers.find((person) => person.id === row?.customer_id));
-  const [name, setName] = useState('');
-  const [customerMode, setCustomerMode] = useState('existing');
-  const [previousId, setPreviousId] = useState(row?.previous_bazaar_id ?? '');
-  const [detailed, setDetailed] = useState(row?.original_amount != null);
-  const [original, setOriginal] = useState(row?.original_amount ?? '');
-  const [previouslyPaid, setPreviouslyPaid] = useState(row?.previously_paid ?? '0');
-  const [opening, setOpening] = useState(row?.opening_balance ?? '');
+  const [customerId, setCustomerId] = useDraftState('customer-id',row?.customer_id ?? null,{key:draftKey});
+  const customer = customers.find((person) => person.id === customerId);
+  const [name, setName] = useDraftState('name','',{key:draftKey});
+  const [customerMode, setCustomerMode] = useDraftState('customer-mode','existing',{key:draftKey});
+  const [previousId, setPreviousId] = useDraftState('bazaar',row?.previous_bazaar_id ?? '',{key:draftKey});
+  const [detailed, setDetailed] = useDraftState('detailed',row?.original_amount != null,{key:draftKey});
+  const [original, setOriginal] = useDraftState('original',row?.original_amount ?? '',{key:draftKey});
+  const [previouslyPaid, setPreviouslyPaid] = useDraftState('previously-paid',row?.previously_paid ?? '0',{key:draftKey});
+  const [opening, setOpening] = useDraftState('opening',row?.opening_balance ?? '',{key:draftKey});
   const calculated = amount(cents(original) - cents(previouslyPaid));
 
   async function submit(form) {
@@ -61,14 +64,14 @@ function BalanceForm({ row, customers, onClose, onSave }) {
     onSave(row ? 'Previous balance updated.' : 'Previous balance saved.');
   }
 
-  return <FormDialog title={row ? t("Edit Previous Balance") : t("Add Previous Balance")} onClose={onClose}
+  return <FormDialog draftKey={draftKey} revision={row?.updated_at} title={row ? t("Edit Previous Balance") : t("Add Previous Balance")} onClose={onClose}
     onSubmit={submit} submit={row ? t("Confirm Correction") : t("Save Previous Balance")}>
     {row ? <p className="notice full">{customer?.name} · {money(row.collected)}{t(" collected since entry")}</p> : <>
       <Select label={t("Customer record")} value={customerMode} options={[[ 'existing',t("Existing customer") ],['new',t("Create new customer")]]}
-        onChange={(event) => { setCustomerMode(event.target.value); setCustomer(undefined); setName(''); }} />
+        onChange={(event) => { setCustomerMode(event.target.value); setCustomerId(null); setName(''); }} />
       {customerMode === 'new' ? <Field label={t("New customer name")}><input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></Field> :
-        <CustomerName customers={customers} value={name} onType={(value) => { setName(value); setCustomer(undefined); }}
-          onSelect={(person) => { setCustomer(person); setName(person.name); }} />}
+        <CustomerName customers={customers} value={name} onType={(value) => { setName(value); setCustomerId(null); }}
+          onSelect={(person) => { setCustomerId(person.id); setName(person.name); }} />}
     </>}
     <div className="full">
       <Load query={previous}>{(bazaars) => <>
@@ -94,11 +97,12 @@ function BalanceForm({ row, customers, onClose, onSave }) {
 
 function PreviousPayment({ row, balances, name, onClose, onSave }) {
   useLanguage();
-  const [request] = useState(() => crypto.randomUUID());
+  const paymentDraft = useDraftKey('previous-balance-payment',row.id);
+  const request = useDraftRequest(paymentDraft);
   const [initialTime] = useState(() => localTime());
-  const [paidAt, setPaidAt] = useState(initialTime);
-  const [paidAmount, setPaidAmount] = useState(row.balance);
-  const [mode, setMode] = useState('single');
+  const [paidAt, setPaidAt] = useDraftState('paid-at',initialTime,{key:paymentDraft});
+  const [paidAmount, setPaidAmount] = useDraftState('payment-amount',row.balance,{key:paymentDraft});
+  const [mode, setMode] = useDraftState('payment-mode','single',{key:paymentDraft});
   const oldest = mode === 'oldest';
   const eligible = balances.filter((entry) => entry.customer_id === row.customer_id && !entry.voided_at && Number(entry.balance) > 0
     && entry.bazaar_date <= paidAt.slice(0,10));
@@ -109,13 +113,13 @@ function PreviousPayment({ row, balances, name, onClose, onSave }) {
 
   async function submit(form) {
     if (!preview.length || Number(paidAmount) > limit) throw new Error('Enter a payment within the outstanding balance and review the allocation.');
-    await recordPreviousPayment({ p_request:request, p_balance:row.id, p_amount:paidAmount, p_method:form.get('method'),
+    await recordPreviousPayment({ p_request:request(), p_balance:row.id, p_amount:paidAmount, p_method:form.get('method'),
       p_reference:form.get('reference'), p_paid_at:paidAt === initialTime ? null : fromLocal(paidAt),
       p_oldest:oldest, p_expected:preview.map(({ id, amount }) => ({ id, amount })) });
     onSave('Previous balance payment recorded.');
   }
 
-  return <FormDialog title={t("Record Previous Balance Payment")} onClose={onClose} onSubmit={submit} submit={t("Confirm Payment")}>
+  return <FormDialog draftKey={paymentDraft} title={t("Record Previous Balance Payment")} onClose={onClose} onSubmit={submit} submit={t("Confirm Payment")}>
     <p className="notice full">{name}{t(" · Eligible outstanding balance ")}{money(limit)}</p>
     <Select label={t("Apply payment to")} value={mode} onChange={(event) => setMode(event.target.value)}
       options={[[ 'single',t("Selected previous balance") ],['oldest',t("Oldest imported balances first")]]} />

@@ -434,6 +434,46 @@ try {
   await testQuickRestock(db,admin,unverified);
   await testCustomerDebtPayments(db,admin);
   await testBulkCustomers(db,admin,unverified,orderCustomer);
+  await db.exec('reset role');
+  const directoryEvent = (await one("select id from public.bazaar_events where status='active'"))?.id ?? null;
+  await query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  await db.exec('set role authenticated');
+  const [{ directory:{ rows:directory } }] = await query('select public.bazaar_customer_directory($1) as directory',[directoryEvent]);
+  const customers = await query('select id,archived from public.customers');
+  const orders = await query('select id,customer_id,event_id,total,balance,voided_at from public.sales');
+  const payments = await query('select sale_id,amount from public.payments');
+  const imports = await query('select customer_id,balance,voided_at from public.bazaar_previous_receivables');
+  const collections = await query('select customer_id,amount from public.bazaar_previous_collections');
+  const cents = (records,field) => records.reduce((total,record) => total+Math.round(Number(record[field])*100),0);
+  assert.equal(directory.length,customers.length);
+  for (const customer of customers) {
+    const summary = directory.find(({id}) => id === customer.id);
+    const allOrders = orders.filter(({customer_id}) => customer_id === customer.id);
+    const valid = allOrders.filter(({voided_at}) => !voided_at);
+    const activeOrders = valid.filter(({event_id}) => directoryEvent != null && event_id === directoryEvent);
+    const oldBalance = cents(imports.filter(({customer_id,voided_at}) => customer_id === customer.id && !voided_at),'balance');
+    const collected = cents(payments.filter(({sale_id}) => allOrders.some(({id}) => id===sale_id)),'amount') +
+      cents(collections.filter(({customer_id}) => customer_id === customer.id),'amount');
+    assert.equal(summary.archived,customer.archived);
+    assert.equal(summary.count,valid.length);
+    assert.equal(Math.round(summary.total*100),cents(valid,'total'));
+    assert.equal(Math.round(summary.currentOutstanding*100),cents(activeOrders,'balance'));
+    assert.equal(Math.round(summary.balance*100),cents(valid,'balance')+oldBalance);
+    assert.equal(Math.round(summary.paid*100),collected);
+  }
+  const agreements = await query('select expense_id,event_id,finalized_at from public.bazaar_product_profit_shares where cancelled_at is null');
+  const expectedPending = [...new Set(agreements.filter(({finalized_at}) => !finalized_at).map(({event_id}) => event_id))].sort();
+  const payables = await query('select id,profit_share from public.bazaar_reimbursement_payables where share_percentage>0');
+  const { totals } = await one('select public.bazaar_profit_share_totals() as totals');
+  const settled = payables.filter(({id}) => agreements.some(({expense_id,event_id}) => expense_id===id && !expectedPending.includes(event_id)));
+  assert.deepEqual(totals.pending_events,expectedPending);
+  assert.equal(Math.round(totals.finalized_total*100),cents(settled,'profit_share'));
+  await db.exec('reset role');
+  await db.exec('set role anon');
+  await assert.rejects(query('select public.bazaar_customer_directory($1)',[directoryEvent]),/permission denied/);
+  await assert.rejects(query('select public.bazaar_profit_share_totals()'),/permission denied/);
+  await db.exec('reset role');
+  console.log('Passed: customer directory totals, archived balances, refunds and receipts, event attribution, and anonymous access denial.');
   console.log('Passed: schema replay, legacy reconciliation, funds, date uniqueness, configuration copying, stock and checkout, settlement, transfers, cost correction, test bazaar deletion, previous profit posting, and permissions.');
 } catch (error) {
   console.error(error.message);

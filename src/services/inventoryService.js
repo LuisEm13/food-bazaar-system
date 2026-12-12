@@ -5,8 +5,15 @@ export const purchaseFundingLabel = (batch) => batch.expense ? fundingLabels[bat
 
 export const listMovements = (options) => rows('inventory_movements', 'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text','created_at',options);
 export const adjustStock = (values) => rpc('adjust_bazaar_stock_once', values);
-export const listPurchaseBatches = ({ funding = false } = {}) => rows('inventory_purchase_batches',
-  funding ? '*,expense:expenses(funding_source,method,event_id,voided_at,advance_contributor,advance_notes)' : '*');
+export const listMovementProducts = () => rows('inventory_movements','id,product_id:product_id::text');
+const batchCosts = 'id,movement_id,expense_id,purchase_cost,production_cost,ingredients';
+export function listPurchaseBatches({ funding = false, event, signal } = {}) {
+  const fields = funding ? batchCosts + ',created_at,unit,packs,units_per_pack,units_per_serving,servings,selling_price,cup_size_oz,prior_loose_pieces,reversal_movement_id,expense:expenses(funding_source,method,event_id,voided_at,advance_contributor,advance_notes)' : batchCosts;
+  const scoped = event !== undefined;
+  return rows('inventory_purchase_batches',scoped ? fields+',movement:inventory_movements!inventory_purchase_batches_movement_id_fkey!inner(event_id)' : fields,'created_at',{
+    signal,filter:scoped ? (query) => event === null ? query.is('movement.event_id',null) : query.eq('movement.event_id',event) : undefined,
+  });
+}
 export const receivePurchase = (requestId, productId, batch) => rpc('receive_bazaar_purchase', {
   p_id:requestId, p_product:productId, p_batch:batch,
 });

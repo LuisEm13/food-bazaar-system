@@ -4,6 +4,8 @@ import { AlertCircle, CalendarDays, Search } from 'lucide-react';
 import { Dialog } from './ConfirmDialog';
 import LoadingSpinner from './LoadingSpinner';
 import { useBazaar } from '../hooks/useBazaar';
+import { clearDraft, DraftContext, hadDraftUpload, hasDraft, readDraft, useDraftKey, writeDraft } from '../hooks/useDraft';
+import { useDraftFields } from '../hooks/useDraftFields';
 
 export function Header({ title, subtitle, children }) {
   return <div className="page-heading"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{children && <div className="actions">{children}</div>}</div>;
@@ -65,24 +67,58 @@ export function ActiveNotice({ event }) {
   useLanguage();
   return <div className="notice"><CalendarDays size={19} />{event ? <span>{t("Active bazaar ")}<strong>{event.name}</strong></span> : t("No active bazaar. An administrator can start one in Bazaar History.")}</div>;
 }
-export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingLabel = 'Saving…', children, wide, formClassName, danger = false, showCancel = true }) {
+export function FormDialog({ title, onClose, onSubmit, submit = 'Save', pendingLabel = 'Saving…', children, wide, formClassName, danger = false, showCancel = true,
+  draft, draftKey, record, eventId, revision, sessionFields, protectRevision = false }) {
   useLanguage();
+  const localDraftKey = useDraftKey(draft,record,eventId);
+  const key = draftKey ?? localDraftKey;
+  const fields = useDraftFields(key,sessionFields);
+  const [restored, setRestored] = useState(() => hasDraft(key));
+  const [closing, setClosing] = useState(false);
+  const [recordRevision,setRecordRevision] = useState(() => readDraft(key,'$revision') ?? revision);
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function handleSubmit(event) {
     event.preventDefault();
     if (lock.current) return;
+    if (protectRevision && recordRevision != null && recordRevision !== revision) {
+      setError('This record changed while you were editing. Review the latest information before saving.');
+      return;
+    }
     lock.current = true;
     setBusy(true);
     setError('');
-    try { await onSubmit(new FormData(event.currentTarget)); }
+    try {
+      const saved = await onSubmit(new FormData(event.currentTarget));
+      if (saved !== false) clearDraft(key);
+    }
     catch (problem) { setError(problem.message); }
     finally { lock.current = false; setBusy(false); }
   }
-  return <Dialog title={title} onClose={onClose} wide={wide} busy={busy}>
-    <form className={formClassName} onSubmit={handleSubmit} autoComplete="off"><div className="form-grid">{children}</div>{error && <p className="notice error" role="alert">{translateError(error)}</p>}
-      <div className="form-actions">{showCancel && <button type="button" className="button secondary" onClick={onClose} disabled={busy}>{t("Cancel")}</button>}<button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{t(busy ? pendingLabel : submit)}</button></div>
+  function close() {
+    if (hasDraft(key)) setClosing(true);
+    else onClose();
+  }
+  function captureRevision() {
+    if (recordRevision != null && readDraft(key,'$revision') === undefined) writeDraft(key,'$revision',recordRevision);
+  }
+  const changed = recordRevision != null && recordRevision !== revision;
+  return <Dialog title={title} onClose={close} wide={wide} busy={busy}>
+    <form {...fields} className={formClassName} onSubmit={handleSubmit} onChangeCapture={captureRevision} autoComplete="off">
+      {restored && !closing && <div className="notice draft-notice" role="status"><span>{t('Your unsaved draft has been restored.')}{hadDraftUpload(key) && t(' Select any upload files again before saving.')}</span>
+        <button type="button" className="text-button" onClick={() => setRestored(false)}>{t('Continue Editing')}</button>
+        <button type="button" className="text-button" onClick={() => { clearDraft(key); onClose(); }}>{t('Discard Draft')}</button></div>}
+      {changed && <div className="notice draft-notice" role="status">{t('This record changed while you were editing. Review the latest information before saving.')}
+        {protectRevision && <button type="button" className="text-button" onClick={() => {
+          setRecordRevision(revision); writeDraft(key,'$revision',revision); setError('');
+        }}>{t('Confirm latest version')}</button>}</div>}
+      <div className="form-grid"><DraftContext.Provider value={key}>{children}</DraftContext.Provider></div>{error && <p className="notice error" role="alert">{translateError(error)}</p>}
+      {closing ? <div className="form-actions"><span>{t('Keep your draft for later?')}</span>
+        <button type="button" className="button secondary" onClick={onClose}>{t('Keep Draft')}</button>
+        <button type="button" className="button secondary" onClick={() => { clearDraft(key); onClose(); }}>{t('Discard Draft')}</button>
+        <button type="button" className="text-button" onClick={() => setClosing(false)}>{t('Continue Editing')}</button>
+      </div> : <div className="form-actions">{showCancel && <button type="button" className="button secondary" onClick={close} disabled={busy}>{t("Cancel")}</button>}<button className={danger ? 'button danger' : 'button primary'} disabled={busy}>{t(busy ? pendingLabel : submit)}</button></div>}
     </form>
   </Dialog>;
 }

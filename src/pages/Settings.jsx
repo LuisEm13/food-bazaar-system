@@ -105,7 +105,8 @@ function Preferences({ type,settings,active,reload }) {
     {type === 'general' && settings.public_balance_checker_enabled != null && <Details entries={[
       ['Public customer balance checker',settings.public_balance_checker_enabled ? 'Enabled' : 'Disabled'],
     ]} />}
-    {edit && <FormDialog title={t(title)} onClose={() => setEdit(false)} onSubmit={submit}>{type === 'general' ? <>
+    {edit && <FormDialog draft="settings" record={type} eventId="general" revision={settings.updated_at}
+      title={t(title)} onClose={() => setEdit(false)} onSubmit={submit}>{type === 'general' ? <>
       <Field label={t("System name")}><input name="system_name" maxLength={120} defaultValue={settings.system_name} required /></Field><Field label={t("Organization")}><input name="organization" maxLength={120} defaultValue={settings.organization} required /></Field>
       <Field label={t("Receipt footer")} full><textarea name="receipt_footer" defaultValue={settings.receipt_footer} maxLength={500} /></Field>
       {settings.public_balance_checker_enabled != null && <div className="full">

@@ -24,7 +24,8 @@ export default function CategoryManager({ kind, onChanged }) {
       { key:'name', label:'Name' }, { key:'active', label:'Status', render:(item) => <Status value={item.active ? 'Active' : 'Archived'} /> },
       { key:'actions', label:'Actions', render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog(item)}>{t("Edit")}</button><button className="text-button" onClick={() => setDialog({ ...item, confirm:true })}>{item.active ? t("Archive") : t("Restore")}</button></div> },
     ]} />}</Load>
-    {dialog && <FormDialog title={dialog.confirm ? (dialog.active ? t("Archive category") : t("Restore category")) : dialog.id ? t("Edit category") : t("Add category")} onClose={close} submit={dialog.confirm ? t("Confirm") : t("Save")} onSubmit={(form) => {
+    {dialog && <FormDialog draft={dialog.confirm ? undefined : 'category'} record={dialog.id ?? kind} eventId="general"
+      title={dialog.confirm ? (dialog.active ? t("Archive category") : t("Restore category")) : dialog.id ? t("Edit category") : t("Add category")} onClose={close} submit={dialog.confirm ? t("Confirm") : t("Save")} onSubmit={(form) => {
       if (dialog.confirm) return store({ active:!dialog.active }, dialog.id);
       const name = String(form.get('name')).trim();
       return store(dialog.id ? { name } : { name, kind }, dialog.id);

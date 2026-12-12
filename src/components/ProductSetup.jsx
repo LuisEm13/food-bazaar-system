@@ -1,3 +1,4 @@
+import { useDraftKey, useDraftRequest, useDraftState } from '../hooks/useDraft';
 import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
@@ -46,9 +47,11 @@ function ConfigurationFields({ value, onChange, compact = false }) {
   </>;
 }
 
-function ProductPicker({ products, defaultIds, categories }) {
+function ProductPicker({ products, defaultIds, categories, sourceKey }) {
   useLanguage();
-  const [selected, setSelected] = useState(() => Object.fromEntries(products.filter((item) => defaultIds.includes(item.id)).map((item) => [item.id,item])));
+  const [draft, setSelected] = useDraftState('lineup:'+sourceKey,() => Object.fromEntries(products.filter((item) => defaultIds.includes(item.id)).map((item) => [item.id,item])));
+  const available = new Set(products.map((item) => item.id));
+  const selected = Object.fromEntries(Object.entries(draft).filter(([id]) => available.has(id)));
   const [search, setSearch] = useState('');
   const visible = products.filter((item) => matches(search,item.product_name));
   const add = (product) => setSelected((current) => ({ ...current, [product.id]:product }));
@@ -96,7 +99,7 @@ function ProductSetup({ events, date, source, onSource, importOnly, sourceEventI
     <fieldset className="full product-setup-options"><legend>{t("Product setup")}</legend>{choices.filter(([key]) => !importOnly || key !== 'empty').map(([key,label]) => <label className="configuration-choice" key={key}><input type="radio" name="setup" value={key} checked={source === key} disabled={key === 'previous' && !prior} onChange={() => onSource(key)} /> {key === 'previous' && sourceEventId ? t("Use products from the selected bazaar") : label}</label>)}
       {!prior && <small className="muted">{previous.loading ? t("Checking completed bazaars…") : previous.error || t("No completed bazaar before this date has a recorded product lineup.")}</small>}
     </fieldset>
-    {source !== 'empty' && (source !== 'previous' || prior) && <Load query={templates}>{() => <Load query={categoryQuery}>{(categories) => <ProductPicker key={source + date + (prior?.event.id ?? '')}
+    {source !== 'empty' && (source !== 'previous' || prior) && <Load query={templates}>{() => <Load query={categoryQuery}>{(categories) => <ProductPicker key={source + date + (prior?.event.id ?? '')} sourceKey={source + date + (prior?.event.id ?? '')}
       products={sourceProducts} defaultIds={source === 'previous' ? priorProducts.map((item) => item.id) : saved.filter((item) => item.is_default).map((item) => item.id)}
       categories={categories.filter((item) => item.kind === 'product')} />}</Load>}</Load>}
   </>;
@@ -110,12 +113,14 @@ function readLineup(form) {
 
 export function CreateBazaarDialog({ events, requestId, sourceEventId, onClose, onSaved }) {
   useLanguage();
-  const [date,setDate] = useState(() => day());
-  const [source,setSource] = useState(sourceEventId ? 'previous' : 'empty');
-  return <FormDialog title={t("Create Bazaar")} submit={t("Create Bazaar")} formClassName="create-bazaar-form" onClose={onClose} onSubmit={async (form) => {
+  const key = useDraftKey('create-bazaar',sourceEventId,'general');
+  const request = useDraftRequest(key,requestId);
+  const [date,setDate] = useDraftState('date',() => day(),{key,persist:true});
+  const [source,setSource] = useDraftState('source',sourceEventId ? 'previous' : 'empty',{key,persist:true});
+  return <FormDialog draftKey={key} title={t("Create Bazaar")} submit={t("Create Bazaar")} formClassName="create-bazaar-form" onClose={onClose} onSubmit={async (form) => {
     if (events.some((event) => event.event_date === date)) throw new Error('A bazaar already exists for this date.');
     if (source !== 'empty' && !form.has('lineup')) throw new Error('Wait for the product options to load.');
-    const id = await createEvent(requestId,date,readLineup(form));
+    const id = await createEvent(request(),date,readLineup(form));
     onSaved(id);
   }}>
     <Field label={t("Bazaar date")} full><input type="date" name="event_date" required value={date} onChange={(event) => { setDate(event.target.value); if (!sourceEventId) setSource('empty'); }} /></Field>
@@ -125,8 +130,9 @@ export function CreateBazaarDialog({ events, requestId, sourceEventId, onClose, 
 
 export function ImportProductsDialog({ event, events, fromPrevious, onClose, onSaved }) {
   useLanguage();
-  const [source,setSource] = useState(fromPrevious ? 'previous' : 'default');
-  return <FormDialog title={event.name + t(" · Import products")} submit={t("Import selected products")} wide onClose={onClose} onSubmit={async (form) => {
+  const key = useDraftKey('import-lineup',String(fromPrevious),event.id);
+  const [source,setSource] = useDraftState('source',fromPrevious ? 'previous' : 'default',{key});
+  return <FormDialog draftKey={key} title={event.name + t(" · Import products")} submit={t("Import selected products")} wide onClose={onClose} onSubmit={async (form) => {
     const lineup = readLineup(form);
     if (!lineup.length) throw new Error('Choose products to import.');
     await importProducts(event.id,lineup);
@@ -143,9 +149,10 @@ async function gallery(eventId) {
 
 function TemplateEditor({ record, categories, duplicate, onClose, onSaved }) {
   useLanguage();
-  const [configuration,setConfiguration] = useState(record?.configuration ?? {});
-  const [price,setPrice] = useState(record?.price ?? '');
-  return <FormDialog title={duplicate ? t("Duplicate template") : record ? t("Edit template") : t("Add product template")} onClose={onClose} formClassName="template-editor-form" onSubmit={async (form) => {
+  const key = useDraftKey(duplicate ? 'duplicate-template' : 'template',record?.id,'general');
+  const [configuration,setConfiguration] = useDraftState('configuration',record?.configuration ?? {},{key});
+  const [price,setPrice] = useDraftState('price',record?.price ?? '',{key});
+  return <FormDialog draftKey={key} revision={record?.updated_at} title={duplicate ? t("Duplicate template") : record ? t("Edit template") : t("Add product template")} onClose={onClose} formClassName="template-editor-form" onSubmit={async (form) => {
     const values = {
       product_name:String(form.get('product_name')).trim(), category_id:form.get('category') || null,
       price:form.get('price'), configuration:{ ...configuration,bundle_prices:readBundlePrices(form) },

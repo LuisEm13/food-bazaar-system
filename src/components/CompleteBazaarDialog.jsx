@@ -1,10 +1,11 @@
 import { translate as t, useLanguage } from '../localization/language';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { completeEvent } from '../services/bazaarService';
 import { eventBudget } from '../services/fundsService';
 import { inventoryValues } from '../services/productService';
 import { financialSummary, reportProducts } from '../services/reportService';
 import { useData } from '../hooks/useData';
+import { useDraftKey, useDraftState } from '../hooks/useDraft';
 import { amount, cents, indexBy, sum } from '../utils/calculations';
 import { money, number } from '../utils/formatCurrency';
 import { Dialog } from './ConfirmDialog';
@@ -24,14 +25,15 @@ export default function CompleteBazaarDialog({ event, events, onClose, onSaved }
     return { summary, budget, shares:sharing.rows, remaining:products.filter((item) => item.event_id === event.id && item.stock > 0).map((item) => ({ ...item, value:byId.get(item.id)?.stock_value })) };
   },[event.id]);
   const query = useData(load,'orders finance inventory catalog');
-  if (!query.data || query.error) return <Dialog title={t("Complete Bazaar")} wide onClose={onClose}><Load query={query}>{() => null}</Load></Dialog>;
-  return <CompletionReview event={event} events={events} data={query.data} onClose={onClose} onSaved={onSaved} />;
+  if (!query.data) return <Dialog title={t("Complete Bazaar")} wide onClose={onClose}><Load query={query}>{() => null}</Load></Dialog>;
+  return <CompletionReview event={event} events={events} data={query.data} refreshError={query.error} onClose={onClose} onSaved={onSaved} />;
 }
 
-function CompletionReview({ event, events, data, onClose, onSaved }) {
+function CompletionReview({ event, events, data, refreshError, onClose, onSaved }) {
   useLanguage();
-  const [actions,setActions] = useState({});
-  const [quantities,setQuantities] = useState({});
+  const key = useDraftKey('complete-bazaar','',event.id);
+  const [actions,setActions] = useDraftState('actions',{},{key});
+  const [quantities,setQuantities] = useDraftState('quantities',{},{key});
   const { summary, budget, remaining } = data;
   const destinations = events.filter((item) => item.inventory_isolated && item.status === 'upcoming' && item.event_date > event.event_date);
   const remainingByProduct = indexBy(remaining);
@@ -59,7 +61,8 @@ function CompletionReview({ event, events, data, onClose, onSaved }) {
     ['Remaining inventory value',event.inventory_isolated ? money(sum(remaining,'value')) : t('Unavailable for this event')],
     ['Outstanding reimbursements',money(summary.outstanding_reimbursements)],['Net profit or loss',summary.profit == null ? t('Incomplete') : money(summary.profit)],
   ];
-  return <FormDialog title={t("Complete Bazaar")} submit={t("Complete Bazaar")} wide onClose={onClose} onSubmit={async (form) => {
+  return <FormDialog draftKey={key} title={t("Complete Bazaar")} submit={t("Complete Bazaar")} wide onClose={onClose} onSubmit={async (form) => {
+    if (refreshError) throw new Error(refreshError);
     const review = Object.fromEntries(remaining.map((item) => [item.id,{
       expected:item.stock, action:actions[item.id] || 'keep', quantity:form.get('quantity-' + item.id),
       reason:form.get('reason-' + item.id), destination:form.get('destination-' + item.id),

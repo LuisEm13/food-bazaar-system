@@ -39,12 +39,14 @@ const fundsRpcs = new Set([
 
 export async function save(table, values, id) {
   const data = await result((id ? supabase.from(table).update(values).eq('id', id) : supabase.from(table).insert(values)).select().single());
+  if (table === 'categories') invalidateSharedRead('categories');
   if (fundsTables.has(table)) window.dispatchEvent(new Event(fundsChanged));
   return data;
 }
 
-export async function rpc(name, args = {}) {
-  const data = await result(supabase.rpc(name,args));
+export async function rpc(name, args = {}, { signal } = {}) {
+  const request = supabase.rpc(name,args);
+  const data = await result(signal ? request.abortSignal(signal) : request);
   if (fundsRpcs.has(name)) window.dispatchEvent(new Event(fundsChanged));
   return data;
 }
@@ -76,11 +78,32 @@ export async function withImages(bucket, files, persist) {
   }
 }
 const signedImages = new Map();
+const sharedReads = new Map();
 
 export function clearSignedImages() {
   signedImages.clear();
+  sharedReads.clear();
 }
 
+export function invalidateSharedRead(key) {
+  sharedReads.delete(key);
+}
+
+export function sharedRead(key, load, ttl = 0) {
+  const cached = sharedReads.get(key);
+  if (cached && cached.expires > Date.now()) return cached.promise;
+  const entry = { expires:Infinity, promise:null };
+  entry.promise = load().then((value) => {
+    entry.expires = Date.now()+ttl;
+    if (!ttl && sharedReads.get(key) === entry) sharedReads.delete(key);
+    return value;
+  },(error) => {
+    if (sharedReads.get(key) === entry) sharedReads.delete(key);
+    throw error;
+  });
+  sharedReads.set(key,entry);
+  return entry.promise;
+}
 export async function signedImage(bucket, path) {
   if (!path) return null;
   const key = `${bucket}/${path}`;

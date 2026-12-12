@@ -148,7 +148,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
   const [open,setOpen] = useState(null);
   const completed = event.status === 'completed';
   const load = useCallback(async () => {
-    const [data,summary,values,opening,budget] = await Promise.all([admin ? reportData() : staffData(),admin ? financialOverview({ event:event.id }) : null,
+    const [data,summary,values,opening,budget] = await Promise.all([admin ? reportData({event:event.id}) : staffData({event:event.id}),admin ? financialOverview({ event:event.id }) : null,
       admin && event.inventory_isolated ? completed ? closingValues(event.id) : inventoryValues() : [],
       admin ? openingFundsForBazaar(event.id) : null,admin ? eventBudget(event.id,true) : null]);
     let cashOnHand = null;
@@ -170,7 +170,7 @@ function EventDetails({ event, admin, events, onClose, onChanged }) {
       filter:(request) => request.eq('event_id',event.id),
     }) : null,[tab,event.id]);
   const historicalPayments=useData(loadHistoricalPayments,tab==='Payment history' ? 'receivables' : '');
-  if (!query.data || query.error) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
+  if (!query.data) return <Dialog title={event.name} onClose={onClose} wide><Load query={query}>{() => null}</Load></Dialog>;
   const tabs = ['Overview','Product lineup','Transactions','Products sold','Payment history','Outstanding balances',...(admin ? ['Product Performance','Inventory movements','Capital contributions','Expenses','Reimbursements'] : [])];
   return <Load query={query}>{(data) => {
     const scoped = scopeData(data,{ event:event.id });

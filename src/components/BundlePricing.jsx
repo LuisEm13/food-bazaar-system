@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDraftState } from '../hooks/useDraft';
 import { Plus, Trash2 } from 'lucide-react';
 import { translate as t } from '../localization/language';
 import { money } from '../utils/formatCurrency';
@@ -8,8 +9,8 @@ import { Field } from './Ui';
 const newBundle = (values = {}) => ({ id:crypto.randomUUID(), quantity:'', price:'', ...values });
 
 export function BundlePricingFields({ rules = [], regular, unitCost, stock, priorUnitCost, confirmUnchanged = false, prefix = 'bundle', configurationOnly = false }) {
-  const [enabled, setEnabled] = useState(Boolean(rules.length));
-  const [items, setItems] = useState(() => rules.length ? rules.map(newBundle) : [newBundle()]);
+  const [enabled, setEnabled] = useDraftState(prefix+'-enabled',Boolean(rules.length));
+  const [items, setItems] = useDraftState(prefix+'-items',() => rules.length ? rules.map(newBundle) : [newBundle()]);
   const [confirmed, setConfirmed] = useState(false);
   const numericPrice = Number(regular);
   const regularPrice = regular == null || regular === '' || !Number.isFinite(numericPrice) || numericPrice < 0 || numericPrice > maxBundlePrice ? null : numericPrice;
@@ -27,7 +28,7 @@ export function BundlePricingFields({ rules = [], regular, unitCost, stock, prio
     setConfirmed(false);
   }
   return <fieldset className={enabled ? 'full bundle-editor' : 'full bundle-editor bundle-editor-closed'}>
-    <label className="configuration-choice"><input type="checkbox" name={`${prefix}_enabled`} checked={enabled} onChange={(event) => {
+    <label className="configuration-choice"><input type="checkbox" data-draft-managed name={`${prefix}_enabled`} checked={enabled} onChange={(event) => {
       setEnabled(event.target.checked); setConfirmed(false);
     }} />{t('Enable bundle pricing')}</label>
     {enabled && <>
@@ -39,9 +40,9 @@ export function BundlePricingFields({ rules = [], regular, unitCost, stock, prio
         const bundleCost = unitCost == null ? null : unitCost * quantity;
         const savings = regularPrice == null ? null : regularPrice * quantity - price;
         return <div className="bundle-editor-row" key={item.id}>
-          <Field label={t('Quantity per bundle')}><input type="number" name={`${prefix}_quantity`} min="2" max={maxBundleQuantity} step="1" required
+          <Field label={t('Quantity per bundle')}><input type="number" data-draft-managed name={`${prefix}_quantity`} min="2" max={maxBundleQuantity} step="1" required
             value={item.quantity} onChange={(event) => edit(item.id,'quantity',event.target.value)} /></Field>
-          <Field label={t('Bundle price (₱)')}><input type="number" name={`${prefix}_price`} min="0.01" max={maxBundlePrice} step="0.01" required
+          <Field label={t('Bundle price (₱)')}><input type="number" data-draft-managed name={`${prefix}_price`} min="0.01" max={maxBundlePrice} step="0.01" required
             value={item.price} onChange={(event) => edit(item.id,'price',event.target.value)} /></Field>
           <button className="icon-button bundle-remove" type="button" aria-label={t('Remove bundle {number}',{ number:index+1 })} onClick={() => {
             if (items.length === 1) { setEnabled(false); setItems([newBundle()]); }

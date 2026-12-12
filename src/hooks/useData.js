@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRealtimeRefresh } from './useRealtime';
 
-const initial = { loader: null, data: null, error: '', loading: true };
-export function useData(loader, domains, { abortable = false } = {}) {
+const initial = { scope:null, loader:null, data:null, error:'', loading:true };
+export function useData(loader, domains, { abortable = false, scope = loader } = {}) {
   const [state, setState] = useState(initial);
   const request = useRef(null);
   const reload = useCallback(() => request.current?.(),[]);
@@ -14,12 +14,12 @@ export function useData(loader, domains, { abortable = false } = {}) {
     const run = async () => {
       if (!live) return;
       pending = false;
-      setState((old) => ({ loader, data: old.loader === loader ? old.data : null, error: '', loading: true }));
+      setState((old) => ({ scope, loader, data:old.scope === scope ? old.data : null, error:'', loading:true }));
       try {
         const data = await (controller ? loader(controller.signal) : loader());
-        if (live) setState({ loader, data, error: '', loading: false });
+        if (live) setState({ scope, loader, data, error:'', loading:false });
       } catch (error) {
-        if (live) setState((old) => ({ ...old, loader, error: error.message, loading: false }));
+        if (live) setState((old) => ({ ...old, scope, error:error.message, loading:false }));
       } finally {
         running = false;
         if (live && pending) refresh();
@@ -33,8 +33,10 @@ export function useData(loader, domains, { abortable = false } = {}) {
     request.current = refresh;
     refresh();
     return () => { live = false; controller?.abort(); request.current = null; };
-  },[loader,abortable]);
+  },[loader,abortable,scope]);
   useRealtimeRefresh(domains,reload);
-  const { data, error, loading } = state.loader === loader ? state : initial;
-  return { data, error, loading, reload };
+  const current = state.scope === scope ? state : initial;
+  const { data, error } = current;
+  const loading = current.loading || current.loader !== loader;
+  return { data, error, loading, refreshing:loading && data != null, reload };
 }

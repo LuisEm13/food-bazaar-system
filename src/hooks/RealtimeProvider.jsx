@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { RealtimeContext } from './useRealtime';
+import { invalidateSharedRead } from '../services/api';
 
 const memberTopic = 'kkc-bazaar';
 const adminTopic = 'kkc-bazaar-admin';
@@ -27,6 +28,7 @@ export default function RealtimeProvider({ admin, children }) {
     let disposed = false;
     let canConnect = false;
     let refreshTimer;
+    let hiddenAt = null;
 
     function queueRefresh(domains) {
       for (const domain of domains) changed.add(domain);
@@ -36,6 +38,7 @@ export default function RealtimeProvider({ admin, children }) {
         refreshTimer = undefined;
         const batch = new Set(changed);
         changed.clear();
+        if (batch.has('catalog') || batch.has('*')) invalidateSharedRead('categories');
         for (const { domains,reload } of listeners.current.values()) {
           if (batch.has('*') || domains.some((domain) => batch.has(domain))) reload();
         }
@@ -78,7 +81,12 @@ export default function RealtimeProvider({ admin, children }) {
       queueRefresh(['*']);
     }
     function visible() {
-      if (document.visibilityState === 'visible' && navigator.onLine) queueRefresh(['*']);
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (navigator.onLine && (ready.size !== topics.length || (hiddenAt !== null && Date.now()-hiddenAt >= 30000))) queueRefresh(['*']);
+      hiddenAt = null;
     }
     void (cleanups.get(client) ?? Promise.resolve()).then(() => {
       canConnect = true;

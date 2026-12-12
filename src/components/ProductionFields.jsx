@@ -1,5 +1,5 @@
 import { translate as t, useLanguage } from '../localization/language';
-import { useState } from 'react';
+import { useDraftState } from '../hooks/useDraft';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field } from './Ui';
 import PurchaseFunding from './AdvanceFields';
@@ -13,12 +13,12 @@ const amountLimit = '999999999999.99';
 export default function ProductionFields({ drinks, previousBatch, referenceBatch, initialPrice, recorded = false, readOnly = false, events = [], eventId, showEvent, requiresEvent, lockedEvent = false, bundles, existingStock = 0, existingValue, initialCost }) {
   useLanguage();
   const savedIngredients = (previousBatch ?? referenceBatch)?.ingredients;
-  const [ingredients, setIngredients] = useState(() => savedIngredients?.length
+  const [ingredients, setIngredients] = useDraftState('ingredients',() => savedIngredients?.length
     ? savedIngredients.map(({ name, cost }) => ({ ...newIngredient(), name, cost:recorded && previousBatch ? cost ?? '' : '', reference:cost }))
     : [newIngredient()]);
-  const [quantity, setQuantity] = useState(recorded ? previousBatch?.servings ?? '' : '');
-  const [price, setPrice] = useState(initialPrice ?? '');
-  const [additional, setAdditional] = useState(recorded ? previousBatch?.production_cost ?? '' : '0');
+  const [quantity, setQuantity] = useDraftState('yield',recorded ? previousBatch?.servings ?? '' : '');
+  const [price, setPrice] = useDraftState('production-price',initialPrice ?? '');
+  const [additional, setAdditional] = useDraftState('production-extra',recorded ? previousBatch?.production_cost ?? '' : '0');
   const produced = Number(quantity);
   const hasYield = Number.isInteger(produced) && produced > 0;
   const ingredientTotal = ingredients.reduce((sum, item) => sum + cents(item.cost), 0);
@@ -49,18 +49,18 @@ export default function ProductionFields({ drinks, previousBatch, referenceBatch
       <legend>{t("Ingredients & Expenses")}</legend>
       <div className="production-ingredient-row production-ingredient-head" aria-hidden="true"><span>{t("Ingredient name")}</span><span>{t("Cost (₱)")}</span></div>
       {ingredients.map((item, index) => <div className="production-ingredient-row" key={item.id}>
-        <input className="purchase-number" aria-label={t('Ingredient {number} name',{ number:index + 1 })} name="ingredient_name" value={item.name} maxLength={120} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'name', event.target.value)} />
-        <input className="purchase-number" aria-label={t('Ingredient {number} cost',{ number:index + 1 })} name="ingredient_cost" type="number" min="0" max={amountLimit} step="0.01" value={item.cost} placeholder={(!recorded || !previousBatch) && item.reference != null ? 'Ref. ' + money(item.reference) : undefined} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'cost', event.target.value)} />
+        <input className="purchase-number" aria-label={t('Ingredient {number} name',{ number:index + 1 })} data-draft-managed name="ingredient_name" value={item.name} maxLength={120} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'name', event.target.value)} />
+        <input className="purchase-number" aria-label={t('Ingredient {number} cost',{ number:index + 1 })} data-draft-managed name="ingredient_cost" type="number" min="0" max={amountLimit} step="0.01" value={item.cost} placeholder={(!recorded || !previousBatch) && item.reference != null ? 'Ref. ' + money(item.reference) : undefined} readOnly={recorded} required={!recorded} onChange={(event) => changeIngredient(item.id, 'cost', event.target.value)} />
         {!recorded && <button className="icon-button production-remove" type="button" aria-label={t('Remove ingredient {number}',{ number:index + 1 })} disabled={ingredients.length === 1} onClick={() => setIngredients((rows) => rows.filter((row) => row.id !== item.id))}><Trash2 size={17} /></button>}
       </div>)}
       {!recorded && <button className="button secondary production-add" type="button" disabled={ingredients.length >= 100} onClick={() => setIngredients((rows) => [...rows, newIngredient()])}><Plus size={17} />{t(" Add Ingredient")}</button>}
     </fieldset>
-    <Field label={drinks ? t("Total cups produced") : t("Total servings produced")}><input className="purchase-number" name="production_quantity" type="number" min="1" max="2147483647" step="1" value={quantity} readOnly={recorded} required={!recorded} onChange={(event) => setQuantity(event.target.value)} /></Field>
+    <Field label={drinks ? t("Total cups produced") : t("Total servings produced")}><input className="purchase-number" data-draft-managed name="production_quantity" type="number" min="1" max="2147483647" step="1" value={quantity} readOnly={recorded} required={!recorded} onChange={(event) => setQuantity(event.target.value)} /></Field>
     {drinks && <Field label={t("Cup size (oz)")}><input className="purchase-number" name="cup_size" type="number" min="0.01" max="999.99" step="0.01" defaultValue={previousBatch?.cup_size_oz ?? ''} readOnly={recorded} required={!recorded} /></Field>}
-    <Field label={bundles ? t('Regular price (₱)') : drinks ? t("Selling price per cup (₱)") : t("Selling price per serving (₱)")}><input className="purchase-number" name="price" type="number" min="0" max={amountLimit} step="0.01" value={price} readOnly={readOnly} required={!readOnly} onChange={(event) => setPrice(event.target.value)} /></Field>
+    <Field label={bundles ? t('Regular price (₱)') : drinks ? t("Selling price per cup (₱)") : t("Selling price per serving (₱)")}><input className="purchase-number" data-draft-managed name="price" type="number" min="0" max={amountLimit} step="0.01" value={price} readOnly={readOnly} required={!readOnly} onChange={(event) => setPrice(event.target.value)} /></Field>
     {bundles && !readOnly && <BundlePricingFields rules={bundles} regular={price} stock={available} unitCost={weightedCost}
       priorUnitCost={initialCost} confirmUnchanged={!recorded && !existingStock} />}
-    <Field label={t("Additional costs (₱)")}><input className="purchase-number" name="production_cost" type="number" min="0" max={amountLimit} step="0.01" value={additional} readOnly={recorded} onChange={(event) => setAdditional(event.target.value)} /></Field>
+    <Field label={t("Additional costs (₱)")}><input className="purchase-number" data-draft-managed name="production_cost" type="number" min="0" max={amountLimit} step="0.01" value={additional} readOnly={recorded} onChange={(event) => setAdditional(event.target.value)} /></Field>
     <section className="full purchase-summary" aria-label={t("Automatic Computation")}>
       <h3>{t("Automatic Computation")}</h3>
       <dl className="purchase-metrics">

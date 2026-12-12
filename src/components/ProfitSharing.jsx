@@ -12,7 +12,7 @@ const cash = (value) => value == null ? t('Unavailable') : money(value);
 
 function Adjustment({ share, onClose, onSaved }) {
   const [id] = useState(() => crypto.randomUUID());
-  return <FormDialog title={t('Adjust finalized profit share')} onClose={onClose} onSubmit={async (form) => {
+  return <FormDialog draft="adjust-profit-share" record={share.expense_id} eventId={share.event_id} title={t('Adjust finalized profit share')} onClose={onClose} onSubmit={async (form) => {
     await adjustProfitShare({ p_id:id,p_expense:share.expense_id,p_reason:form.get('reason') });
     onSaved();
   }}>

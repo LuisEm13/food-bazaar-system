@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { readDraft, useDraftKey, useDraftState, writeDraft } from '../hooks/useDraft';
 import { getLocale, translate as t, useLanguage } from '../localization/language';
 import { receivePurchase, withPersonalAdvance } from '../services/inventoryService';
 import { cents } from '../utils/calculations';
@@ -21,9 +22,11 @@ export default function StockAdditionDialog({ product, batch, requestId, event, 
     || /^(?:1 cups?|\d+(?:\.\d+)? oz cup)$/i.test(product.serving_size?.trim() ?? '');
   const unit = size ? 'pieces' : cupServing ? 'cups' : 'servings';
   const types = pack ? ['pack','pieces'] : [unit];
-  const [type,setType] = useState(types[0]);
-  const [count,setCount] = useState('');
-  const [actual,setActual] = useState('');
+  const key = useDraftKey('restock',product.id,event?.id ?? 'shared');
+  const [savedType,setType] = useDraftState('type',types[0],{key});
+  const type = types.includes(savedType) ? savedType : types[0];
+  const [count,setCount] = useDraftState('count','',{key});
+  const [actual,setActual] = useDraftState('actual-cost','',{key});
   const [confirmedCost,setConfirmedCost] = useState(null);
   const quantity = Number(count);
   const validQuantity = Number.isInteger(quantity) && quantity > 0 && quantity <= maxServingStock && types.includes(type);
@@ -50,12 +53,14 @@ export default function StockAdditionDialog({ product, batch, requestId, event, 
       required={!knownCost} placeholder={suggestion?.toFixed(2)} onChange={(e) => setActual(e.target.value)} />
   </Field>;
 
-  return <FormDialog title={t('Add stock')} submit={t('Record stock')} onClose={onClose} onSubmit={async (form) => {
+  return <FormDialog draftKey={key} revision={product.updated_at} title={t('Add stock')} submit={t('Record stock')} onClose={onClose} onSubmit={async (form) => {
     if (!validQuantity || updated / divisor > BigInt(maxServingStock)) throw new Error('Enter a positive whole quantity within the stock limit.');
     if (total == null || !Number.isFinite(total) || total < 0 || total > costLimit || (actual === '' && suggestion !== confirmedCost)) {
       throw new Error('Confirm the suggested cost or enter the actual cost.');
     }
-    await withPersonalAdvance(form,(advance) => receivePurchase(requestId,product.id,{
+    const operation = readDraft(key,'$request') ?? requestId;
+    writeDraft(key,'$request',operation);
+    await withPersonalAdvance(form,(advance) => receivePurchase(operation,product.id,{
       event:event?.id ?? null, method:form.get('purchase_method') || 'Cash', purchase_date:form.get('purchase_date'),
       purchase_cost:production ? 0 : total, production_cost:production ? total : 0, advance,
       funding_source:form.get('bazaar_funding'),
@@ -64,7 +69,7 @@ export default function StockAdditionDialog({ product, batch, requestId, event, 
     onSaved();
   }}>
     <p className="full"><strong>{product.product_name}</strong>{event && <small className="block muted">{event.name}</small>}</p>
-    {types.length > 1 && <Select label={t('Quantity type')} name="stock_quantity_type" translateOptions options={types.map((key) => [key,labels[key]])}
+    {types.length > 1 && <Select label={t('Quantity type')} data-draft-managed name="stock_quantity_type" translateOptions options={types.map((key) => [key,labels[key]])}
       value={type} onChange={(e) => {setType(e.target.value);setConfirmedCost(null);setActual('');}} />}
     <Field label={t(questions[type])}><input type="number" min="1" max={maxServingStock} step="1" value={count} inputMode="numeric"
       required onChange={(e) => {setCount(e.target.value);setConfirmedCost(null);setActual('');}} /></Field>

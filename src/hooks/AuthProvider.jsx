@@ -4,6 +4,7 @@ import { subscribeToAuth } from '../lib/supabase';
 import { accountStatus, AuthContext } from './useAuth';
 import { profileFor } from '../services/authService';
 import { clearSignedImages } from '../services/api';
+import { clearUserDrafts } from './useDraft';
 
 export default function AuthProvider({ children }) {
   const [sessionState, setSessionState] = useState({ user:null, loading:true, recovery:false, generation:0 });
@@ -11,15 +12,19 @@ export default function AuthProvider({ children }) {
   const refresh = useRef(null);
   const reloadProfile = useCallback(() => refresh.current?.(),[]);
   const cacheUser = useRef(null);
+  const lastProfile = useRef(null);
   const { pathname } = useLocation();
   const monitorProfile = !['/check-balance','/forgot-password','/reset-password'].includes(pathname);
   useEffect(() => subscribeToAuth((event, session) => {
     const userId = session?.user.id ?? null;
     if (cacheUser.current !== userId) {
+      if (cacheUser.current) clearUserDrafts(cacheUser.current);
       cacheUser.current = userId;
       clearSignedImages();
     }
-    setSessionState((old) => ({
+    setSessionState((old) => event === 'TOKEN_REFRESHED' && userId && old.user?.id === userId &&
+      old.user.email_confirmed_at === session.user.email_confirmed_at && old.user.confirmed_at === session.user.confirmed_at &&
+      old.user.email === session.user.email ? old : ({
       user:session?.user ?? null,loading:false,
       recovery:Boolean(session) && (event === 'PASSWORD_RECOVERY' || (old.user?.id === userId && old.recovery)),
       generation:old.generation + (old.user?.id === session?.user.id ? 0 : 1),
@@ -48,6 +53,13 @@ export default function AuthProvider({ children }) {
       const timeout = window.setTimeout(() => request.abort(),10000);
       inFlight = profileFor(id,request.signal).then((profile) => {
         if (disposed) return;
+        const previous = lastProfile.current;
+        if (previous?.id === id && previous.profile?.approval_status === 'approved' && previous.profile.active &&
+          (!profile?.active || profile.approval_status !== 'approved' || previous.profile.role !== profile.role ||
+            previous.profile.is_super_admin !== profile.is_super_admin)) {
+          clearUserDrafts(id);
+        }
+        lastProfile.current = { id,profile };
         delay = profile?.approval_status === 'pending' ? 6000 : 45000;
         setProfileState({generation,profile,error:''});
         return true;
@@ -66,7 +78,8 @@ export default function AuthProvider({ children }) {
     }
     function onWake(event) {
       if (document.hidden || !navigator.onLine) return window.clearTimeout(timer);
-      if (event.type === 'online' || Date.now()-lastChecked > 1500) check();
+      if (event.type === 'online' || Date.now()-lastChecked >= delay) check();
+      else schedule();
     }
     refresh.current = check;
     check();

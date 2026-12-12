@@ -55,9 +55,13 @@ export async function testQuickRestock(db, admin, staff) {
   await remove(unused);
   await remove(unused);
   await remove(shared);
-  assert.equal(await value('select count(*)::int as value from public.products where id::text in ($1,$2)',[unused,shared]),0);
-  assert.equal(await value(`select count(*)::int as value from public.audit_logs where table_name='products' and action='DELETE'
-    and record_id in ($1,$2) and before_values->>'product_name' like 'Unused %'`,[unused,shared]),2);
+  assert.equal(await value('select count(*)::int as value from public.products where id::text in ($1,$2) and deleted_at is not null and not is_active',[unused,shared]),2);
+  const stockedDelete = await add('Stocked deletion test','3 pieces',config);
+  await receive(stockedDelete,'pack',1,100);
+  await remove(stockedDelete);
+  assert.deepEqual(await stock(stockedDelete),[6,2,100]);
+  assert.equal(await value('select deleted_at is not null and not is_active as value from public.products where id::text=$1',[stockedDelete]),true);
+  await add('Stocked deletion test','3 pieces',config);
   await assert.rejects(receive(item,'pack',2,200,{eventId:other}),/different inventory/);
   await assert.rejects(receive(item,'pack',2,200,{pack:18}),/configuration changed/);
   const loose = randomUUID();
@@ -65,7 +69,6 @@ export async function testQuickRestock(db, admin, staff) {
   assert.deepEqual(await stock(),[0,2,10]);
   await reversal(loose);
   assert.deepEqual(await stock(),[0,0,0]);
-  await assert.rejects(remove(item),/stock or linked records/);
   const packRequest = randomUUID();
   await Promise.all([receive(item,'pack',2,200,{request:packRequest}),receive(item,'pack',2,200,{request:packRequest})]);
   assert.deepEqual(await stock(),[13,1,200]);
@@ -134,12 +137,12 @@ export async function testQuickRestock(db, admin, staff) {
   assert.equal(await value('select count(*)::int as value from public.bazaar_reimbursement_payables where id=$1',[expense]),0);
   assert.deepEqual(await stock(),originalStock);
   assert.deepEqual(await recordedItem(),recorded);
-  await assert.rejects(remove(item),/stock or linked records/);
   const performance = (await value('select public.bazaar_product_performance($1) as value',[event])).rows.find((row) => row.id===item);
   assert.equal(performance.units_sold,2);
   assert.equal(performance.prepared,28);
   assert.equal(performance.purchase_cost,424);
-  const review = {[item]:{action:'keep',expected:26},[dessert]:{action:'keep',expected:12},[drink]:{action:'keep',expected:10},confirm_profit_sharing:true};
+  const review = {[item]:{action:'keep',expected:26},[dessert]:{action:'keep',expected:12},[drink]:{action:'keep',expected:10},
+    [stockedDelete]:{action:'keep',expected:6},confirm_profit_sharing:true};
   await rows('select public.complete_date_bazaar($1,$2)',[event,JSON.stringify(review)]);
   const closed = await value('select public.bazaar_financial_summary($1) as value',[event]);
   await assert.rejects(receive(item,'pack',1,100),/active or upcoming/);

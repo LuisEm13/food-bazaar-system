@@ -1501,6 +1501,7 @@ export default {
   "this permanently deletes the sign-in account. sales, payments, and audit history are kept. an anonymized profile is retained only if records still reference it.": "Permanenteng ide-delete ang login account. Mananatili ang benta, bayad, at audit history. Kung kailangan sa mga record, mananatili ang profile na walang pagkakakilanlan.",
   "this permanently deletes this recorded previous bazaar.": "Permanenteng ide-delete ang dating bazaar na ito.",
   "this permanently removes the product.": "Permanenteng ide-delete ang produktong ito.",
+  "this removes the product from the inventory list and ordering. existing records are retained.": "Aalisin ang produkto sa listahan ng stocks at sa pag-order. Mananatili ang mga dati nitong record.",
   "the posted profit will be deducted from available funds.": "Ibabawas sa Natitirang Pondo ang naidagdag na tubo.",
   "this previous bazaar is linked to a capital transfer and cannot be deleted.": "May nakaugnay na capital transfer sa dating bazaar na ito kaya naka-lock ang pag-delete.",
   "this permanently removes this bazaar’s orders, payments, expenses, funds, and inventory. use this for testing only.": "Permanenteng aalisin ang mga order, bayad, gastos, pondo, at stocks ng bazaar na ito. Para lang ito sa testing.",

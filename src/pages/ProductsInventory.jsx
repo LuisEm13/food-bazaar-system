@@ -379,7 +379,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
         {dialog?.mode === 'delete' && selected && admin && !closed && <FormDialog title={t('Delete product?')} submit="Delete" pendingLabel="Deleting…" danger
           onClose={close} onSubmit={async () => { await deleteProduct(selected.id); saved('Product deleted.'); }}>
           <strong className="full">{selected.product_name}</strong>
-          <p className="full">{t('This permanently removes the product.')}</p>
+          <p className="full">{t('This removes the product from the inventory list and ordering. Existing records are retained.')}</p>
         </FormDialog>}
         {dialog?.mode === 'archive' && selected && <FormDialog title={selected.is_active ? t("Archive product") : t("Restore product")} submit={t("Confirm")} onClose={close} onSubmit={async () => { await storeProduct({ ...valuesFor(selected), is_active:!selected.is_active }, selected); saved(selected.is_active ? 'Product archived.' : 'Product restored.'); }}><p className="full">{selected.product_name}{t(" will ")}{selected.is_active ? t("be hidden from the order menu. Stock and historical transactions will be retained.") : t("return to the order menu.")}</p></FormDialog>}
         {dialog?.mode === 'stock' && <FormDialog title={t("Adjust inventory")} onClose={close} onSubmit={async (form) => {

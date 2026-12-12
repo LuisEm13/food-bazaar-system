@@ -25,7 +25,10 @@ export async function readProductRows(fields, options, includeServing = false) {
 }
 
 export async function catalog({ event, signal, pictures } = {}) {
-  const filter = event ? (query) => event.inventory_isolated ? query.eq('event_id',event.id) : query.is('event_id',null) : undefined;
+  const filter = (query) => {
+    const visible = query.is('deleted_at',null);
+    return event ? event.inventory_isolated ? visible.eq('event_id',event.id) : visible.is('event_id',null) : visible;
+  };
   const [{ products, ...capabilities }, categories] = await Promise.all([readProductRows(productFields,{ filter,signal },true), listCategories()]);
   const lineup = await Promise.all(products.map(async (product) => ({
     ...product,

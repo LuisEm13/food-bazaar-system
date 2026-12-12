@@ -92,7 +92,36 @@ export async function testQuickRestock(db, admin, staff) {
   const recorded = await recordedItem();
   const salesFunded = randomUUID();
   await receive(item,'pieces',3,9,{request:salesFunded,funding:'sales'});
-  assert.equal(await value('select funding_source as value from public.expenses where id=(select expense_id from public.inventory_purchase_batches where id=$1)',[salesFunded]),'sales');
+  const expenseId = (batch) => value('select expense_id as value from public.inventory_purchase_batches where id=$1',[batch]);
+  const expense = await expenseId(salesFunded);
+  const funding = () => first('select funding_source,advance_contributor,advance_notes from public.expenses where id=$1',[expense]);
+  const editableValues = async (id) => value(`select jsonb_build_object('product_name',product_name,'price',price,
+    'serving_size',serving_size,'configuration',configuration,'event_id',event_id) as value from public.products where id::text=$1`,[id]);
+  const hotdogValues = await editableValues(item);
+  const saveFunding = (values, product, batch, source, contributor = null, notes = null) => value(
+    'select public.save_bazaar_product_with_purchase_funding($1,$2,$3) as value',
+    [JSON.stringify(values),product,JSON.stringify({batch,source,contributor,notes})]);
+  const threshold = () => value('select low_stock_threshold as value from public.products where id::text=$1',[item]);
+  assert.equal((await funding()).funding_source,'sales');
+  const originalStock = await stock();
+  await as(staff);
+  await assert.rejects(saveFunding(hotdogValues,item,salesFunded,'capital'),/Access denied/);
+  await as(admin);
+  assert.equal((await funding()).funding_source,'sales');
+  await saveFunding({...hotdogValues,low_stock_threshold:7},item,salesFunded,'personal','Funding correction','Paid from personal cash');
+  assert.equal(await threshold(),7);
+  assert.equal(Number(await value('select original_advance as value from public.bazaar_reimbursement_payables where id=$1',[expense])),9);
+  assert.deepEqual(await funding(),{funding_source:'personal',advance_contributor:'Funding correction',advance_notes:'Paid from personal cash'});
+  const protectedBatch = await value(`select b.id as value from public.inventory_purchase_batches b
+    join public.bazaar_product_profit_shares s on s.expense_id=b.expense_id where s.event_id=$1`,[event]);
+  await assert.rejects(saveFunding({...hotdogValues,low_stock_threshold:12},item,protectedBatch,'capital'),/Choose a recorded purchase batch/);
+  assert.equal(await threshold(),7);
+  await assert.rejects(saveFunding(await editableValues(dessert),dessert,protectedBatch,'capital'),/audited correction for this profit-share advance/);
+  await assert.rejects(rows('update public.expenses set amount=10 where id=$1',[expense]),/amounts can only be changed/);
+  await saveFunding(hotdogValues,item,salesFunded,'capital');
+  assert.deepEqual(await funding(),{funding_source:'capital',advance_contributor:null,advance_notes:null});
+  assert.equal(await value('select count(*)::int as value from public.bazaar_reimbursement_payables where id=$1',[expense]),0);
+  assert.deepEqual(await stock(),originalStock);
   assert.deepEqual(await recordedItem(),recorded);
   const performance = (await value('select public.bazaar_product_performance($1) as value',[event])).rows.find((row) => row.id===item);
   assert.equal(performance.units_sold,2);
@@ -102,6 +131,7 @@ export async function testQuickRestock(db, admin, staff) {
   await rows('select public.complete_date_bazaar($1,$2)',[event,JSON.stringify(review)]);
   const closed = await value('select public.bazaar_financial_summary($1) as value',[event]);
   await assert.rejects(receive(item,'pack',1,100),/active or upcoming/);
+  await assert.rejects(saveFunding(hotdogValues,item,salesFunded,'sales'),/bazaar is completed|bazaar is closed/i);
   assert.deepEqual(await value('select public.bazaar_financial_summary($1) as value',[event]),closed);
   await db.exec('reset role');
   console.log('Passed: quick stock intake, loose pieces and reversals, duplicate and concurrent requests, adjustments, recipe and bundles, expenses, advances, sales history, and RLS.');

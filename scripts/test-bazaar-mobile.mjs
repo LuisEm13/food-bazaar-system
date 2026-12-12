@@ -142,6 +142,14 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       body = null;
     } else if (action === 'bazaar_inventory_values') {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
+    } else if (action === 'save_bazaar_product_with_purchase_funding') {
+      const batch = resources.inventory_purchase_batches.find((item) => item.id === input.p_funding.batch);
+      assert.ok(batch?.expense);
+      const {source,contributor,notes} = input.p_funding;
+      Object.assign(batch.expense,{funding_source:source,advance_contributor:contributor,advance_notes:notes});
+      const item = products.find((product) => product.id === input.p_product);
+      Object.assign(item,input.p_values);
+      body = item.id;
     } else if (action === 'receive_bazaar_purchase' && input.p_batch.restock) {
       const item = products.find((product) => product.id === input.p_product && product.event_id === input.p_batch.event);
       assert.ok(item);
@@ -469,8 +477,9 @@ async function testQuickStockForm() {
   products.push(item);
   resources.inventory_movements.push({id:'quick-hotdog-movement',event_id:active,product_id:item.id});
   resources.inventory_purchase_batches.push({id:'quick-hotdog-batch',movement_id:'quick-hotdog-movement',unit:'pieces',
+    expense_id:'quick-hotdog-expense',created_at:'2026-12-06T02:00:00Z',
     packs:2,units_per_pack:20,units_per_serving:1,purchase_cost:200,production_cost:0,servings:40,
-    expense:{method:'Cash',funding_source:'sales'}});
+    expense:{method:'Cash',funding_source:'sales',event_id:active}});
   await page.reload({waitUntil:'domcontentloaded'});
   const row = page.getByRole('row').filter({hasText:'Restock Hotdog'});
   await page.getByRole('button',{name:'Add product',exact:true}).click();
@@ -505,6 +514,37 @@ async function testQuickStockForm() {
   assert.deepEqual(purchases.map((batch) => [batch.event,batch.restock.type,batch.purchase_cost,batch.funding_source]),
     [[active,'pack',200,'sales'],[active,'pieces',55,'capital']]);
   assert.equal(products.filter((product) => product.id === item.id).length,1);
+
+  const openingBatch = resources.inventory_purchase_batches.find((batch) => batch.id === 'quick-hotdog-batch');
+  const movementId = 'later-hotdog-movement';
+  resources.inventory_movements.push({id:movementId,event_id:active,product_id:item.id});
+  const laterBatch = {...openingBatch,id:'later-hotdog-batch',movement_id:movementId,expense_id:'later-hotdog-expense',
+    created_at:'2026-12-06T04:00:00Z',purchase_cost:55,expense:{method:'Cash',funding_source:'capital',event_id:active}};
+  resources.inventory_purchase_batches.push(laterBatch);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await visible(row);
+  assert.equal(await row.getByRole('button',{name:'Edit funding',exact:true}).count(),0);
+  await row.getByRole('button',{name:'Edit',exact:true}).click();
+  await dialog.getByLabel('Purchase batch',{exact:true}).selectOption(laterBatch.id);
+  const source = dialog.getByLabel('Funding source',{exact:true});
+  assert.equal(await source.inputValue(),'capital');
+  await source.selectOption('personal');
+  await dialog.getByLabel('Name of person who advanced funds',{exact:true}).fill('Test contributor');
+  await dialog.locator('[name="threshold"]').fill('7');
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(laterBatch.expense.advance_contributor,'Test contributor');
+  assert.equal(openingBatch.expense.funding_source,'sales');
+  assert.equal(Number(item.low_stock_threshold),7);
+  await visible(row.getByRole('cell',{name:'90',exact:true}));
+  await row.getByRole('button',{name:'Edit',exact:true}).click();
+  await dialog.getByLabel('Purchase batch',{exact:true}).selectOption(laterBatch.id);
+  await page.waitForFunction(() => document.querySelector('[name="recorded_funding_source"]')?.value === 'personal');
+  await source.selectOption('sales');
+  await dialog.getByRole('button',{name:'Save',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(laterBatch.expense.funding_source,'sales');
+  assert.equal(laterBatch.expense.advance_contributor,null);
 }
 
 async function testBazaar() {

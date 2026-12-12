@@ -67,8 +67,10 @@ function withProductValues(values, product, file, save) {
     save({ ...values, image_path:product?.image_path || null, ...images }));
 }
 
-export const storeProduct = (values, product, requestId = null, batch = null, file = null) =>
-  withProductValues(values, product, file, (productValues) => rpc('save_bazaar_catalog_product', {
+export const storeProduct = (values, product, requestId = null, batch = null, file = null, funding = null) =>
+  withProductValues(values, product, file, (productValues) => funding ? rpc('save_bazaar_product_with_purchase_funding', {
+    p_values:productValues, p_product:product.id, p_funding:funding,
+  }) : rpc('save_bazaar_catalog_product', {
     p_values:productValues, p_product:product?.id || null, p_id:requestId, p_batch:batch,
   }));
 

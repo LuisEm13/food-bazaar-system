@@ -26,6 +26,7 @@ const fundsTables = new Set(['capital_contributions','expenses']);
 const fundsRpcs = new Set([
   'create_bazaar_order','record_bazaar_payment','void_bazaar_order','void_bazaar_finance',
   'receive_bazaar_purchase','save_bazaar_catalog_product','save_bazaar_produced_product','void_bazaar_purchase_expense',
+  'save_bazaar_product_with_purchase_funding',
   'set_bazaar_opening_funds','record_bazaar_funds_adjustment','record_bazaar_reimbursement',
   'record_bazaar_contributor_payment','adjust_bazaar_profit_share',
   'add_bazaar_available_funds','deposit_bazaar_net_profit','transition_bazaar',

@@ -1,11 +1,28 @@
 import { rows, rpc, withImages } from './api';
+export const purchaseFundingSources = [['capital','Capital / Puhunan'],['sales','Collected sales'],['personal','Personal Advance / Abono']];
+const fundingLabels = Object.fromEntries(purchaseFundingSources);
+export const purchaseFundingLabel = (batch) => batch.expense ? fundingLabels[batch.expense.funding_source] ?? 'Bazaar Funds' : '—';
+
 export const listMovements = (options) => rows('inventory_movements', 'id,event_id,from_event_id,sale_id,kind,quantity,delta,stock_after,reason,recorded_by,created_at,allocated_cost,related_movement_id,product_id:product_id::text','created_at',options);
 export const adjustStock = (values) => rpc('adjust_bazaar_stock_once', values);
 export const listPurchaseBatches = ({ funding = false } = {}) => rows('inventory_purchase_batches',
-  funding ? '*,expense:expenses(funding_source,method)' : '*');
+  funding ? '*,expense:expenses(funding_source,method,event_id,voided_at,advance_contributor,advance_notes)' : '*');
 export const receivePurchase = (requestId, productId, batch) => rpc('receive_bazaar_purchase', {
   p_id:requestId, p_product:productId, p_batch:batch,
 });
+
+export function purchaseFundingFrom(form, batches) {
+  const batch = batches.find((item) => item.id === form.get('funding_batch'));
+  const source = form.get('recorded_funding_source');
+  if (!batch || !source) return null;
+  const contributor = source === 'personal' ? form.get('advance_contributor').trim() : null;
+  const notes = source === 'personal' ? form.get('advance_notes').trim() || null : null;
+  const expense = batch.expense;
+  if (source === expense.funding_source && contributor === (expense.advance_contributor?.trim() || null)
+    && notes === (expense.advance_notes?.trim() || null)) return null;
+  return { batch:batch.id, source, contributor, notes };
+}
+
 export async function withPersonalAdvance(form, save) {
   if (form.get('purchase_funding') !== 'personal') return save(null);
   const percentage = form.get('profit_share_percentage') || '0';

@@ -7,7 +7,7 @@ import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
 import { batchReference, catalog, closingValues, inventoryValues, listTemplates, productCosts, saveProductPicture, sellingPrice, storeProduct, storeProducedProduct, transferInventory } from '../services/productService';
 import { previousLineup } from '../services/bazaarService';
-import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, withPersonalAdvance } from '../services/inventoryService';
+import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, purchaseFundingFrom, withPersonalAdvance } from '../services/inventoryService';
 import { listRecorders } from '../services/salesService';
 import { Dialog } from '../components/ConfirmDialog';
 import { BazaarSelect, DateRange, Details, EventSelect, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status, Tabs } from '../components/Ui';
@@ -17,6 +17,7 @@ import StatCard from '../components/StatCard';
 import PurchaseFields from '../components/PurchaseFields';
 import ProductionFields from '../components/ProductionFields';
 import StockAdditionDialog from '../components/StockAdditionDialog';
+import PurchaseFundingFields from '../components/PurchaseFundingFields';
 import ProductPerformance from '../components/ProductPerformance';
 import SellingPriceDialog from '../components/SellingPriceDialog';
 import { BundlePriceList } from '../components/BundlePrices';
@@ -175,6 +176,9 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
       const eventMovementIds = new Set(eventMovements.map((movement) => movement.id));
       const eventBatches = data.batches.filter((row) => eventMovementIds.has(row.movement_id));
       const validBatches = eventBatches.filter((row) => !row.reversal_movement_id);
+      const fundingBatches = selected && dialog.mode === 'edit' && !produced && !packBatch && !closed
+        ? validBatches.filter((batch) => movementMap.get(batch.movement_id)?.product_id === selected.id
+          && batch.expense && !batch.expense.voided_at) : [];
       const stockById = indexBy(stockSummary);
       const incompleteValue = products.some((item) => item.stock > 0 && item.stock_value == null);
       const transferSources = isolated && !closed ? data.products.filter((item) => item.stock > 0 &&
@@ -322,7 +326,8 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
             const servingSize = batch ? `${batch.units_per_serving} ${batch.unit}` : String(form.get('serving') ?? selected?.serving_size ?? '').trim();
             const packValues = changesCosting || (tusok && batch && savedIngredients)
               ? { ...values, configuration:{ unit:'pieces', ...(configuration?.bundle_prices && { bundle_prices:configuration.bundle_prices }) } } : values;
-            return storeProduct({ ...packValues, serving_size:servingSize, ...(servingChange ? { serving_change:servingChange } : {}) }, original, dialog.requestId, batch, form.get('image'));
+            return storeProduct({ ...packValues, serving_size:servingSize, ...(servingChange ? { serving_change:servingChange } : {}) },
+              original, dialog.requestId, batch, form.get('image'), purchaseFundingFrom(form,fundingBatches));
           });
           saved(selected ? produced ? 'Product updated and new production batch recorded.' : packBatch ? 'Inventory purchase recorded.' : 'Product updated.' : 'Product and opening purchase recorded.');
         }}>
@@ -344,6 +349,7 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
             bundles={editBundles} existingStock={selected?.stock} existingValue={selected?.stock_value} initialCost={selected?.stock > 0 && selected.stock_value != null ? Number(selected.stock_value)/selected.stock : selected?.cost_per_serving} />
             : packBatch ? <PurchaseFields mode="opening" events={stockEvents} eventId={selectedEvent?.id} lockedEvent={isolated} previousBatch={packReference} initialPrice={selected?.price ?? sourceProduct?.price} bundles={editBundles} />
               : <RecordedProductFields key={productCategory || 'uncategorized'} production={recordedProduction} drinks={drinks} batch={recordedBatch} referenceBatch={tusok ? purchaseReference : undefined} price={selected.price} product={selected} bundles={editBundles} editServing={editServing} />}
+          {fundingBatches.length > 0 && <PurchaseFundingFields batches={fundingBatches} />}
           {selected && productionForm && !changesCosting && <div className="actions wrap full">
             <button className="button secondary" type="button" aria-pressed={Boolean(dialog.newProduction)} onClick={() => setDialog({ ...dialog, newProduction:!dialog.newProduction })}>{produced ? t("Cancel new batch") : t("Record new production batch")}</button>
             <span className="muted">{produced ? t("Saving adds the new yield and records its costs.") : t("Ingredient costs and yield come from the last recorded batch.")}</span>

@@ -1,11 +1,11 @@
 import { translate as t, useLanguage } from '../localization/language';
 import { useCallback, useState } from 'react';
-import { Box, ChartNoAxesColumnIncreasing, CircleAlert, Layers, Plus, Utensils } from 'lucide-react';
+import { Archive, Box, ChartNoAxesColumnIncreasing, CircleAlert, Eye, Layers, Pencil, Plus, RotateCcw, Tag, Trash2, Utensils } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useBazaar, useBazaarScope } from '../hooks/useBazaar';
 import { useData } from '../hooks/useData';
 import { useToast } from '../hooks/useToast';
-import { batchReference, catalog, closingValues, inventoryValues, listTemplates, productCosts, saveProductPicture, sellingPrice, storeProduct, storeProducedProduct, transferInventory } from '../services/productService';
+import { batchReference, catalog, closingValues, deleteProduct, inventoryValues, listTemplates, productCosts, saveProductPicture, sellingPrice, storeProduct, storeProducedProduct, transferInventory } from '../services/productService';
 import { previousLineup } from '../services/bazaarService';
 import { adjustStock, listMovements, listPurchaseBatches, purchaseFrom, purchaseFundingFrom, withPersonalAdvance } from '../services/inventoryService';
 import { listRecorders } from '../services/salesService';
@@ -13,6 +13,7 @@ import { Dialog } from '../components/ConfirmDialog';
 import { BazaarSelect, DateRange, Details, EventSelect, Field, FormDialog, Header, Load, Panel, SearchField, Select, Status, Tabs } from '../components/Ui';
 import { ImportProductsDialog, ProductMasterList } from '../components/ProductSetup';
 import DataTable from '../components/DataTable';
+import RowActions from '../components/RowActions';
 import StatCard from '../components/StatCard';
 import PurchaseFields from '../components/PurchaseFields';
 import ProductionFields from '../components/ProductionFields';
@@ -229,11 +230,19 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
             { key:'sold',label:'Sold',render:(item) => stockById.get(item.id)?.sold ?? 0 },
             { key:'profit',label:'Potential profit per serving',render:(item) => item.cost_per_serving == null ? '—' : money(Number(sellingPrice(item)) - Number(item.cost_per_serving)) },
           ] : []),
-          { key:'action', label:'Actions', render:(item) => <div className="table-actions"><button className="text-button" onClick={() => setDialog({ mode:'view', id:item.id })}>{t("View")}</button>
-            {canAdjustPrice && data.priceAdjustmentsAvailable && <button className="text-button" onClick={() => setDialog({ mode:'price', id:item.id })}>{t("Adjust Selling Price")}</button>}
-            {admin && !closed && <><button className="text-button" onClick={() => editProduct(item.id)}>{t("Edit")}</button>
-              <button className="text-button" onClick={() => addStock(item.id)}>{t("Add stock")}</button></>}
-          </div> },
+          { key:'action', label:'Actions', render:(item) => <RowActions label={t('Actions for {product}',{product:item.product_name})} actions={[
+            { label:'View',icon:Eye,onSelect:() => setDialog({ mode:'view', id:item.id }) },
+            ...(admin && !closed ? [
+              { label:'Edit',icon:Pencil,onSelect:() => editProduct(item.id) },
+              { label:'Add stock',icon:Plus,onSelect:() => addStock(item.id) },
+              ...(canAdjustPrice && data.priceAdjustmentsAvailable ? [
+                { label:'Adjust Selling Price',icon:Tag,onSelect:() => setDialog({ mode:'price', id:item.id }) },
+              ] : []),
+              { label:item.is_active ? 'Deactivate product' : 'Restore product',icon:item.is_active ? Archive : RotateCcw,
+                onSelect:() => setDialog({ mode:'archive', id:item.id }) },
+              { label:'Delete',icon:Trash2,danger:true,onSelect:() => setDialog({ mode:'delete', id:item.id }) },
+            ] : []),
+          ]} /> },
         ]} />
         {admin && <div className="actions wrap"><button className="button secondary" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? t("Hide stock history") : t("View stock history")}</button>{!closed && <button className="button secondary" disabled={!stockEvents.length || !products.length} onClick={() => { setKind('correction'); setDialog({ mode:'stock', requestId:crypto.randomUUID() }); }}>{t("Adjust stock")}</button>}</div>}
         {admin && showHistory && <>
@@ -367,6 +376,11 @@ function InventoryPage({ admin, selectedEvent, selectedId, setSelectedId, tab, s
           requestId={dialog.requestId} event={selectedEvent} events={stockEvents} onClose={close} onSaved={() => saved('Inventory purchase recorded.')}
           onDetailed={productionForm ? () => setDialog({ mode:'edit', id:selected.id, newProduction:true, requestId:crypto.randomUUID() }) : undefined} />}
         {dialog?.mode === 'price' && selected && canAdjustPrice && data.priceAdjustmentsAvailable && <SellingPriceDialog key={selected.id} product={selected} bundlePricingAvailable={data.bundlePricingAvailable} onClose={close} onSaved={() => saved('Selling price updated.')} />}
+        {dialog?.mode === 'delete' && selected && admin && !closed && <FormDialog title={t('Delete product?')} submit="Delete" pendingLabel="Deleting…" danger
+          onClose={close} onSubmit={async () => { await deleteProduct(selected.id); saved('Product deleted.'); }}>
+          <strong className="full">{selected.product_name}</strong>
+          <p className="full">{t('This permanently removes the product.')}</p>
+        </FormDialog>}
         {dialog?.mode === 'archive' && selected && <FormDialog title={selected.is_active ? t("Archive product") : t("Restore product")} submit={t("Confirm")} onClose={close} onSubmit={async () => { await storeProduct({ ...valuesFor(selected), is_active:!selected.is_active }, selected); saved(selected.is_active ? 'Product archived.' : 'Product restored.'); }}><p className="full">{selected.product_name}{t(" will ")}{selected.is_active ? t("be hidden from the order menu. Stock and historical transactions will be retained.") : t("return to the order menu.")}</p></FormDialog>}
         {dialog?.mode === 'stock' && <FormDialog title={t("Adjust inventory")} onClose={close} onSubmit={async (form) => {
           if (kind === 'addition') {

@@ -4,6 +4,7 @@ const productFields = 'id:id::text,product_name,price,stock,created_at,category_
 export const sellingPrice = (product) => product?.adjusted_price ?? product?.price;
 export const adjustSellingPrice = (values) => rpc('adjust_bazaar_selling_price',values);
 export const adjustProductPricing = (values) => rpc('adjust_bazaar_product_pricing',values);
+export const deleteProduct = (id) => rpc('delete_bazaar_product', { p_product:id });
 export const listCategories = () => rows('categories');
 export async function readProductRows(fields, options, includeServing = false) {
   let optional = ['adjusted_price','adjusted_bundle_prices',...(includeServing ? ['closing_loose_pieces','loose_pieces'] : [])];

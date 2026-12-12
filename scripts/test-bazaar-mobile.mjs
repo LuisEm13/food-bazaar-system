@@ -142,6 +142,12 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
       body = null;
     } else if (action === 'bazaar_inventory_values') {
       body = products.map((item) => ({ id:item.id, stock_value:item.stock * 15 }));
+    } else if (action === 'delete_bazaar_product') {
+      const index = products.findIndex((item) => item.id === input.p_product);
+      if (products[index]?.stock) return route.fulfill({status:400,headers,json:{code:'P0001',
+        message:'This product has stock or linked records. Deactivate it to hide it from ordering.'}});
+      if (index >= 0) products.splice(index,1);
+      body = null;
     } else if (action === 'save_bazaar_product_with_purchase_funding') {
       const batch = resources.inventory_purchase_batches.find((item) => item.id === input.p_funding.batch);
       assert.ok(batch?.expense);
@@ -249,6 +255,15 @@ await context.route('https://bazaar-test.supabase.co/**',async (route) => {
 
 async function visible(locator) {
   await locator.waitFor({state:'visible',timeout:10000});
+}
+
+async function openProductActions(row) {
+  await row.getByRole('button',{name:/^Actions for /}).click();
+  return page.locator('.row-action-menu:popover-open');
+}
+
+async function productAction(row, name) {
+  await (await openProductActions(row)).getByRole('button',{name,exact:true}).click();
 }
 async function noPageOverflow() {
   const size = await page.evaluate(() => ({ viewport:window.innerWidth, document:document.documentElement.scrollWidth }));
@@ -444,7 +459,7 @@ async function testTusokForm() {
 
   await page.reload({waitUntil:'domcontentloaded'});
   const row = page.getByRole('row').filter({hasText:'Kwek-kwek fixture'});
-  await row.getByRole('button',{name:'Edit',exact:true}).click();
+  await productAction(row,'Edit');
   assert.equal(await checkbox.isChecked(),true);
   assert.equal(await ingredient.inputValue(),'Quail Eggs');
   assert.equal(await dialog.getByLabel('Ingredient 1 cost',{exact:true}).inputValue(),'200');
@@ -452,7 +467,7 @@ async function testTusokForm() {
   await visible(packs);
   await visible(dialog.getByText('Use up the remaining servings and loose pieces before changing the costing method.'));
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
-  await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  await productAction(row,'Add stock');
   await visible(dialog.getByLabel('Servings to add',{exact:true}));
   assert.equal(await ingredient.count(),0);
   await dialog.getByLabel('Servings to add',{exact:true}).fill('10');
@@ -463,7 +478,7 @@ async function testTusokForm() {
   const restock = calls.find(({action,input}) => action === 'receive_bazaar_purchase' && input.p_product === 'tusok-ingredient-product').input;
   assert.deepEqual([restock.p_batch.restock.type,restock.p_batch.production_cost,restock.p_batch.purchase_cost],['servings',60,0]);
   await visible(row.getByRole('cell',{name:'60',exact:true}));
-  await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  await productAction(row,'Add stock');
   await dialog.getByText('Record a detailed production batch',{exact:true}).click();
   assert.equal(await checkbox.isChecked(),true);
   assert.equal(await ingredient.inputValue(),'Quail Eggs');
@@ -475,6 +490,8 @@ async function testQuickStockForm() {
   const item = {...product('quick-hotdog',active,'Restock Hotdog',40),serving_size:'1 piece',
     configuration:{unit:'pieces',units_per_pack:20,units_per_serving:1}};
   products.push(item);
+  const disposable = product('disposable-product',active,'Unused Inventory Product');
+  products.push(disposable);
   resources.inventory_movements.push({id:'quick-hotdog-movement',event_id:active,product_id:item.id});
   resources.inventory_purchase_batches.push({id:'quick-hotdog-batch',movement_id:'quick-hotdog-movement',unit:'pieces',
     expense_id:'quick-hotdog-expense',created_at:'2026-12-06T02:00:00Z',
@@ -497,7 +514,7 @@ async function testQuickStockForm() {
   await dialog.getByRole('button',{name:'Record stock',exact:true}).click();
   await dialog.waitFor({state:'hidden'});
   await visible(row.getByRole('cell',{name:'80',exact:true}));
-  await row.getByRole('button',{name:'Add stock',exact:true}).click();
+  await productAction(row,'Add stock');
   await dialog.locator('select[name="stock_quantity_type"]').selectOption('pieces');
   await dialog.getByLabel('Pieces to add',{exact:true}).fill('10');
   await visible(dialog.getByText('90 Pieces',{exact:true}));
@@ -524,7 +541,7 @@ async function testQuickStockForm() {
   await page.reload({waitUntil:'domcontentloaded'});
   await visible(row);
   assert.equal(await row.getByRole('button',{name:'Edit funding',exact:true}).count(),0);
-  await row.getByRole('button',{name:'Edit',exact:true}).click();
+  await productAction(row,'Edit');
   await dialog.getByLabel('Purchase batch',{exact:true}).selectOption(laterBatch.id);
   const source = dialog.getByLabel('Funding source',{exact:true});
   assert.equal(await source.inputValue(),'capital');
@@ -537,7 +554,7 @@ async function testQuickStockForm() {
   assert.equal(openingBatch.expense.funding_source,'sales');
   assert.equal(Number(item.low_stock_threshold),7);
   await visible(row.getByRole('cell',{name:'90',exact:true}));
-  await row.getByRole('button',{name:'Edit',exact:true}).click();
+  await productAction(row,'Edit');
   await dialog.getByLabel('Purchase batch',{exact:true}).selectOption(laterBatch.id);
   await page.waitForFunction(() => document.querySelector('[name="recorded_funding_source"]')?.value === 'personal');
   await source.selectOption('sales');
@@ -545,6 +562,22 @@ async function testQuickStockForm() {
   await dialog.waitFor({state:'hidden'});
   assert.equal(laterBatch.expense.funding_source,'sales');
   assert.equal(laterBatch.expense.advance_contributor,null);
+
+  await productAction(row,'Delete');
+  await dialog.getByRole('button',{name:'Delete',exact:true}).click();
+  await visible(dialog.getByRole('alert').filter({hasText:'This product has stock or linked records.'}));
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await visible(row.getByRole('cell',{name:'90',exact:true}));
+
+  const unusedRow = page.getByRole('row').filter({hasText:disposable.product_name});
+  await productAction(unusedRow,'Delete');
+  await visible(dialog.getByRole('heading',{name:'Delete product?',exact:true}));
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.ok(products.includes(disposable));
+  await productAction(unusedRow,'Delete');
+  await dialog.getByRole('button',{name:'Delete',exact:true}).click();
+  await unusedRow.waitFor({state:'hidden'});
+  assert.ok(!products.includes(disposable));
 }
 
 async function testBazaar() {
@@ -575,7 +608,10 @@ async function testBazaar() {
   await page.goto(app+'/products');
   await visible(page.getByText('French Fries',{exact:true}));
   await visible(page.getByText('Selling price adjustments will be available after the database update.',{exact:true}));
-  assert.equal(await page.getByRole('button',{name:'Adjust Selling Price',exact:true}).count(),0);
+  const productRow = page.getByRole('row',{name:/French Fries/});
+  const priceUnavailable = await openProductActions(productRow);
+  assert.equal(await priceUnavailable.getByRole('button',{name:'Adjust Selling Price',exact:true}).count(),0);
+  await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Product Performance',exact:true}).click();
   await visible(page.getByText('Product Performance will be available after the database update.',{exact:true}));
   await page.goto(app+'/orders/new');
@@ -584,8 +620,9 @@ async function testBazaar() {
   await checkProductLines();
   pricingMigrationPending = false;
   await page.goto(app+'/products');
-  await visible(page.getByRole('button',{name:'Adjust Selling Price',exact:true}).first());
-  const productRow = page.getByRole('row',{name:/French Fries/});
+  const priceMenu = await openProductActions(productRow);
+  await visible(priceMenu.getByRole('button',{name:'Adjust Selling Price',exact:true}));
+  await page.keyboard.press('Escape');
   await visible(productRow.getByRole('cell',{name:'Packed snacks',exact:true}));
   const productLayout = await productRow.locator('.table-product').evaluate((cell) => {
     const thumbnail = cell.querySelector('img').getBoundingClientRect();
@@ -789,7 +826,7 @@ async function testBazaar() {
   assert.deepEqual(savedProduction.p_values.configuration.bundle_prices,[{quantity:3,price:90}]);
   await testTusokForm();
   await testQuickStockForm();
-  await page.getByRole('row',{name:/French Fries/}).getByRole('button',{name:'Edit',exact:true}).click();
+  await productAction(productRow,'Edit');
   const updateTemplate = modal.getByRole('checkbox',{name:'Update Product Master Template'});
   await assertCompactControl(updateTemplate);
   await updateTemplate.check();
